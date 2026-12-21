@@ -275,6 +275,9 @@ const Row = memo(
   }
 );
 
+type RowRenderProps = { index: number; style: CSSProperties; ariaAttributes: { "aria-posinset": number; "aria-setsize": number; role: "listitem" } } & RowProps;
+const renderRow = (props: RowRenderProps) => <Row {...props} />;
+
 export function GeneratedEmails({
   emails,
   subject,
@@ -1023,7 +1026,7 @@ export function GeneratedEmails({
               rowCount={filteredEmails.length}
               rowHeight={48}
               defaultHeight={400}
-              rowComponent={Row as React.ComponentType}
+              rowComponent={renderRow}
               rowProps={rowProps}
               className="scrollbar-thin scrollbar-thumb-muted-foreground/20 hover:scrollbar-thumb-muted-foreground/30 h-full"
               overscanCount={5}

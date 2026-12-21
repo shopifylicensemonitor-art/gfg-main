@@ -9,6 +9,7 @@
  */
 
 const express = require('express');
+const { isSchedulerEnabled } = require('../lib/schedulerFlag');
 const router = express.Router();
 const jwt = require('jsonwebtoken');
 const { google } = require('googleapis');
@@ -48,32 +49,6 @@ router.get('/google-url', (_req, res) => {
       ],
     });
     res.json({ url });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-/** PIN-based login endpoint for quick local/dev authentication. */
-router.post('/pin-login', async (req, res) => {
-  const { pin } = req.body;
-  const configuredPin = process.env.ACCESS_PIN || null;
-
-  if (!configuredPin) {
-    return res.status(401).json({ error: 'PIN login is not configured. Please set ACCESS_PIN in your environment.' });
-  }
-
-  if (!pin || String(pin) !== String(configuredPin)) {
-    return res.status(401).json({ error: 'Invalid PIN. Please check ACCESS_PIN in your .env file.' });
-  }
-
-  try {
-    const token = jwt.sign(
-      { id: 'admin-pin', email: process.env.ADMIN_EMAIL || 'admin@local', name: 'Admin (PIN)', role: 'admin' },
-      getJwtSecret(),
-      { expiresIn: JWT_EXPIRY }
-    );
-
-    res.json({ success: true, token, user: { name: 'Admin', role: 'admin' } });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -206,7 +181,7 @@ router.get('/settings', async (req, res) => {
       SCHEDULER_BATCH_SIZE: settingsMap['SCHEDULER_BATCH_SIZE'] || process.env.SCHEDULER_BATCH_SIZE || '10',
       DAILY_LIMIT_DEFAULT: settingsMap['DAILY_LIMIT_DEFAULT'] || '450',
       // Expose whether the background scheduler is enabled on the server.
-      SCHEDULER_ENABLED: (process.env.NODE_ENV === 'production' || process.env.ENABLE_SCHEDULER === 'true') ? 'true' : 'false',
+      SCHEDULER_ENABLED: isSchedulerEnabled() ? 'true' : 'false',
     };
 
     res.json(responseSettings);

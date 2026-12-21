@@ -5,8 +5,7 @@ import {
   LayoutDashboard, Send, Users, Flame, Layout, Inbox,
   BarChart3, Settings, History, FileText, HelpCircle,
   Shield, Scale, Building2, Mail, ChevronLeft, ChevronRight, X,
-  Home, Zap, RefreshCw, Sparkles
-} from 'lucide-react';
+  Home, Zap, RefreshCw, Sparkles, AtSign, ScrollText } from 'lucide-react';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -19,12 +18,13 @@ const mainNavItems = [
   { path: '/send', label: 'Direct Send', icon: Send },
   { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { path: '/campaigns', label: 'Campaigns', icon: RefreshCw },
-  { path: '/contacts', label: 'Prospects', icon: Users },
+  { path: '/contacts', label: 'Contacts', icon: Users },
   { path: '/inbox', label: 'Inbox & Replies', icon: Inbox },
-  { path: '/accounts', label: 'Warm-up', icon: Flame },
+  { path: '/accounts', label: 'Sender Accounts', icon: AtSign },
   { path: '/templates', label: 'Templates', icon: Layout },
   { path: '/ai-settings', label: 'AI & SOP Rules', icon: Sparkles },
   { path: '/tracker', label: 'Reports', icon: BarChart3 },
+  { path: '/logs', label: 'Send Logs', icon: ScrollText },
 ];
 
 const secondaryNavItems = [

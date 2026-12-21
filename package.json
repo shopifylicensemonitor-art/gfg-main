@@ -9,7 +9,8 @@
     "frontend:build": "cd gfg-main && npm run build",
     "backend:dev": "node server.js",
     "dev": "concurrently \"npm run backend:dev\" \"npm run frontend:dev\"",
-    "postinstall": "npm install --prefix gfg-main"
+    "postinstall": "npm install --prefix gfg-main",
+    "test": "node --test \"test/**/*.test.js\""
   },
   "dependencies": {
     "cors": "^2.8.5",

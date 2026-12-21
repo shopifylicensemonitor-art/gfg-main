@@ -17,8 +17,6 @@ const Login = () => {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pin, setPin] = useState("");
-  const [pinLoading, setPinLoading] = useState(false);
 
   // Check if already logged in
   useEffect(() => {
@@ -48,28 +46,6 @@ const Login = () => {
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Login failed");
       setLoading(false);
-    }
-  };
-
-  const handlePinLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!pin.trim()) return;
-    setPinLoading(true);
-    setError(null);
-    try {
-      const res = await fetch(`${API_BASE}/api/auth/pin-login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pin: pin.trim() }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "PIN login failed");
-      localStorage.setItem("auth_token", data.token);
-      navigate("/send");
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "PIN login failed");
-    } finally {
-      setPinLoading(false);
     }
   };
 
@@ -116,36 +92,12 @@ const Login = () => {
             {loading ? "Redirecting..." : "Sign in with Google"}
           </button>
 
-          {/* Divider */}
-          <div className="flex items-center gap-3 my-5">
-            <div className="flex-1 h-px bg-slate-700/50" />
-            <span className="text-xs text-slate-500 uppercase tracking-wider">or</span>
-            <div className="flex-1 h-px bg-slate-700/50" />
-          </div>
-
-          {/* PIN Login */}
-          <form onSubmit={handlePinLogin} className="space-y-3">
-            <input
-              type="password"
-              value={pin}
-              onChange={(e) => setPin(e.target.value)}
-              placeholder="Enter Access PIN"
-              className="w-full px-4 py-3 bg-slate-800/60 border border-slate-700/50 rounded-xl text-white placeholder-slate-500 text-center text-lg tracking-widest focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500/40 transition-all"
-            />
-            <button
-              type="submit"
-              disabled={pinLoading || !pin.trim()}
-              className="w-full px-4 py-3 bg-slate-700/60 hover:bg-slate-600/60 border border-slate-600/40 text-white font-medium rounded-xl transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {pinLoading ? "Signing in..." : "Sign in with PIN"}
-            </button>
-          </form>
 
         </div>
 
         {/* Footer */}
         <p className="text-center text-xs text-slate-600 mt-6">
-          Use your Access PIN or Google account to sign in.
+          Sign in with your Google account.
         </p>
       </div>
     </div>

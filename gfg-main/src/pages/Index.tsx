@@ -622,7 +622,7 @@ const Index = () => {
         name: entry?.name || entry?.fields?.first_name,
         storeName: entry?.fields?.store_name,
         niche: entry?.fields?.niche,
-        type: 'bcc'
+        type: 'bcc' as const
       };
     });
     addLogs(newLogs);

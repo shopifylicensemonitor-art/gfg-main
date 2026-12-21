@@ -6,32 +6,55 @@ function createApp() {
   const app = express();
   app.use(express.json());
   app.use('/api/auth', require('../routes/auth'));
+  const { requireAuth } = require('../middleware/session');
+  app.use('/api/campaigns', requireAuth, (_req, res) => res.json({ ok: true }));
+  app.use('/api/accounts', requireAuth, (_req, res) => res.json({ ok: true }));
   return app;
 }
 
-test('pin login rejects when ACCESS_PIN is not configured', async () => {
-  const originalPin = process.env.ACCESS_PIN;
-  const originalSecret = process.env.JWT_SECRET;
-  delete process.env.ACCESS_PIN;
-  delete process.env.JWT_SECRET;
-
-  const app = createApp();
-  const server = app.listen(0);
-
+async function withServer(fn) {
+  const server = createApp().listen(0);
   try {
-    const address = server.address();
-    const response = await fetch(`http://127.0.0.1:${address.port}/api/auth/pin-login`, {
+    await fn(`http://127.0.0.1:${server.address().port}`);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+test('PIN login endpoint no longer exists', async () => {
+  await withServer(async (base) => {
+    const res = await fetch(`${base}/api/auth/pin-login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ pin: '1234' }),
     });
+    assert.equal(res.status, 404);
+  });
+});
 
-    assert.equal(response.status, 401);
-    const body = await response.json();
-    assert.match(body.error, /PIN login is not configured|Invalid PIN/i);
+test('a PIN header does not grant access to protected routes', async () => {
+  process.env.ACCESS_PIN = '1234';
+  try {
+    await withServer(async (base) => {
+      const res = await fetch(`${base}/api/campaigns`, { headers: { 'X-Access-Pin': '1234' } });
+      assert.equal(res.status, 401);
+    });
   } finally {
-    await new Promise((resolve) => server.close(resolve));
-    if (originalPin === undefined) delete process.env.ACCESS_PIN; else process.env.ACCESS_PIN = originalPin;
-    if (originalSecret === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = originalSecret;
+    delete process.env.ACCESS_PIN;
   }
+});
+
+test('only the Gmail connect callback paths skip auth', async () => {
+  await withServer(async (base) => {
+    assert.equal((await fetch(`${base}/api/accounts/callback`)).status, 200);
+    assert.equal((await fetch(`${base}/api/campaigns/callback`)).status, 401);
+    assert.equal((await fetch(`${base}/api/campaigns/auth-url`)).status, 401);
+  });
+});
+
+// Close the database the routes opened so the test process can exit cleanly.
+test.after(async () => {
+  const { getDb } = require('../db');
+  const db = await getDb();
+  if (db && typeof db.close === 'function') await db.close();
 });

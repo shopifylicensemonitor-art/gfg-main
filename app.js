@@ -118,7 +118,7 @@ app.use(express.static(path.join(__dirname, 'gfg-main', 'dist')));
 // Auth routes are PUBLIC
 app.use('/api/auth', strictLimiter, require('./routes/auth'));
 
-// Protected routes (JWT or PIN)
+// Protected routes (JWT)
 app.use('/api/accounts', generalLimiter, requireAuth, require('./routes/accounts'));
 app.use('/api/campaigns', generalLimiter, requireAuth, require('./routes/campaigns'));
 app.use('/api/contacts', generalLimiter, requireAuth, require('./routes/contacts'));

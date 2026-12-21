@@ -3,8 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import {
   Send, LayoutDashboard, RefreshCw, Inbox, MoreHorizontal,
   Users, Flame, Layout, Sparkles, BarChart3, Settings, Home,
-  HelpCircle, Building2, Mail, Shield, Scale, X
-} from 'lucide-react';
+  HelpCircle, Building2, Mail, Shield, Scale, X, AtSign, ScrollText } from 'lucide-react';
 
 const primaryTabs = [
   { path: '/send', label: 'Send', icon: Send },
@@ -14,11 +13,12 @@ const primaryTabs = [
 ];
 
 const moreItems = [
-  { path: '/contacts', label: 'Prospects', icon: Users },
-  { path: '/accounts', label: 'Warm-up', icon: Flame },
+  { path: '/contacts', label: 'Contacts', icon: Users },
+  { path: '/accounts', label: 'Sender Accounts', icon: AtSign },
   { path: '/templates', label: 'Templates', icon: Layout },
   { path: '/ai-settings', label: 'AI & SOP', icon: Sparkles },
   { path: '/tracker', label: 'Reports', icon: BarChart3 },
+  { path: '/logs', label: 'Send Logs', icon: ScrollText },
   { path: '/', label: 'Home', icon: Home },
   { path: '/help', label: 'Guide', icon: HelpCircle },
   { path: '/about', label: 'About', icon: Building2 },

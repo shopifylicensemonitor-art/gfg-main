@@ -579,12 +579,8 @@ async function logEvent(db, campaignId, accountId, recipient, status, message, q
 // Cron: every 30 seconds
 // ---------------------------------------------------------------------------
 
-const schedulerDisabled = process.env.DISABLE_SCHEDULER === 'true';
-const schedulerEnabled = !schedulerDisabled && (
-  process.env.NODE_ENV === 'production' ||
-  process.env.ENABLE_SCHEDULER === 'true' ||
-  process.env.NODE_ENV !== 'production'
-);
+const { isSchedulerEnabled } = require('./lib/schedulerFlag');
+const schedulerEnabled = isSchedulerEnabled();
 let sendTask;
 let resetTask;
 
