@@ -110,8 +110,8 @@ export default function AISettings() {
     setLoading(true);
     try {
       const [config, rulesData] = await Promise.all([
-        api.getAIConfig().catch(() => ({ configured: false })),
-        api.getAIRules().catch(() => ({}))
+        api.getAIConfig().catch((): AIConfig => ({ configured: false })),
+        api.getAIRules().catch((): AIRules => ({}))
       ]);
 
       if (config && config.configured) {

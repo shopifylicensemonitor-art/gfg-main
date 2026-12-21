@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from '@/hooks/use-toast';
+import { SpamCheckPanel } from '@/components/SpamCheckPanel';
 import { 
   Send, Plus, Trash2, Play, Pause, FileText, Info,
   Clock, Zap, CheckCircle2, ChevronRight, BarChart3, RotateCw, Pencil
@@ -732,6 +733,8 @@ export default function Campaigns({ requirePin }: CampaignsProps) {
                       className="w-full bg-muted text-xs sm:text-sm rounded-xl border border-input p-3 min-h-[70px] focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary"
                     />
                   </div>
+
+                  <SpamCheckPanel subject={subject} bodyHtml={bodyHtml} bodyPlain={bodyPlain} />
                 </div>
               )}
 
@@ -804,6 +807,8 @@ export default function Campaigns({ requirePin }: CampaignsProps) {
                             className="w-full bg-muted text-[11px] rounded-lg border border-input p-2.5 min-h-[80px] focus:outline-none focus:ring-1 focus:ring-primary font-mono"
                           />
                         </div>
+
+                        <SpamCheckPanel subject={v.subject} bodyHtml={v.body_html} bodyPlain={bodyPlain} label={`Spam check · variation ${idx + 1}`} />
                       </div>
                     ))}
                   </div>
@@ -1465,3 +1470,19 @@ export default function Campaigns({ requirePin }: CampaignsProps) {
                     Series follows the stored recipient order; random shuffles before queue population.
                   </p>
                 </div>
+
+              <div className="flex justify-end gap-2.5 pt-3 border-t border-border">
+                <Button type="button" variant="outline" onClick={() => setEditingCampaign(null)} className="text-xs">
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={savingEdit} className="text-xs font-semibold">
+                  {savingEdit ? 'Saving Updates...' : 'Save Campaign Changes'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
+}

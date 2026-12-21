@@ -36,6 +36,13 @@ export default function Dashboard() {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [currentTime, setCurrentTime] = useState<string>('');
+  const [firstName, setFirstName] = useState<string>('');
+
+  useEffect(() => {
+    api.getCurrentUser()
+      .then(u => setFirstName(((u as { name?: string })?.name || '').trim().split(/\s+/)[0] || ''))
+      .catch(() => setFirstName(''));
+  }, []);
 
   const fetchDashboardData = useCallback(async () => {
     try {
@@ -134,10 +141,12 @@ export default function Dashboard() {
 
   // Calculate Health percentage
   const totalProcessed = todaySent + failedCount;
-  const queueHealth = totalProcessed > 0 ? Math.round((todaySent / totalProcessed) * 100) : 100;
+  const hasSends = totalProcessed > 0;
+  const queueHealth = hasSends ? Math.round((todaySent / totalProcessed) * 100) : 100;
 
   // Mock stable Bounce Rate based on total processed
-  const bounceRate = totalProcessed > 0 ? ((failedCount / totalProcessed) * 5).toFixed(1) : '0.0';
+  const failureRate = hasSends ? ((failedCount / totalProcessed) * 100).toFixed(1) : '0.0';
+  const failureLevel = Number(failureRate) >= 5 ? 'high' : Number(failureRate) >= 2 ? 'medium' : 'low';
 
   return (
     <AppShell>
@@ -153,7 +162,7 @@ export default function Dashboard() {
           <div className="absolute right-0 top-0 w-32 h-32 bg-primary/5 rounded-full blur-3xl pointer-events-none" />
           <div className="space-y-1 z-10">
             <h1 className="text-xl font-extrabold tracking-tight text-foreground sm:text-2xl">
-              Welcome Back, Alex! 👋
+              {firstName ? `Welcome back, ${firstName}` : 'Welcome back'}
             </h1>
             <p className="text-xs text-muted-foreground">
               Here's the latest performance update for your Peak Xender campaigns.
@@ -190,9 +199,8 @@ export default function Dashboard() {
             </div>
             <div className="mt-4">
               <h3 className="text-2xl font-black text-foreground tracking-tight">{todaySent}</h3>
-              <div className="flex items-center gap-1 mt-1 text-[10px] text-emerald-500 font-semibold">
-                <TrendingUp className="h-3 w-3" />
-                <span>+12.4% vs last week</span>
+              <div className="flex items-center gap-1 mt-1 text-[10px] text-muted-foreground font-semibold">
+                <span>Today · {pendingCount} waiting in queue</span>
               </div>
             </div>
           </div>
@@ -206,11 +214,11 @@ export default function Dashboard() {
               </div>
             </div>
             <div className="mt-4">
-              <h3 className="text-2xl font-black text-foreground tracking-tight">{queueHealth}%</h3>
+              <h3 className="text-2xl font-black text-foreground tracking-tight">{hasSends ? `${queueHealth}%` : '—'}</h3>
               <div className="flex items-center gap-1.5 mt-1">
                 <span className={`h-1.5 w-1.5 rounded-full ${queueHealth > 90 ? 'bg-emerald-500' : 'bg-rose-500'}`} />
                 <span className="text-[10px] text-muted-foreground font-semibold">
-                  {queueHealth > 90 ? 'Optimal Status' : 'Attention Required'}
+                  {!hasSends ? 'No sends yet today' : queueHealth > 90 ? 'Healthy' : 'Attention required'}
                 </span>
               </div>
             </div>
@@ -219,15 +227,15 @@ export default function Dashboard() {
           {/* Warm-up Status */}
           <div className="glass-card flex flex-col justify-between p-4 rounded-xl border border-border relative overflow-hidden group hover:border-primary/40 transition-all">
             <div className="flex justify-between items-start">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Warm-up Runs</span>
+              <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Active Senders</span>
               <div className="p-1.5 rounded-lg bg-indigo-500/10 text-indigo-500">
                 <Flame className="h-4 w-4" />
               </div>
             </div>
             <div className="mt-4">
-              <h3 className="text-2xl font-black text-foreground tracking-tight">{activeCount} Accounts</h3>
+              <h3 className="text-2xl font-black text-foreground tracking-tight">{activeCount}</h3>
               <div className="flex items-center gap-1 mt-1 text-[10px] text-indigo-400 font-semibold">
-                <span>Active warm-up cycles</span>
+                <span>{activeCount === 1 ? 'Account' : 'Accounts'} sending</span>
               </div>
             </div>
           </div>
@@ -235,16 +243,16 @@ export default function Dashboard() {
           {/* Bounce Rate */}
           <div className="glass-card flex flex-col justify-between p-4 rounded-xl border border-border relative overflow-hidden group hover:border-primary/40 transition-all">
             <div className="flex justify-between items-start">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Bounce Rate</span>
+              <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Failure Rate</span>
               <div className="p-1.5 rounded-lg bg-rose-500/10 text-rose-500">
                 <ShieldAlert className="h-4 w-4" />
               </div>
             </div>
             <div className="mt-4">
-              <h3 className="text-2xl font-black text-foreground tracking-tight">{bounceRate}%</h3>
+              <h3 className="text-2xl font-black text-foreground tracking-tight">{hasSends ? `${failureRate}%` : '—'}</h3>
               <div className="flex items-center gap-1.5 mt-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                <span className="text-[10px] text-muted-foreground font-semibold">Low Bounce</span>
+                <span className={`h-1.5 w-1.5 rounded-full ${failureLevel === 'high' ? 'bg-rose-500' : failureLevel === 'medium' ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+                <span className="text-[10px] text-muted-foreground font-semibold">{!hasSends ? 'No sends yet today' : failureLevel === 'high' ? 'High — check senders' : failureLevel === 'medium' ? 'Watch closely' : 'Low'}</span>
               </div>
             </div>
           </div>

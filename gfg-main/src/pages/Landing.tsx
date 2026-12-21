@@ -4,7 +4,6 @@ import { SEO } from '@/components/SEO';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import PinModal from '@/components/PinModal';
 import { 
   Send, Sparkles, ShieldCheck, FileSpreadsheet, Lock, 
   BarChart3, RefreshCw, Layers, CheckCircle2, Terminal, 
@@ -27,7 +26,6 @@ const DEMO_LEADS: DemoLead[] = [
 
 export default function Landing() {
   const navigate = useNavigate();
-  const [showPinModal, setShowPinModal] = useState(false);
   const [selectedLead, setSelectedLead] = useState<DemoLead>(DEMO_LEADS[0]);
   const [sentLeads, setSentLeads] = useState<Record<string, boolean>>({});
   
@@ -54,15 +52,6 @@ export default function Landing() {
   }, []);
 
   const handleLaunchConsole = () => {
-    navigate('/send');
-  };
-
-  const handlePinSuccess = (pin: string) => {
-    setShowPinModal(false);
-    toast({
-      title: 'Authentication Granted',
-      description: 'Access authorized. Opening sending console...',
-    });
     navigate('/send');
   };
 
@@ -515,16 +504,16 @@ export default function Landing() {
           <div className="h-14 w-14 bg-primary/10 border border-primary/20 text-primary rounded-2xl flex items-center justify-center mx-auto mb-2 shadow-inner">
             <Lock className="h-7 w-7 animate-pulse" />
           </div>
-          <h3 className="text-2xl sm:text-3xl font-extrabold text-white">Secure Access PIN Gate</h3>
+          <h3 className="text-2xl sm:text-3xl font-extrabold text-white">Secure Google Sign-In</h3>
           <p className="text-slate-400 text-xs sm:text-sm leading-relaxed max-w-xl mx-auto">
-            Peak Xender runs as an enclosed environment. All administrative endpoints, sending lists, connected SMTP accounts, and background schedules are fully encrypted behind your local 4-digit PIN.
+            Peak Xender runs as an enclosed environment. All administrative endpoints, sending lists, connected SMTP accounts, and background schedules are protected behind Google sign-in for your admin account.
           </p>
           <div className="pt-2">
             <Button
               onClick={handleLaunchConsole}
               className="h-10 px-6 font-bold text-xs bg-primary hover:bg-primary/95 text-white shadow-lg"
             >
-              Verify PIN to Access App
+              Sign In to Access App
             </Button>
           </div>
         </div>
@@ -548,8 +537,8 @@ export default function Landing() {
               a: 'You can hook up multiple SMTP configurations or connect securely using Google OAuth callback routes. Once linked, the Peak Xender automation scheduler rotates through your verified email accounts to send emails, ensuring no single mailbox is flagged for bulk outreach.'
             },
             {
-              q: 'What is the purpose of the Security PIN?',
-              a: 'The local Security PIN acts as an access token to gate admin functions. This prevents unauthorized users from opening your outbox console, modifying connected SMTP keys, or accessing active campaigns.'
+              q: 'How is the console protected?',
+              a: 'Only your Google admin account can sign in. This prevents unauthorized users from opening your outbox console, modifying connected SMTP keys, or accessing active campaigns.'
             },
             {
               q: 'Is there any limit to the CSV parsing size?',
@@ -598,14 +587,6 @@ export default function Landing() {
         </div>
       </footer>
 
-      {/* PIN Gate Dialog */}
-      {showPinModal && (
-        <PinModal
-          onSuccess={handlePinSuccess}
-          onCancel={() => setShowPinModal(false)}
-          actionLabel="login to Peak Xender outreach console"
-        />
-      )}
     </div>
   );
 }

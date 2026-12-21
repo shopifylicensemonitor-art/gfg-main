@@ -14,6 +14,7 @@ const express = require('express');
 const router = express.Router();
 const multer = require('multer');
 const { getDb } = require('../db');
+const { verifyEmails } = require('../lib/emailVerify');
 
 // Multer: store uploads in memory (CSVs are small)
 const upload = multer({ storage: multer.memoryStorage() });
@@ -574,6 +575,58 @@ router.post('/', async (req, res) => {
       'INSERT INTO contacts (list_name, email) VALUES (?, ?)'
     ).run(list_name, email);
     res.json({ success: true, id: result.lastInsertRowid });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+const MAX_VERIFY = 5000;
+
+/** Verify a pasted / uploaded batch of addresses (nothing is saved). */
+router.post('/verify', async (req, res) => {
+  const { emails, check_dns: checkDns = true } = req.body || {};
+  if (!Array.isArray(emails)) return res.status(400).json({ error: 'emails array is required.' });
+  if (emails.length > MAX_VERIFY) {
+    return res.status(400).json({ error: `Verify at most ${MAX_VERIFY} addresses at a time.` });
+  }
+  try {
+    res.json(await verifyEmails(emails, { checkDns: checkDns !== false }));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/** Verify every contact in a saved list. Results carry the contact id. */
+router.post('/:listName/verify', async (req, res) => {
+  try {
+    const db = await getDb();
+    const rows = await db.prepare('SELECT id, email FROM contacts WHERE list_name = ? ORDER BY id').all(req.params.listName);
+    if (rows.length > MAX_VERIFY) {
+      return res.status(400).json({ error: `This list has ${rows.length} contacts; verify lists of up to ${MAX_VERIFY}.` });
+    }
+    const { results, summary } = await verifyEmails(rows.map((r) => r.email));
+    results.forEach((r, i) => { r.id = rows[i].id; });
+    res.json({ results, summary });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/** Remove several contacts from a list at once (e.g. after verification). */
+router.post('/:listName/remove', async (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number).filter(Number.isInteger) : [];
+  if (ids.length === 0) return res.status(400).json({ error: 'ids array is required.' });
+  try {
+    const db = await getDb();
+    let removed = 0;
+    for (let i = 0; i < ids.length; i += 200) {
+      const chunk = ids.slice(i, i + 200);
+      const result = await db.prepare(
+        `DELETE FROM contacts WHERE list_name = ? AND id IN (${chunk.map(() => '?').join(', ')})`
+      ).run([req.params.listName, ...chunk]);
+      removed += result.changes || 0;
+    }
+    res.json({ success: true, removed });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

@@ -1,11 +1,29 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { api, type ContactListInfo, type Contact } from '../api';
+import { api, type ContactListInfo, type Contact, type VerifyResult, type VerifyResponse } from '../api';
+import { parseEmailsText } from '@/lib/emailParser';
 import { AppShell } from '@/components/AppShell';
 import { SEO } from '@/components/SEO';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from '@/hooks/use-toast';
-import { Users, Upload, Trash2, Plus, UserPlus, Search, ListFilter, AlertTriangle, FileSpreadsheet, Info, History, Mail, MessageSquare, CheckCircle2, ShieldAlert, X } from 'lucide-react';
+import { Users, Upload, Trash2, Plus, UserPlus, Search, ListFilter, AlertTriangle, FileSpreadsheet, Info, History, Mail, MessageSquare, CheckCircle2, ShieldAlert, X, ShieldCheck, ClipboardPaste } from 'lucide-react';
+
+const STATUS_STYLE: Record<VerifyResult['status'], string> = {
+  valid: 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20',
+  risky: 'bg-amber-500/10 text-amber-500 border-amber-500/20',
+  invalid: 'bg-destructive/10 text-destructive border-destructive/20',
+};
+
+function StatusBadge({ result }: { result: VerifyResult }) {
+  return (
+    <span
+      title={result.reasons.join('\n') || 'Passed all checks'}
+      className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded border shrink-0 ${STATUS_STYLE[result.status]}`}
+    >
+      {result.status}
+    </span>
+  );
+}
 
 interface ContactsProps {
   requirePin?: (label: string, action: () => void) => void;
@@ -26,6 +44,20 @@ export default function Contacts({ requirePin }: ContactsProps) {
   // Manual Contact Entry State
   const [manualEmail, setManualEmail] = useState<string>('');
   const [addingManual, setAddingManual] = useState<boolean>(false);
+
+  // Paste & Clean State
+  const [pasteText, setPasteText] = useState<string>('');
+  const [pasteListName, setPasteListName] = useState<string>('');
+  const [pasteChecking, setPasteChecking] = useState<boolean>(false);
+  const [pasteImporting, setPasteImporting] = useState<boolean>(false);
+  const [pasteResults, setPasteResults] = useState<(VerifyResult & { name?: string })[] | null>(null);
+  const [pasteSummary, setPasteSummary] = useState<VerifyResponse['summary'] | null>(null);
+  const [includeRisky, setIncludeRisky] = useState<boolean>(true);
+
+  // List Verification State
+  const [verifyingList, setVerifyingList] = useState<boolean>(false);
+  const [listVerify, setListVerify] = useState<{ byId: Map<number, VerifyResult>; summary: VerifyResponse['summary'] } | null>(null);
+  const [removingInvalid, setRemovingInvalid] = useState<boolean>(false);
 
   // Filter Query
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -96,6 +128,7 @@ export default function Contacts({ requirePin }: ContactsProps) {
   }, [loadLists]);
 
   useEffect(() => {
+    setListVerify(null);
     if (selectedList) {
       loadContacts(selectedList);
     } else {
@@ -264,6 +297,91 @@ export default function Contacts({ requirePin }: ContactsProps) {
     }
   };
 
+  const handleCheckPasted = async () => {
+    const parsed = parseEmailsText(pasteText);
+    if (parsed.length === 0) {
+      toast({ variant: 'destructive', title: 'No emails found', description: 'Paste text, a list, or CSV rows that contain email addresses.' });
+      return;
+    }
+    setPasteChecking(true);
+    try {
+      const res = await api.verifyEmails(parsed.map(p => p.email));
+      setPasteResults(res.results.map((r, i) => ({ ...r, name: parsed[i].name })));
+      setPasteSummary(res.summary);
+    } catch (e: any) {
+      toast({ variant: 'destructive', title: 'Verification failed', description: e.message });
+    } finally {
+      setPasteChecking(false);
+    }
+  };
+
+  const pasteToImport = (pasteResults || []).filter(r =>
+    !r.duplicate && (r.status === 'valid' || (includeRisky && r.status === 'risky'))
+  );
+
+  const handleImportPasted = async () => {
+    const listName = pasteListName.trim();
+    if (!listName) {
+      toast({ variant: 'destructive', title: 'List name needed', description: 'Name the list these contacts go into.' });
+      return;
+    }
+    setPasteImporting(true);
+    try {
+      const res = await api.importBulkContacts(listName, pasteToImport.map(r => ({
+        email: r.email,
+        fields: r.name ? { name: r.name } : {},
+      })));
+      toast({ title: 'Contacts imported', description: `Added ${res.added} to "${listName}". Skipped ${res.skipped} already in the list.` });
+      setPasteText('');
+      setPasteResults(null);
+      setPasteSummary(null);
+      setSelectedList(listName);
+      await loadLists();
+      if (selectedList === listName) loadContacts(listName);
+    } catch (e: any) {
+      toast({ variant: 'destructive', title: 'Import failed', description: e.message });
+    } finally {
+      setPasteImporting(false);
+    }
+  };
+
+  const handleVerifyList = async () => {
+    if (!selectedList) return;
+    setVerifyingList(true);
+    try {
+      const res = await api.verifyContactList(selectedList);
+      const byId = new Map<number, VerifyResult>();
+      res.results.forEach(r => { if (r.id !== undefined) byId.set(r.id, r); });
+      setListVerify({ byId, summary: res.summary });
+      toast({ title: 'List verified', description: `${res.summary.valid} valid, ${res.summary.risky} risky, ${res.summary.invalid} invalid.` });
+    } catch (e: any) {
+      toast({ variant: 'destructive', title: 'Verification failed', description: e.message });
+    } finally {
+      setVerifyingList(false);
+    }
+  };
+
+  const invalidIds = listVerify
+    ? [...listVerify.byId.entries()].filter(([, r]) => r.status === 'invalid' || r.duplicate).map(([id]) => id)
+    : [];
+
+  const handleRemoveInvalid = async () => {
+    if (!selectedList || invalidIds.length === 0) return;
+    if (!window.confirm(`Remove ${invalidIds.length} invalid or duplicate contacts from "${selectedList}"? This cannot be undone.`)) return;
+    setRemovingInvalid(true);
+    try {
+      const res = await api.removeContacts(selectedList, invalidIds);
+      toast({ title: 'List cleaned', description: `Removed ${res.removed} contacts.` });
+      setListVerify(null);
+      loadContacts(selectedList);
+      loadLists();
+    } catch (e: any) {
+      toast({ variant: 'destructive', title: 'Could not remove contacts', description: e.message });
+    } finally {
+      setRemovingInvalid(false);
+    }
+  };
+
   // Filter contacts by query
   const filteredContacts = contacts.filter(c => 
     c.email.toLowerCase().includes(searchQuery.toLowerCase())
@@ -374,6 +492,90 @@ export default function Contacts({ requirePin }: ContactsProps) {
                 </Button>
               </CardContent>
             </Card>
+
+            {/* Paste & Clean Card */}
+            <Card className="glass-card border-border/10 shadow-lg">
+              <CardHeader className="pb-3 border-b border-border/5">
+                <CardTitle className="text-sm font-bold flex items-center gap-1.5">
+                  <ClipboardPaste className="h-4 w-4 text-primary" />
+                  Paste &amp; Clean Emails
+                </CardTitle>
+                <CardDescription className="text-[10px]">
+                  Paste any text or list. Emails are pulled out, de-duplicated and verified before import.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="p-4 space-y-3">
+                <textarea
+                  rows={5}
+                  placeholder={'Jane Doe <jane@acme.com>\nbob@example.org, Bob\n…or paste a whole page of text'}
+                  value={pasteText}
+                  onChange={e => { setPasteText(e.target.value); setPasteResults(null); setPasteSummary(null); }}
+                  className="w-full bg-muted text-xs rounded-xl border border-input px-3 py-2 font-mono focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary"
+                />
+                <Button
+                  onClick={handleCheckPasted}
+                  disabled={pasteChecking || !pasteText.trim()}
+                  variant="outline"
+                  className="w-full h-9 text-xs gap-1.5 font-semibold"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  {pasteChecking ? 'Checking addresses...' : 'Extract & Verify'}
+                </Button>
+
+                {pasteSummary && pasteResults && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-3 gap-1.5 text-center">
+                      <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 py-1.5">
+                        <div className="text-sm font-black text-emerald-500">{pasteSummary.valid}</div>
+                        <div className="text-[9px] uppercase font-bold text-muted-foreground">Valid</div>
+                      </div>
+                      <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 py-1.5">
+                        <div className="text-sm font-black text-amber-500">{pasteSummary.risky}</div>
+                        <div className="text-[9px] uppercase font-bold text-muted-foreground">Risky</div>
+                      </div>
+                      <div className="rounded-lg border border-destructive/20 bg-destructive/5 py-1.5">
+                        <div className="text-sm font-black text-destructive">{pasteSummary.invalid}</div>
+                        <div className="text-[9px] uppercase font-bold text-muted-foreground">Invalid</div>
+                      </div>
+                    </div>
+
+                    <div className="max-h-40 overflow-y-auto rounded-lg border border-border/40 divide-y divide-border/10">
+                      {pasteResults.map((r, i) => (
+                        <div key={i} className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px]">
+                          <div className="min-w-0">
+                            <div className="truncate font-medium">{r.email}</div>
+                            {(r.reasons.length > 0 || r.suggestion) && (
+                              <div className="truncate text-[9px] text-muted-foreground">{r.reasons[0]}</div>
+                            )}
+                          </div>
+                          <StatusBadge result={r} />
+                        </div>
+                      ))}
+                    </div>
+
+                    <label className="flex items-center gap-2 text-[11px] text-muted-foreground cursor-pointer">
+                      <input type="checkbox" checked={includeRisky} onChange={e => setIncludeRisky(e.target.checked)} />
+                      Include risky addresses (role inboxes, possible typos)
+                    </label>
+
+                    <input
+                      type="text"
+                      placeholder="List name, e.g. Pasted Leads"
+                      value={pasteListName}
+                      onChange={e => setPasteListName(e.target.value)}
+                      className="w-full bg-muted text-xs rounded-xl border border-input px-3 py-2 focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary"
+                    />
+                    <Button
+                      onClick={handleImportPasted}
+                      disabled={pasteImporting || pasteToImport.length === 0 || !pasteListName.trim()}
+                      className="w-full h-9 text-xs gap-1.5 font-semibold"
+                    >
+                      {pasteImporting ? 'Importing...' : `Import ${pasteToImport.length} clean contacts`}
+                    </Button>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           </div>
 
           {/* Right Columns: Lists & Data Explorer */}
@@ -441,6 +643,16 @@ export default function Contacts({ requirePin }: ContactsProps) {
                   <div className="flex items-center gap-2">
                     <ListFilter className="h-4.5 w-4.5 text-primary" />
                     <span className="text-xs font-black text-foreground">Explorer: {selectedList}</span>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={handleVerifyList}
+                      disabled={verifyingList || contacts.length === 0}
+                      className="h-7 text-[11px] gap-1 px-2.5"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      {verifyingList ? 'Verifying...' : 'Verify list'}
+                    </Button>
                   </div>
                   
                   {/* Search Field */}
@@ -456,6 +668,29 @@ export default function Contacts({ requirePin }: ContactsProps) {
                   </div>
                 </div>
 
+                {listVerify && (
+                  <div className="px-4 py-2 border-b border-border/10 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div className="flex flex-wrap gap-3 font-semibold">
+                      <span className="text-emerald-500">{listVerify.summary.valid} valid</span>
+                      <span className="text-amber-500">{listVerify.summary.risky} risky</span>
+                      <span className="text-destructive">{listVerify.summary.invalid} invalid</span>
+                      {listVerify.summary.duplicates > 0 && <span className="text-muted-foreground">{listVerify.summary.duplicates} duplicates</span>}
+                    </div>
+                    {invalidIds.length > 0 && (
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        onClick={handleRemoveInvalid}
+                        disabled={removingInvalid}
+                        className="h-7 text-[11px] gap-1 px-2.5"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        {removingInvalid ? 'Removing...' : `Remove ${invalidIds.length} invalid`}
+                      </Button>
+                    )}
+                  </div>
+                )}
+
                 <CardContent className="p-0 max-h-[300px] overflow-y-auto divide-y divide-border/5 scrollbar-thin">
                   {loadingContacts ? (
                     <p className="text-xs text-center text-muted-foreground py-12">Loading email lists...</p>
@@ -470,6 +705,7 @@ export default function Contacts({ requirePin }: ContactsProps) {
                         >
                           <span className="text-[10px] text-muted-foreground font-mono w-6 text-right shrink-0">{index + 1}</span>
                           <span className="text-foreground truncate group-hover:text-primary transition-colors">{c.email}</span>
+                          {listVerify?.byId.get(c.id) && <StatusBadge result={listVerify.byId.get(c.id)!} />}
                           <span className="text-[9px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity">
                             View History
                           </span>

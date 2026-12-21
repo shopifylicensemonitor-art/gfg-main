@@ -10,6 +10,7 @@
 const express = require('express');
 const router = express.Router();
 const { getDb } = require('../db');
+const { isSchedulerEnabled } = require('../lib/schedulerFlag');
 
 /** Get recent logs across all campaigns. */
 router.get('/logs/recent', async (req, res) => {
@@ -49,19 +50,25 @@ router.get('/diagnostics', async (_req, res) => {
     `).get();
 
     const recentFailures = await db.prepare(`
-      SELECT q.id, q.campaign_id, q.recipient_email, q.error, q.status, q.updated_at,
+      SELECT q.id, q.campaign_id, q.recipient_email, q.error, q.status,
+             COALESCE(q.sent_at, q.scheduled_at) AS updated_at,
              c.name AS campaign_name
       FROM queue q
       LEFT JOIN campaigns c ON c.id = q.campaign_id
       WHERE q.status = 'failed'
-      ORDER BY q.updated_at DESC
+      ORDER BY q.id DESC
       LIMIT 10
     `).all();
 
     res.json({
-      summary: summary || { pending: 0, sending: 0, sent: 0, failed: 0 },
+      summary: {
+        pending: Number(summary?.pending) || 0,
+        sending: Number(summary?.sending) || 0,
+        sent: Number(summary?.sent) || 0,
+        failed: Number(summary?.failed) || 0,
+      },
       recentFailures,
-      schedulerEnabled: process.env.NODE_ENV === 'production' || process.env.ENABLE_SCHEDULER === 'true' || process.env.NODE_ENV !== 'production',
+      schedulerEnabled: isSchedulerEnabled(),
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -103,7 +110,14 @@ router.get('/:campaignId/stats', async (req, res) => {
       FROM queue
       WHERE campaign_id = ?
     `).get(req.params.campaignId);
-    res.json(stats || { total: 0, pending: 0, sent: 0, failed: 0, sending: 0 });
+    const s = stats || {};
+    res.json({
+      total: Number(s.total) || 0,
+      pending: Number(s.pending) || 0,
+      sent: Number(s.sent) || 0,
+      failed: Number(s.failed) || 0,
+      sending: Number(s.sending) || 0,
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

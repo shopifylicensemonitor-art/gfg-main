@@ -42,6 +42,23 @@ export interface Contact {
   created_at: string;
 }
 
+export type VerifyStatus = 'valid' | 'risky' | 'invalid';
+
+export interface VerifyResult {
+  input: string;
+  email: string;
+  status: VerifyStatus;
+  reasons: string[];
+  suggestion: string | null;
+  duplicate?: boolean;
+  id?: number;
+}
+
+export interface VerifyResponse {
+  results: VerifyResult[];
+  summary: { total: number; valid: number; risky: number; invalid: number; duplicates: number };
+}
+
 export interface ContactListInfo {
   list_name: string;
   count: number;
@@ -202,12 +219,6 @@ async function apiFetch<T>(endpoint: string, options: RequestInit = {}): Promise
   const token = localStorage.getItem('auth_token');
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
-  }
-
-  // Inject PIN fallback header from sessionStorage if present (used in local/dev)
-  const pin = sessionStorage.getItem('access_pin');
-  if (pin && !headers.has('X-Access-Pin')) {
-    headers.set('X-Access-Pin', pin);
   }
 
   const res = await fetch(url, { ...options, headers });
@@ -389,6 +400,17 @@ export const api = {
   }),
   deleteContact: (listName: string, id: number) => apiFetch<{ success: boolean }>(`/api/contacts/${encodeURIComponent(listName)}/${id}`, {
     method: 'DELETE'
+  }),
+  verifyEmails: (emails: string[]) => apiFetch<VerifyResponse>('/api/contacts/verify', {
+    method: 'POST',
+    body: JSON.stringify({ emails })
+  }),
+  verifyContactList: (listName: string) => apiFetch<VerifyResponse>(`/api/contacts/${encodeURIComponent(listName)}/verify`, {
+    method: 'POST'
+  }),
+  removeContacts: (listName: string, ids: number[]) => apiFetch<{ success: boolean; removed: number }>(`/api/contacts/${encodeURIComponent(listName)}/remove`, {
+    method: 'POST',
+    body: JSON.stringify({ ids })
   }),
 
   // Queue & Logs
