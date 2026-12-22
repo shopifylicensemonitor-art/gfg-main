@@ -1,11 +1,8 @@
 import { memo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ThemeToggle } from '@/components/ThemeToggle';
-import {
-  LayoutDashboard, Send, Users, Flame, Layout, Inbox,
-  BarChart3, Settings, History, FileText, HelpCircle,
-  Shield, Scale, Building2, Mail, ChevronLeft, ChevronRight, X,
-  Home, Zap, RefreshCw, Sparkles, AtSign, ScrollText } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ChevronDown, X, Plus } from 'lucide-react';
+import { NAV_GROUPS, PUBLIC_LINKS, type NavItem } from '@/lib/navigation';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -14,64 +11,38 @@ interface SidebarProps {
   onToggleCollapse: () => void;
 }
 
-const mainNavItems = [
-  { path: '/send', label: 'Direct Send', icon: Send },
-  { path: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { path: '/campaigns', label: 'Campaigns', icon: RefreshCw },
-  { path: '/contacts', label: 'Contacts', icon: Users },
-  { path: '/inbox', label: 'Inbox & Replies', icon: Inbox },
-  { path: '/accounts', label: 'Sender Accounts', icon: AtSign },
-  { path: '/templates', label: 'Templates', icon: Layout },
-  { path: '/ai-settings', label: 'AI & SOP Rules', icon: Sparkles },
-  { path: '/tracker', label: 'Reports', icon: BarChart3 },
-  { path: '/logs', label: 'Send Logs', icon: ScrollText },
-];
-
-const secondaryNavItems = [
-  { path: '/', label: 'Home', icon: Home },
-  { path: '/help', label: 'Guide', icon: HelpCircle },
-  { path: '/about', label: 'About', icon: Building2 },
-  { path: '/contact', label: 'Contact', icon: Mail },
-  { path: '/privacy', label: 'Privacy', icon: Shield },
-  { path: '/terms', label: 'Terms', icon: Scale },
-];
-
 export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onToggleCollapse }: SidebarProps) {
   const location = useLocation();
   const currentPath = location.pathname;
+  const [showPublic, setShowPublic] = useState(false);
 
-  const renderNavItem = (item: { path: string; label: string; icon: any }, isActive: boolean) => {
+  const renderNavItem = (item: NavItem, small = false) => {
     const Icon = item.icon;
+    const isActive = currentPath === item.path;
     return (
       <Link
         key={item.path}
         to={item.path}
         onClick={onClose}
         title={collapsed ? item.label : undefined}
-        className={`group flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium transition-all duration-200 relative ${
+        aria-current={isActive ? 'page' : undefined}
+        className={`group flex items-center gap-3 rounded-lg px-3 ${small ? 'py-1.5 text-[12px]' : 'py-2 text-[13px]'} font-medium transition-colors relative ${
           isActive
             ? 'bg-primary/10 text-primary font-semibold'
             : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
-        }`}
+        } ${collapsed ? 'justify-center' : ''}`}
       >
-        {isActive && (
-          <div className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 bg-primary rounded-r-full" />
-        )}
-        <Icon className={`h-[18px] w-[18px] shrink-0 ${isActive ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground'} transition-colors`} />
+        {isActive && <span className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 bg-primary rounded-r-full" />}
+        <Icon className={`${small ? 'h-4 w-4' : 'h-[18px] w-[18px]'} shrink-0 ${isActive ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground'}`} />
         {!collapsed && <span className="truncate">{item.label}</span>}
-        {isActive && !collapsed && item.path === '/dashboard' && (
-          <span className="ml-auto text-[9px] font-bold bg-primary text-primary-foreground px-1.5 py-0.5 rounded-md uppercase tracking-wider">
-            Active
-          </span>
-        )}
       </Link>
     );
   };
 
   const sidebarContent = (
     <div className="flex flex-col h-full">
-      {/* Brand Logo */}
-      <div className={`flex items-center ${collapsed ? 'justify-center' : 'gap-3'} px-4 py-5 border-b border-sidebar-border`}>
+      {/* Brand */}
+      <div className={`flex items-center ${collapsed ? 'justify-center' : 'gap-3'} px-4 py-4 border-b border-sidebar-border`}>
         <div className="h-9 w-9 rounded-lg overflow-hidden bg-card shrink-0 flex items-center justify-center">
           <img src="/logo-light.jpg" alt="Peak Xender" className="h-full w-full object-contain dark:hidden" />
           <img src="/logo-dark.jpg" alt="Peak Xender" className="h-full w-full object-contain hidden dark:block" />
@@ -84,39 +55,54 @@ export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onTog
         )}
       </div>
 
-      {/* Main Navigation */}
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-        {!collapsed && (
-          <p className="text-[9px] font-bold text-muted-foreground/60 uppercase tracking-[0.2em] px-3 mb-2">
-            Main Menu
-          </p>
-        )}
-        {mainNavItems.map(item => renderNavItem(item, currentPath === item.path))}
+      {/* Primary action */}
+      <div className="px-3 pt-4">
+        <Link
+          to="/campaigns?new=1"
+          onClick={onClose}
+          title={collapsed ? 'New campaign' : undefined}
+          className={`flex items-center ${collapsed ? 'justify-center' : 'gap-2 px-3'} h-9 rounded-lg bg-primary text-primary-foreground text-[13px] font-semibold hover:bg-primary/90 transition-colors`}
+        >
+          <Plus className="h-4 w-4" />
+          {!collapsed && <span>New campaign</span>}
+        </Link>
+      </div>
 
-        {/* Divider */}
-        <div className="my-4 border-t border-sidebar-border" />
+      {/* Grouped navigation */}
+      <nav aria-label="Main" className="flex-1 px-3 py-3 overflow-y-auto space-y-4">
+        {NAV_GROUPS.map(group => (
+          <div key={group.id} className="space-y-0.5">
+            {collapsed ? (
+              <div className="mx-3 mb-1 border-t border-sidebar-border first:hidden" />
+            ) : (
+              <p className="text-[9px] font-bold text-muted-foreground/60 uppercase tracking-[0.2em] px-3 mb-1">{group.label}</p>
+            )}
+            {group.items.map(item => renderNavItem(item))}
+          </div>
+        ))}
 
-        {!collapsed && (
-          <p className="text-[9px] font-bold text-muted-foreground/60 uppercase tracking-[0.2em] px-3 mb-2">
-            General
-          </p>
-        )}
-        {secondaryNavItems.map(item => renderNavItem(item, currentPath === item.path))}
+        {/* Public pages, folded away */}
+        <div className="pt-2 border-t border-sidebar-border space-y-0.5">
+          {!collapsed && (
+            <button
+              type="button"
+              onClick={() => setShowPublic(v => !v)}
+              aria-expanded={showPublic}
+              className="w-full flex items-center justify-between px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground/60 hover:text-foreground"
+            >
+              About & legal
+              <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showPublic ? 'rotate-180' : ''}`} />
+            </button>
+          )}
+          {(showPublic || collapsed) && PUBLIC_LINKS.map(item => renderNavItem(item, true))}
+        </div>
       </nav>
 
-      {/* Bottom Section */}
-      <div className="border-t border-sidebar-border px-3 py-3 space-y-2">
-        {!collapsed && (
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-muted/30">
-            <div className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="text-[10px] font-semibold text-muted-foreground">System Online</span>
-          </div>
-        )}
+      {/* Footer */}
+      <div className="border-t border-sidebar-border px-3 py-3">
         <div className={`flex items-center ${collapsed ? 'justify-center' : 'justify-between'} px-2`}>
           <ThemeToggle />
-          {!collapsed && (
-            <span className="text-[9px] font-mono text-muted-foreground/50">v3.4.0</span>
-          )}
+          {!collapsed && <span className="text-[9px] font-mono text-muted-foreground/50">v3.5.0</span>}
         </div>
       </div>
     </div>
@@ -124,33 +110,31 @@ export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onTog
 
   return (
     <>
-      {/* Desktop Sidebar */}
+      {/* Desktop sidebar */}
       <aside
         className={`hidden lg:flex flex-col fixed left-0 top-0 h-screen bg-sidebar border-r border-sidebar-border z-40 transition-all duration-300 ${
           collapsed ? 'w-[68px]' : 'w-64'
         }`}
       >
         {sidebarContent}
-        {/* Collapse Toggle */}
         <button
           onClick={onToggleCollapse}
           className="absolute -right-3 top-7 h-6 w-6 rounded-full border border-sidebar-border bg-sidebar flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors z-50 shadow-sm"
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
           {collapsed ? <ChevronRight className="h-3 w-3" /> : <ChevronLeft className="h-3 w-3" />}
         </button>
       </aside>
 
-      {/* Mobile Overlay Drawer */}
+      {/* Mobile drawer */}
       {isOpen && (
         <>
-          <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 lg:hidden animate-fade-in"
-            onClick={onClose}
-          />
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 lg:hidden animate-fade-in" onClick={onClose} />
           <aside className="fixed left-0 top-0 h-screen w-72 bg-sidebar border-r border-sidebar-border z-50 lg:hidden animate-slide-in shadow-2xl">
             <button
               onClick={onClose}
+              aria-label="Close menu"
               className="absolute right-3 top-4 h-8 w-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
             >
               <X className="h-4 w-4" />

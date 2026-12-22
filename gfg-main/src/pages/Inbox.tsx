@@ -9,6 +9,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { toast } from '@/hooks/use-toast';
+import { PageHeading } from '@/components/PageHeader';
 import { 
   Inbox as InboxIcon, RefreshCw, Mail, Flame, CheckCircle2, 
   ExternalLink, Sparkles, Send, User, Building2, Tag, Search, Filter
@@ -130,15 +131,7 @@ export default function Inbox() {
       <div className="max-w-6xl mx-auto space-y-6 pb-12">
         {/* Top Header */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-5">
-          <div>
-            <div className="flex items-center gap-2">
-              <InboxIcon className="h-6 w-6 text-primary" />
-              <h1 className="text-2xl font-extrabold tracking-tight">Unified Prospect Inbox</h1>
-            </div>
-            <p className="text-sm text-muted-foreground mt-1">
-              Receive, review, and reply to incoming prospect responses with automated lead dossiers.
-            </p>
-          </div>
+          <PageHeading description="Replies from your prospects, with lead details. Reply without leaving the app." />
 
           <Button
             onClick={handleSync}

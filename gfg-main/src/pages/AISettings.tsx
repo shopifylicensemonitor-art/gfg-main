@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { toast } from '@/hooks/use-toast';
+import { PageHeading } from '@/components/PageHeader';
 import { 
   Sparkles, Key, Globe, Cpu, CheckCircle2, AlertTriangle, 
   RefreshCw, Save, BookOpen, Layers, Bot, ExternalLink, HelpCircle
@@ -215,15 +216,7 @@ export default function AISettings() {
       <div className="max-w-6xl mx-auto space-y-6 pb-12">
         {/* Header */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-5">
-          <div>
-            <div className="flex items-center gap-2">
-              <Sparkles className="h-6 w-6 text-primary animate-pulse" />
-              <h1 className="text-2xl font-extrabold tracking-tight">AI Settings & Autonomous Rules</h1>
-            </div>
-            <p className="text-sm text-muted-foreground mt-1">
-              Connect any OpenAI-compatible AI API (Nvidia NIM, OpenRouter, OpenAI, Gemini, Groq, DeepSeek) and set your outreach SOP guidelines.
-            </p>
-          </div>
+          <PageHeading description="Connect an OpenAI-compatible AI service and set the rules it writes by." />
 
           <div className="flex items-center gap-2 bg-muted p-1 rounded-xl">
             <button

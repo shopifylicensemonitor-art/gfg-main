@@ -10,6 +10,8 @@ import {
   RotateCw, AlertTriangle, Play, Pause, ChevronRight, BarChart3, Mail, TrendingUp, AlertCircle
 } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
+import { PageHeader } from '@/components/PageHeader';
+import { Link } from 'react-router-dom';
 
 export default function Dashboard() {
   const [serverData, setServerData] = useState<{
@@ -158,20 +160,15 @@ export default function Dashboard() {
 
       <div className="space-y-6">
         {/* Welcome Banner */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 p-5 rounded-2xl border border-border bg-card shadow-sm relative overflow-hidden">
-          <div className="absolute right-0 top-0 w-32 h-32 bg-primary/5 rounded-full blur-3xl pointer-events-none" />
-          <div className="space-y-1 z-10">
-            <h1 className="text-xl font-extrabold tracking-tight text-foreground sm:text-2xl">
-              {firstName ? `Welcome back, ${firstName}` : 'Welcome back'}
-            </h1>
-            <p className="text-xs text-muted-foreground">
-              Here's the latest performance update for your Peak Xender campaigns.
-            </p>
-          </div>
-          <div className="text-[11px] font-semibold px-3 py-1.5 rounded-lg bg-muted text-muted-foreground border border-border shrink-0 z-10">
-            {currentTime || 'Loading date...'}
-          </div>
-        </div>
+        <PageHeader
+          title={firstName ? `Welcome back, ${firstName}` : 'Welcome back'}
+          description="Your campaigns, senders and replies today."
+          actions={
+            <div className="text-[11px] font-semibold px-3 py-1.5 rounded-lg bg-muted text-muted-foreground border border-border">
+              {currentTime || 'Loading date...'}
+            </div>
+          }
+        />
 
         {/* Error State Banner */}
         {error && (
@@ -470,11 +467,14 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* Warm-up Accounts Grid Section */}
+        {/* Senders: real pace and today's limit for each mailbox */}
         <div className="space-y-3">
-          <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5">
-            <Flame className="h-4 w-4 text-primary" /> Active Warm-up Accounts
-          </h2>
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5">
+              <Flame className="h-4 w-4 text-primary" /> Senders
+            </h2>
+            <Link to="/accounts" className="text-[11px] font-semibold text-primary hover:underline">Manage senders</Link>
+          </div>
 
           {loading ? (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -485,30 +485,31 @@ export default function Dashboard() {
           ) : accounts.length === 0 ? (
             <Card className="p-8 text-center border-border bg-card">
               <Mail className="h-8 w-8 text-muted-foreground/50 mx-auto mb-2" />
-              <p className="text-xs text-muted-foreground">No warm-up accounts linked to Peak Xender.</p>
+              <p className="text-xs text-muted-foreground">No sender mailboxes yet.</p>
+              <Link to="/accounts" className="text-xs font-semibold text-primary hover:underline">Connect Gmail or SMTP</Link>
             </Card>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {accounts.map(acc => {
-                // Generate a stable warm-up progress score based on account ID
-                const warmUpProgress = Math.min(100, Math.max(75, 80 + (acc.id * 4) % 21));
                 const isPaused = acc.status === 'paused';
+                const todayLimit = acc.today_limit ?? acc.daily_limit ?? 450;
+                const sent = acc.daily_sent || 0;
+                const usedPct = todayLimit > 0 ? Math.min(100, Math.round((sent / todayLimit) * 100)) : 0;
+                const rampPct = acc.ramping && acc.ramp_day && acc.ramp_days
+                  ? Math.round((acc.ramp_day / acc.ramp_days) * 100)
+                  : 100;
                 return (
-                  <div 
+                  <div
                     key={acc.id}
-                    className={`glass-card p-4 rounded-xl border transition-all duration-300 relative ${
-                      isPaused 
-                        ? 'border-border opacity-70' 
-                        : 'border-border hover:border-primary/40'
-                    }`}
+                    className={`p-4 rounded-xl border bg-card transition-colors ${isPaused ? 'border-border opacity-70' : 'border-border hover:border-primary/40'}`}
                   >
-                    <div className="flex justify-between items-start">
-                      <div className="flex items-center gap-2">
+                    <div className="flex justify-between items-start gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
                         <div className="h-7 w-7 rounded-full bg-primary/10 flex items-center justify-center text-primary shrink-0">
                           <Mail className="h-4 w-4" />
                         </div>
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-foreground truncate">{acc.display_name || 'Sender ID'}</p>
+                          <p className="text-xs font-bold text-foreground truncate">{acc.display_name || acc.email.split('@')[0]}</p>
                           <p className="text-[10px] text-muted-foreground truncate">{acc.email}</p>
                         </div>
                       </div>
@@ -523,20 +524,19 @@ export default function Dashboard() {
 
                     <div className="mt-4 space-y-2">
                       <div className="flex justify-between items-center text-[10px]">
-                        <span className="text-muted-foreground">Warm-up Score:</span>
-                        <span className="font-bold text-foreground">{warmUpProgress}%</span>
+                        <span className="text-muted-foreground">Sent today</span>
+                        <span className="font-bold text-foreground tabular-nums">{sent} / {todayLimit}</span>
                       </div>
-                      <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
-                        <div 
-                          className={`h-full rounded-full transition-all duration-500 ${
-                            isPaused ? 'bg-muted-foreground/50' : 'bg-gradient-to-r from-primary to-indigo-400'
-                          }`} 
-                          style={{ width: `${warmUpProgress}%` }} 
-                        />
+                      <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden" role="progressbar" aria-valuenow={usedPct} aria-valuemin={0} aria-valuemax={100} aria-label="Share of today's limit used">
+                        <div className={`h-full rounded-full ${isPaused ? 'bg-muted-foreground/50' : 'bg-primary'}`} style={{ width: `${usedPct}%` }} />
                       </div>
-                      <div className="flex justify-between text-[9px] text-muted-foreground/85 pt-1">
-                        <span>Today sends: {acc.daily_sent} / 250</span>
-                        <span>SMTP secure</span>
+                      <div className="flex justify-between text-[10px] text-muted-foreground pt-1">
+                        <span>
+                          {acc.ramping && acc.ramp_day
+                            ? `Ramp-up day ${acc.ramp_day} of ${acc.ramp_days} (${rampPct}%)`
+                            : 'Full daily limit'}
+                        </span>
+                        <span>{acc.type === 'smtp' ? 'SMTP' : 'Gmail'}</span>
                       </div>
                     </div>
                   </div>

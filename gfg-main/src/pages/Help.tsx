@@ -97,7 +97,7 @@ export default function Help() {
             <div className="space-y-10">
                 {/* Back & Title */}
                 <div className="flex flex-col gap-2">
-                    <Link to="/send">
+                    <Link to="/dashboard">
                         <Button variant="ghost" size="sm" className="w-fit -ml-2 text-muted-foreground hover:text-foreground">
                             <ArrowLeft className="mr-2 h-4 w-4" />
                             Back to Dashboard

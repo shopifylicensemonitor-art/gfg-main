@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from '@/hooks/use-toast';
 import { Layout, Plus, Trash2, Edit, ChevronDown, ChevronUp, Save, Eye, Sparkles, FileText, Info } from 'lucide-react';
+import { PageHeading } from '@/components/PageHeader';
 
 interface TemplatesProps {
   requirePin?: (label: string, action: () => void) => void;
@@ -162,14 +163,7 @@ export default function Templates({ requirePin }: TemplatesProps) {
       />
       <div className="space-y-6 font-sans">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <h1 className="text-2xl font-black tracking-tight text-foreground sm:text-3xl flex items-center gap-2">
-                Outreach Templates Library
-              </h1>
-              <p className="text-xs text-muted-foreground sm:text-sm">
-                Design responsive, highly-converting HTML and plain-text layouts.
-              </p>
-            </div>
+            <PageHeading description="Reusable HTML and plain-text emails for campaigns and Direct Send." />
             {!showForm && (
               <Button
                 onClick={handleOpenNewForm}

@@ -22,7 +22,7 @@ const Login = () => {
   useEffect(() => {
     const token = localStorage.getItem("auth_token");
     if (token) {
-      navigate("/send");
+      navigate("/dashboard");
     }
 
     // Check for auth error in URL

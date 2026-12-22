@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from '@/hooks/use-toast';
 import { FileText, RefreshCw, Send, CheckCircle, XCircle, AlertCircle, Filter, Calendar } from 'lucide-react';
+import { PageHeading } from '@/components/PageHeader';
 
 export default function Logs() {
   const [logs, setLogs] = useState<LogItem[]>([]);
@@ -50,14 +51,7 @@ export default function Logs() {
       />
       <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <h1 className="text-2xl font-black tracking-tight text-foreground sm:text-3xl flex items-center gap-2">
-                Outreach Audit Logs
-              </h1>
-              <p className="text-xs text-muted-foreground sm:text-sm">
-                Trace real-time email transactions, delivery receipts, and error messages.
-              </p>
-            </div>
+            <PageHeading description="Every send, delivery result and error, newest first." />
             
             <div className="flex items-center gap-2">
               <select

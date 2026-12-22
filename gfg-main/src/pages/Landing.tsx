@@ -52,7 +52,7 @@ export default function Landing() {
   }, []);
 
   const handleLaunchConsole = () => {
-    navigate('/send');
+    navigate('/dashboard');
   };
 
   // Replace placeholders helper for demo

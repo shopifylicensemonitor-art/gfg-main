@@ -9,6 +9,7 @@ import { Mail, Plus, Trash2, RefreshCw, Play, Pause, User, Sparkles, CheckCircle
 import { SendingPaceDialog } from '@/components/SendingPaceDialog';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { PageHeading, StatCard } from '@/components/PageHeader';
 
 interface AccountsProps {
   requirePin?: (label: string, action: () => void) => void;
@@ -336,14 +337,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
       />
       <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <h1 className="text-2xl font-black tracking-tight text-foreground sm:text-3xl flex items-center gap-2">
-                Sender Accounts Rotation
-              </h1>
-              <p className="text-xs text-muted-foreground sm:text-sm">
-                Connect and manage multiple Gmail and custom SMTP accounts to distribute sending volumes.
-              </p>
-            </div>
+            <PageHeading description="Connect Gmail or SMTP mailboxes and set each one's daily limit and pace." />
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 onClick={handleConnect}
@@ -365,37 +359,27 @@ export default function Accounts({ requirePin }: AccountsProps) {
             </div>
           </div>
 
-          {/* Aggregate Quota Metrics */}
+          {/* Totals */}
           <div className="grid grid-cols-3 gap-3">
-            <Card className="glass-card border-border/10">
-              <CardContent className="p-4 text-center space-y-1">
-                <span className="text-2xl sm:text-3xl font-black tracking-tight text-foreground">{accounts.length}</span>
-                <p className="text-[10px] sm:text-xs font-bold text-muted-foreground uppercase tracking-widest">Total Accounts</p>
-              </CardContent>
-            </Card>
-            <Card className="glass-card border-border/10">
-              <CardContent className="p-4 text-center space-y-1">
-                <span className="text-2xl sm:text-3xl font-black tracking-tight text-primary">{activeCount}</span>
-                <p className="text-[10px] sm:text-xs font-bold text-muted-foreground uppercase tracking-widest">Active Rotation</p>
-              </CardContent>
-            </Card>
-            <Card className="glass-card border-border/10">
-              <CardContent className="p-4 text-center space-y-1">
-                <span className="text-2xl sm:text-3xl font-black tracking-tight text-foreground">{totalSentToday}</span>
-                <p className="text-[10px] sm:text-xs font-bold text-muted-foreground uppercase tracking-widest">Total Sent Today</p>
-              </CardContent>
-            </Card>
+            <StatCard label="Mailboxes" value={accounts.length} icon={Mail} />
+            <StatCard label="Sending" value={activeCount} hint={accounts.length - activeCount ? `${accounts.length - activeCount} paused` : 'All active'} icon={Play} tone="good" />
+            <StatCard
+              label="Sent today"
+              value={totalSentToday}
+              hint={`of ${accounts.filter(a => a.status === 'active').reduce((n, a) => n + (a.today_limit ?? a.daily_limit ?? 450), 0)} allowed`}
+              icon={Gauge}
+            />
           </div>
 
           {/* Info Banner */}
           <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 flex gap-3 text-xs text-primary leading-relaxed shadow-sm">
             <Info className="h-5 w-5 shrink-0 text-primary mt-0.5" />
             <div className="space-y-1.5">
-              <p className="font-bold">Automated Round-Robin Sending Mechanics</p>
+              <p className="font-bold">How sending is shared</p>
               <p>
-                Outgoing emails are automatically load-balanced across all <strong>active</strong> senders. 
-                Gmail accounts have a strict sending limit: 500 emails/day for free Gmail accounts, and 2,000/day for Google Workspace. 
-                Pause accounts to preserve sender reputation, or reset counters manually if desired.
+                Campaign emails take turns across all <strong>active</strong> mailboxes. Each mailbox follows its own pace:
+                a gradual ramp-up while it is new, a random gap between emails, and its daily limit
+                (Gmail allows about 500 a day; Google Workspace about 2,000). Use <strong>Pace</strong> on a mailbox to change these.
               </p>
             </div>
           </div>

@@ -77,7 +77,7 @@ export default function Blog() {
       <div className="space-y-10">
         {/* Header Section */}
         <div className="flex flex-col gap-2">
-          <Link to="/send">
+          <Link to="/dashboard">
             <Button variant="ghost" size="sm" className="w-fit -ml-2 text-muted-foreground hover:text-foreground cursor-pointer">
               <ArrowLeft className="mr-2 h-4 w-4" />
               Back to Dashboard

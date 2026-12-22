@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { toast } from '@/hooks/use-toast';
+import { PageHeading } from '@/components/PageHeader';
 import { 
   TrendingUp, 
   Trash2, 
@@ -139,14 +140,7 @@ export default function Tracker() {
       />
       <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div className="space-y-1">
-              <h1 className="text-2xl font-black tracking-tight text-foreground sm:text-3xl">
-                Outreach Tracker Logs
-              </h1>
-              <p className="text-xs text-muted-foreground sm:text-sm">
-                A persistent record of emails triggered through mailto links and BCC batches.
-              </p>
-            </div>
+            <PageHeading description="Every email you sent through mailto links and BCC batches." />
             
             <div className="flex gap-2 shrink-0">
               <Button

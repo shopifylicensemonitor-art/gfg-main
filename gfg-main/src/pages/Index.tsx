@@ -24,6 +24,7 @@ import { GoalAlarm } from '@/components/GoalAlarm';
 import { usePWAInstall } from '@/hooks/usePWAInstall';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { api, type ContactListInfo } from '../api';
+import { PageHeading } from '@/components/PageHeader';
 
 // Milestones scale from 10 to 10M+ with no cap
 const MILESTONES = [
@@ -1277,6 +1278,8 @@ const Index = () => {
       />
 
       <div className="space-y-6">
+        <PageHeading description="Paste a list, personalize, and send one-off emails now: no campaign needed." />
+
         {/* Search Bar */}
         <AnimatedSection delay={0.05}>
           <SearchBar value={searchQuery} onChange={setSearchQuery} />

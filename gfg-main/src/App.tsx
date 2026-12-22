@@ -70,7 +70,7 @@ function captureLoginToken() {
   params.delete("token");
   const query = params.toString();
   const path = window.location.pathname === "/" || window.location.pathname === "/login"
-    ? "/send"
+    ? "/dashboard"
     : window.location.pathname;
   window.history.replaceState({}, "", `${path}${query ? `?${query}` : ""}${window.location.hash}`);
 }

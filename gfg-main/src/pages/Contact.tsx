@@ -39,7 +39,7 @@ export default function Contact() {
       />
       <div className="p-4 sm:p-8">
         <div className="mx-auto max-w-3xl space-y-10">
-              <Link to="/send">
+              <Link to="/dashboard">
                 <Button variant="ghost" className="pl-0 hover:pl-2 transition-all text-muted-foreground hover:text-foreground cursor-pointer">
                   <ArrowLeft className="mr-2 h-4 w-4" />
                   Back to Dashboard

@@ -20,7 +20,7 @@ export function Footer() {
         <div className="flex flex-col items-center md:items-start space-y-3">
           <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground/80">Navigation</h4>
           <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-center md:text-left">
-            <Link to="/send" className="text-xs text-muted-foreground hover:text-primary transition-colors flex items-center gap-1.5 justify-center md:justify-start">
+            <Link to="/" className="text-xs text-muted-foreground hover:text-primary transition-colors flex items-center gap-1.5 justify-center md:justify-start">
               <Home className="h-3 w-3" /> Home
             </Link>
             <Link to="/dashboard" className="text-xs text-muted-foreground hover:text-primary transition-colors flex items-center gap-1.5 justify-center md:justify-start">

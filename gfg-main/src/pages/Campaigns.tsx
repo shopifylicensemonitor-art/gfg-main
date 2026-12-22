@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api, type Campaign, type CampaignRecipient, type ContactListInfo, type LogItem, type Template } from '../api';
 import { AppShell } from '@/components/AppShell';
 import { SEO } from '@/components/SEO';
@@ -9,6 +10,7 @@ import { toast } from '@/hooks/use-toast';
 import { SpamCheckPanel } from '@/components/SpamCheckPanel';
 import { FollowUpStepsEditor } from '@/components/FollowUpStepsEditor';
 import { draftsToSteps, stepsToDrafts, type FollowUpDraft } from '@/lib/followUps';
+import { PageHeading } from '@/components/PageHeader';
 import { 
   Send, Plus, Trash2, Play, Pause, FileText, Info,
   Clock, Zap, CheckCircle2, ChevronRight, BarChart3, RotateCw, Pencil
@@ -29,6 +31,14 @@ export default function Campaigns({ requirePin }: CampaignsProps) {
   const [lists, setLists] = useState<ContactListInfo[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [showForm, setShowForm] = useState<boolean>(false);
+  // "New campaign" in the menu links here with ?new=1: open the form, then tidy the address.
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get('new') === '1') {
+      setShowForm(true);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
   const [loading, setLoading] = useState<boolean>(false);
   const [schedulerEnabled, setSchedulerEnabled] = useState<boolean>(true);
 
@@ -572,14 +582,7 @@ export default function Campaigns({ requirePin }: CampaignsProps) {
       />
       <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <h1 className="text-2xl font-black tracking-tight text-foreground sm:text-3xl flex items-center gap-2">
-                Outreach Campaigns
-              </h1>
-              <p className="text-xs text-muted-foreground sm:text-sm">
-                Build targeted flows, throttle sending speed, and automate rotating blasts.
-              </p>
-            </div>
+            <PageHeading description="Build email sequences with follow-ups, set sending hours, and launch." />
             {!schedulerEnabled && (
               <div className="mt-3 sm:mt-0 sm:ml-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs">
                 Background scheduler is disabled on the server, but launch actions still attempt immediate processing through the backend queue.

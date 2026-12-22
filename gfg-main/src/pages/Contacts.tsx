@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from '@/hooks/use-toast';
 import { Users, Upload, Trash2, Plus, UserPlus, Search, ListFilter, AlertTriangle, FileSpreadsheet, Info, History, Mail, MessageSquare, CheckCircle2, ShieldAlert, X, ShieldCheck, ClipboardPaste } from 'lucide-react';
+import { PageHeading } from '@/components/PageHeader';
 
 const STATUS_STYLE: Record<VerifyResult['status'], string> = {
   valid: 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20',
@@ -395,14 +396,7 @@ export default function Contacts({ requirePin }: ContactsProps) {
         noindex={true}
       />
       <div className="space-y-6">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-black tracking-tight text-foreground sm:text-3xl flex items-center gap-2">
-            Leads &amp; Contact Lists
-          </h1>
-          <p className="text-xs text-muted-foreground sm:text-sm">
-            Upload spreadsheets, divisions, and build targets for automated email campaigns.
-          </p>
-        </div>
+        <PageHeading description="Import lists, verify addresses and get them ready for a campaign." />
 
         {/* Grid Layout: Left import details, Right Lists explorer */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
