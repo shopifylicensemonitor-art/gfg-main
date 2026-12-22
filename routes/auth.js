@@ -205,6 +205,8 @@ router.get('/settings', async (req, res) => {
       DAILY_LIMIT_DEFAULT: settingsMap['DAILY_LIMIT_DEFAULT'] || '450',
       // Expose whether the background scheduler is enabled on the server.
       SCHEDULER_ENABLED: isSchedulerEnabled() ? 'true' : 'false',
+      // Whether Google OAuth keys are set, so the UI can explain instead of failing.
+      GOOGLE_OAUTH_CONFIGURED: isGoogleConfigured() ? 'true' : 'false',
     };
 
     res.json(responseSettings);

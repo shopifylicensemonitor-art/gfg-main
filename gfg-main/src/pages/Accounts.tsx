@@ -29,6 +29,8 @@ export default function Accounts({ requirePin }: AccountsProps) {
   const [smtpSecure, setSmtpSecure] = useState<boolean>(false);
   const [smtpDisplayName, setSmtpDisplayName] = useState<string>('');
   const [smtpTesting, setSmtpTesting] = useState<boolean>(false);
+  // null = unknown yet; false = server has no Google OAuth keys
+  const [googleConfigured, setGoogleConfigured] = useState<boolean | null>(null);
 
   const loadAccounts = async () => {
     try {
@@ -50,6 +52,13 @@ export default function Accounts({ requirePin }: AccountsProps) {
 
   useEffect(() => {
     loadAccounts();
+    api.getSettings()
+      .then(s => {
+        if (s.GOOGLE_OAUTH_CONFIGURED !== undefined) {
+          setGoogleConfigured(s.GOOGLE_OAUTH_CONFIGURED === 'true');
+        }
+      })
+      .catch(() => { /* leave unknown; the click will report the error */ });
 
     const handleMessage = (event: MessageEvent) => {
       if (event.data?.type === 'GOOGLE_AUTH_SUCCESS') {
@@ -73,6 +82,14 @@ export default function Accounts({ requirePin }: AccountsProps) {
 
   const handleConnect = () => {
     const action = async () => {
+      if (googleConfigured === false) {
+        toast({
+          variant: 'destructive',
+          title: 'Gmail sign-in is not set up on this server',
+          description: 'Use Connect SMTP with a Gmail app password instead (smtp.gmail.com, port 587). To enable this button, the server admin must add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.',
+        });
+        return;
+      }
       // Open the window right away, while the click still counts as a user
       // action, so popup blockers allow it; point it at Google once we have the URL.
       const popup = window.open('', '_blank');
