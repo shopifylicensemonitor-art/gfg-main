@@ -44,7 +44,9 @@ export default function Inbox() {
     setSyncing(true);
     try {
       const res = await api.syncInbox();
-      toast({ title: 'Inbox Synced', description: res.message });
+      toast(res.success
+        ? { title: 'Inbox Synced', description: res.message }
+        : { variant: 'destructive', title: 'Some mailboxes could not be synced', description: res.message });
       loadInbox();
     } catch (err: any) {
       toast({ variant: 'destructive', title: 'Sync Failed', description: err.message });
@@ -88,7 +90,7 @@ export default function Inbox() {
     setSendingReply(true);
     try {
       const res = await api.replyToInboxMessage(selectedMsg.id, replyText);
-      toast({ title: 'Reply Queued', description: res.message });
+      toast({ title: 'Reply Sent', description: res.message });
       setSelectedMsg(null);
       setReplyText('');
     } catch (err: any) {

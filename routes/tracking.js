@@ -12,6 +12,53 @@ const express = require('express');
 const router = express.Router();
 const { getDb } = require('../db');
 const logger = require('../logger');
+const { verifyUnsubscribeToken } = require('../lib/unsubscribe');
+
+function page(title, text, extra = '') {
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${title}</title><style>body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0}
+.c{max-width:420px;padding:32px;border:1px solid #334155;border-radius:16px;text-align:center}button{background:#6366f1;color:#fff;border:0;border-radius:10px;padding:10px 18px;font-size:15px;cursor:pointer}</style></head>
+<body><div class="c"><h2>${title}</h2><p>${text}</p>${extra}</div></body></html>`;
+}
+
+async function recordUnsubscribe(id, source) {
+  const db = await getDb();
+  const item = await db.prepare('SELECT recipient_email, campaign_id FROM queue WHERE id = ?').get(id);
+  if (!item || !item.recipient_email) return null;
+  const email = String(item.recipient_email).toLowerCase();
+  const exists = await db.prepare('SELECT email FROM unsubscribes WHERE email = ?').get(email);
+  if (!exists) await db.prepare('INSERT INTO unsubscribes (email, source) VALUES (?, ?)').run(email, source);
+  await db.prepare("UPDATE campaign_recipients SET status = 'unsubscribed' WHERE LOWER(recipient_email) = ?").run(email);
+  await db.prepare("DELETE FROM queue WHERE LOWER(recipient_email) = ? AND status = 'pending'").run(email);
+  return email;
+}
+
+/** Unsubscribe page: GET only shows a button, so link scanners cannot unsubscribe people. */
+router.get('/unsubscribe/:id', (req, res) => {
+  const { id } = req.params;
+  if (!verifyUnsubscribeToken(id, req.query.t)) {
+    return res.status(400).send(page('Link not valid', 'This unsubscribe link is invalid or incomplete.'));
+  }
+  const action = `${req.baseUrl}/unsubscribe/${encodeURIComponent(id)}?t=${encodeURIComponent(req.query.t)}`;
+  res.send(page('Unsubscribe', 'Stop receiving these emails?',
+    `<form method="POST" action="${action}"><button type="submit">Unsubscribe</button></form>`));
+});
+
+/** One-click unsubscribe (RFC 8058) and the page's button. */
+router.post('/unsubscribe/:id', async (req, res) => {
+  const { id } = req.params;
+  if (!verifyUnsubscribeToken(id, req.query.t)) {
+    return res.status(400).send(page('Link not valid', 'This unsubscribe link is invalid or incomplete.'));
+  }
+  try {
+    const email = await recordUnsubscribe(id, req.body && req.body['List-Unsubscribe'] ? 'one-click' : 'link');
+    if (!email) return res.status(404).send(page('Not found', 'We could not find this email.'));
+    res.send(page('Unsubscribed', 'You will not receive further emails from this sender.'));
+  } catch (err) {
+    logger.error({ err, queueItemId: id }, 'Unsubscribe failed');
+    res.status(500).send(page('Something went wrong', 'Please try again later.'));
+  }
+});
 
 // Transparent 1x1 GIF tracking pixel
 const pixel = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');

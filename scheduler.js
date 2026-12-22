@@ -10,6 +10,7 @@
  */
 
 const cron = require('node-cron');
+const { unsubscribeHeaders } = require('./lib/unsubscribe');
 const { google } = require('googleapis');
 const { getDb } = require('./db');
 const logger = require('./logger');
@@ -191,14 +192,14 @@ function injectTracking(bodyHtml, queueItemId) {
 // Send one email
 // ---------------------------------------------------------------------------
 
-async function sendEmail(account, to, subject, bodyHtml) {
+async function sendEmail(account, to, subject, bodyHtml, queueItemId) {
   const fromAddr = account.display_name
-    ? `"${account.display_name}" <${account.email}>`
+    ? `"${String(account.display_name).replace(/["\r\n]/g, '')}" <${account.email}>`
     : account.email;
 
-  // RFC 8058 List-Unsubscribe headers (required by Gmail for bulk senders)
-  const unsubEmail = `unsubscribe+${to.replace('@', '=')}@${account.email.split('@')[1]}`;
-  const unsubHeader = `<mailto:${unsubEmail}?subject=unsubscribe>`;
+  // RFC 8058 List-Unsubscribe headers (required by Gmail for bulk senders).
+  // Requests reach the sender's own mailbox, or the app's one-click link.
+  const unsubHeaders = unsubscribeHeaders(account.email, queueItemId, process.env.TRACKING_BASE_URL);
 
   if (account.type === 'smtp') {
     // Send via Nodemailer SMTP transport
@@ -208,10 +209,7 @@ async function sendEmail(account, to, subject, bodyHtml) {
       to,
       subject,
       html: bodyHtml,
-      headers: {
-        'List-Unsubscribe': unsubHeader,
-        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-      },
+      headers: unsubHeaders,
     });
   } else {
     // Send via Gmail API (OAuth)
@@ -220,10 +218,7 @@ async function sendEmail(account, to, subject, bodyHtml) {
     oauth2.setCredentials({ access_token: accessToken });
 
     const gmail = google.gmail({ version: 'v1', auth: oauth2 });
-    const raw = makeRawEmail(account.email, to, subject, bodyHtml, {
-      'List-Unsubscribe': unsubHeader,
-      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-    });
+    const raw = makeRawEmail(fromAddr, to, subject, bodyHtml, unsubHeaders);
 
     await gmail.users.messages.send({
       userId: 'me',
@@ -313,7 +308,8 @@ async function processNextItem() {
 
       // Check if recipient has replied or unsubscribed in this campaign
       const recipientTracker = await db.prepare('SELECT status FROM campaign_recipients WHERE campaign_id = ? AND recipient_email = ?').get(item.campaign_id, item.recipient_email);
-      if (recipientTracker && (recipientTracker.status === 'replied' || recipientTracker.status === 'unsubscribed')) {
+      const optedOut = await db.prepare('SELECT email FROM unsubscribes WHERE email = ?').get(String(item.recipient_email || '').toLowerCase());
+      if (optedOut || (recipientTracker && (recipientTracker.status === 'replied' || recipientTracker.status === 'unsubscribed'))) {
         // Delete from queue directly and skip
         await db.prepare("DELETE FROM queue WHERE id = ?").run(item.id);
         logger.info({ recipient: item.recipient_email, campaignId: item.campaign_id }, 'Skipping email send: recipient replied or unsubscribed');
@@ -374,7 +370,7 @@ async function processNextItem() {
         const personalisedBody = personalise(body_html, item.recipient_email, item.fields, account.display_name);
         const finalBody = injectTracking(personalisedBody, item.id);
 
-        await sendEmail(account, item.recipient_email, finalSubject, finalBody);
+        await sendEmail(account, item.recipient_email, finalSubject, finalBody, item.id);
 
         // Mark as sent
         await db.prepare("UPDATE queue SET status = 'sent', sent_at = ?, final_subject = ?, final_body = ? WHERE id = ?")

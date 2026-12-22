@@ -2,6 +2,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const { redirectUriFor, isGoogleConfigured } = require('../lib/googleOAuth');
+// Load the routes (and with them any local .env) up front, so tests that
+// clear the Google keys are not undone by dotenv on first require.
+require('../routes/auth');
 
 function createApp() {
   const app = express();

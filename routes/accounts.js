@@ -170,6 +170,8 @@ router.post('/auth-url', (req, res) => {
       prompt: 'consent',
       scope: [
         'https://www.googleapis.com/auth/gmail.send',
+        // Read access lets the Inbox page import prospect replies.
+        'https://www.googleapis.com/auth/gmail.readonly',
         'https://www.googleapis.com/auth/userinfo.email',
       ],
     });
@@ -633,25 +635,7 @@ router.post('/send-direct', async (req, res) => {
 
     const emailSubject = subject || 'Direct Outreach';
     const emailBody = html_body || `<p>${(text_body || '').replace(/\n/g, '<br/>')}</p>`;
-    const fromAddr = account.display_name ? `"${account.display_name}" <${account.email}>` : account.email;
-
-    if (account.type === 'smtp') {
-      const transport = createSmtpTransport(account);
-      await transport.sendMail({
-        from: fromAddr,
-        to,
-        subject: emailSubject,
-        html: emailBody,
-      });
-    } else {
-      const accessToken = await ensureFreshToken(account);
-      const oauth2 = getOAuth2Client();
-      oauth2.setCredentials({ access_token: accessToken });
-
-      const gmail = google.gmail({ version: 'v1', auth: oauth2 });
-      const raw = makeRawEmail(account.email, to, emailSubject, emailBody);
-      await gmail.users.messages.send({ userId: 'me', requestBody: { raw } });
-    }
+    await sendViaAccount(account, { to, subject: emailSubject, html: emailBody });
 
     // Update account daily count & write to logs table
     await db.prepare('UPDATE accounts SET daily_sent = daily_sent + 1 WHERE id = ?').run(account.id);
@@ -665,6 +649,33 @@ router.post('/send-direct', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+/** "Name" <email> when the account has a display name. */
+function formatFrom(account) {
+  const name = String(account.display_name || '').replace(/["\r\n]/g, '').trim();
+  return name ? `"${name}" <${account.email}>` : account.email;
+}
+
+/**
+ * Send one email from an account, over SMTP or the Gmail API.
+ * headers: extra headers such as In-Reply-To / References.
+ * threadId: Gmail thread to file the message in (Gmail API only).
+ */
+async function sendViaAccount(account, { to, subject, html, headers = {}, threadId } = {}) {
+  const from = formatFrom(account);
+  if (account.type === 'smtp') {
+    const transport = createSmtpTransport(account);
+    await transport.sendMail({ from, to, subject, html, headers });
+    return;
+  }
+  const accessToken = await ensureFreshToken(account);
+  const oauth2 = getOAuth2Client();
+  oauth2.setCredentials({ access_token: accessToken });
+  const gmail = google.gmail({ version: 'v1', auth: oauth2 });
+  const raw = makeRawEmail(from, to, subject, html, headers);
+  const requestBody = threadId ? { raw, threadId } : { raw };
+  await gmail.users.messages.send({ userId: 'me', requestBody });
+}
 
 /** Build a base64url-encoded RFC 2822 message with optional extra headers. */
 function makeRawEmail(from, to, subject, body, extraHeaders = {}) {
@@ -696,5 +707,6 @@ router.ensureFreshToken = ensureFreshToken;
 router.makeRawEmail = makeRawEmail;
 router.getOAuth2Client = getOAuth2Client;
 router.createSmtpTransport = createSmtpTransport;
+router.sendViaAccount = sendViaAccount;
 
 module.exports = router;
