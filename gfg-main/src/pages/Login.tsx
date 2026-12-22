@@ -30,6 +30,8 @@ const Login = () => {
     const authError = params.get("auth_error");
     const authErrorMessages: Record<string, string> = {
       unauthorized: "Access denied. Your email is not authorized as admin.",
+      no_admin: "Sign-in is locked because no admin email is set on the server. Set ADMIN_EMAIL, then try again.",
+      unverified: "Google has not verified this email address, so it cannot sign in.",
       cancelled: "Google sign-in was cancelled.",
       failed: "Google sign-in failed. Please try again.",
     };

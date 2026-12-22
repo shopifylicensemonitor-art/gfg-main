@@ -13,7 +13,7 @@ const cron = require('node-cron');
 const { unsubscribeHeaders } = require('./lib/unsubscribe');
 const crypto = require('crypto');
 const { followUpSubject, threadHeaders } = require('./lib/followUps');
-const { pacingFor, nextSendAt, isWaiting } = require('./lib/sendPacing');
+const { pacingFor, nextSendAt, isWaiting, parseTime } = require('./lib/sendPacing');
 const { google } = require('googleapis');
 const { getDb } = require('./db');
 const logger = require('./logger');
@@ -349,16 +349,24 @@ async function processNextItem() {
           if ((accRow.daily_sent || 0) >= limit) {
             return false;
           }
+          // Claim the email only if it is still pending: when two workers run at
+          // once (the scheduled worker and a Launch click), only one sends it.
+          const claim = await tx.prepare("UPDATE queue SET status = 'sending' WHERE id = ? AND status = 'pending'").run(item.id);
+          if (!claim || claim.changes === 0) return 'taken';
           // Increment the counter and mark queue item as sending atomically
           // Count the send and start this mailbox's next random gap
           await tx.prepare('UPDATE accounts SET daily_sent = daily_sent + 1, next_send_at = ? WHERE id = ?')
             .run(nextSendAt(accRow), account.id);
-          await tx.prepare("UPDATE queue SET status = 'sending' WHERE id = ?").run(item.id);
           return true;
         })();
       } catch (txErr) {
         logger.error({ err: txErr, account: account.id, item: item.id }, 'Error reserving send slot');
         reserved = false;
+      }
+
+      if (reserved === 'taken') {
+        // Another worker already has this email; leave it to them.
+        continue;
       }
 
       if (!reserved) {
@@ -622,10 +630,63 @@ let sendTask;
 let inboxTask;
 let resetTask;
 
-if (schedulerEnabled) {
+const DAY_MS = 86400000;
+
+/** Zero daily_sent for mailboxes whose counter is from an earlier UTC day. */
+async function resetDailyCountersIfNewDay(db, now = Date.now()) {
+  const today = Math.floor(now / DAY_MS);
+  const rows = await db.prepare('SELECT id, last_reset FROM accounts').all();
+  let reset = 0;
+  for (const row of rows) {
+    const t = parseTime(row.last_reset);
+    if (t === null || Math.floor(t / DAY_MS) < today) {
+      await db.prepare('UPDATE accounts SET daily_sent = 0, last_reset = ? WHERE id = ?')
+        .run(new Date(now).toISOString(), row.id);
+      reset += 1;
+    }
+  }
+  if (reset) logger.info({ reset }, 'Daily send counters reset');
+  return reset;
+}
+
+/**
+ * One worker step: reset counters on a new day, send what is due (first
+ * emails and follow-ups), and check for replies at most every 5 minutes.
+ * Runs every 30 s on the local server and every minute on Netlify
+ * (netlify/functions/worker.js), so the live site sends on its own.
+ */
+async function runTick({ checkInbox = true, now = Date.now() } = {}) {
+  const db = await getDb();
+  const result = { reset: 0, inbox: null };
+  result.reset = await resetDailyCountersIfNewDay(db, now);
+  await processNextItem();
+
+  if (checkInbox) {
+    const row = await db.prepare("SELECT value FROM settings WHERE key = 'last_inbox_check'").get();
+    const last = row ? Number(row.value) : 0;
+    if (!last || now - last >= 5 * 60000) {
+      await db.prepare(
+        "INSERT INTO settings (key, value) VALUES ('last_inbox_check', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+      ).run(String(now));
+      const { syncInboxes } = require('./routes/inbox');
+      const r = await syncInboxes();
+      result.inbox = { newMessages: r.newMessages, failures: (r.failures || []).length };
+      if (r.newMessages || (r.failures && r.failures.length)) {
+        logger.info({ newMessages: r.newMessages, failures: r.failures }, 'Automatic inbox check');
+      }
+    }
+  }
+  return result;
+}
+
+// Timers only make sense in a long-running server; serverless hosts use the
+// scheduled worker function instead.
+const isServerless = !!(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL);
+
+if (schedulerEnabled && !isServerless) {
   sendTask = cron.schedule('*/30 * * * * *', async () => {
     try {
-      await processNextItem();
+      await runTick({ checkInbox: false });
     } catch (err) {
       logger.error({ err }, 'Unexpected error in cron send task');
     }
@@ -635,8 +696,7 @@ if (schedulerEnabled) {
   resetTask = cron.schedule('0 0 * * *', async () => {
     try {
       const db = await getDb();
-      await db.prepare("UPDATE accounts SET daily_sent = 0, last_reset = datetime('now')").run();
-      logger.info('Daily send counters reset');
+      await resetDailyCountersIfNewDay(db);
     } catch (err) {
       logger.error({ err }, 'Counter reset error');
     }
@@ -661,7 +721,9 @@ if (schedulerEnabled) {
   sendTask = { stop: () => {} };
   resetTask = { stop: () => {} };
   inboxTask = { stop: () => {} };
-  logger.info('Email worker is disabled. Set DISABLE_SCHEDULER=false or remove the flag to enable it.');
+  logger.info(isServerless
+    ? 'Serverless host: sending runs in the scheduled worker function.'
+    : 'Email worker is disabled. Set DISABLE_SCHEDULER=false or remove the flag to enable it.');
 }
 
 function stopScheduler() {
@@ -671,5 +733,5 @@ function stopScheduler() {
   logger.info('Email worker stopped');
 }
 
-module.exports = { processNextItem, personalise, completeCampaignIfNoActiveQueue, stopScheduler };
+module.exports = { processNextItem, runTick, resetDailyCountersIfNewDay, personalise, completeCampaignIfNoActiveQueue, stopScheduler };
 

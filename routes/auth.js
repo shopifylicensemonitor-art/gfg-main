@@ -25,6 +25,7 @@ const {
 const JWT_SECRET = process.env.JWT_SECRET || null;
 const JWT_EXPIRY = '7d';
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || '';
+const { parseAllowed, checkSignIn, NO_ADMIN_MESSAGE } = require('../lib/adminAccess');
 
 function getJwtSecret() {
   if (!JWT_SECRET) {
@@ -55,7 +56,7 @@ function verifyRequest(req, res) {
   }
 }
 
-/** Admin email allowed to sign in: env wins, then the saved setting. Empty = anyone. */
+/** Admin email(s) allowed to sign in: env wins, then the saved setting. Empty = nobody (see lib/adminAccess). */
 async function getAdminEmail() {
   if (ADMIN_EMAIL) return ADMIN_EMAIL;
   try {
@@ -73,9 +74,13 @@ function loginErrorRedirect(res, code) {
 }
 
 /** Generate Google OAuth consent URL for admin login. */
-router.get('/google-url', (req, res) => {
+router.get('/google-url', async (req, res) => {
   if (!isGoogleConfigured()) {
     return res.status(503).json({ error: NOT_CONFIGURED_MESSAGE });
+  }
+  // Say so before sending anyone to Google when nobody is allowed in.
+  if (parseAllowed(await getAdminEmail()).size === 0) {
+    return res.status(503).json({ error: NO_ADMIN_MESSAGE });
   }
   try {
     const oauth2 = getLoginOAuth2Client(req);
@@ -111,10 +116,11 @@ router.get('/callback', async (req, res) => {
     const name = data.name || email.split('@')[0];
     const picture = data.picture || '';
 
-    // Check admin restriction
-    const adminEmail = await getAdminEmail();
-    if (adminEmail && email.toLowerCase() !== adminEmail.toLowerCase()) {
-      return loginErrorRedirect(res, 'unauthorized');
+    // Only the admin email(s) may sign in; with none set, nobody can.
+    const access = checkSignIn(email, data.verified_email, await getAdminEmail());
+    if (access !== 'ok') {
+      logger.warn({ access }, 'Google sign-in refused');
+      return loginErrorRedirect(res, access);
     }
 
     // Upsert user in database
