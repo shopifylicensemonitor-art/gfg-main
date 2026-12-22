@@ -192,7 +192,12 @@ function createSqliteAdapter() {
     if (!rawDb) return;
     try {
       const data = rawDb.export();
-      saveInProgress = fs.promises.writeFile(DB_PATH, Buffer.from(data));
+      // Write a temp file, then swap it in. Writing in place empties the file
+      // first, so a crash or kill mid-save used to leave a 0-byte database.
+      const tmpPath = `${DB_PATH}.tmp`;
+      saveInProgress = fs.promises
+        .writeFile(tmpPath, Buffer.from(data))
+        .then(() => fs.promises.rename(tmpPath, DB_PATH));
       await saveInProgress;
     } catch (err) {
       console.warn('SQLite disk save skipped (read-only filesystem or serverless context):', err.message);
@@ -240,9 +245,26 @@ function createSqliteAdapter() {
       }
     });
 
-    if (fs.existsSync(DB_PATH)) {
+    const backupPath = `${DB_PATH}.bak`;
+    const sizeOf = (p) => (fs.existsSync(p) ? fs.statSync(p).size : -1);
+
+    // An empty file is a damaged database, not a new one: keep it aside and
+    // fall back to the last good copy instead of starting over silently.
+    if (sizeOf(DB_PATH) === 0) {
+      const aside = `${DB_PATH}.empty-${Date.now()}`;
+      fs.renameSync(DB_PATH, aside);
+      console.warn(`SQLite file was empty; moved it to ${aside}.`);
+      if (sizeOf(backupPath) > 0) {
+        fs.copyFileSync(backupPath, DB_PATH);
+        console.warn(`Restored the database from ${backupPath}.`);
+      }
+    }
+
+    if (sizeOf(DB_PATH) > 0) {
       const fileBuffer = fs.readFileSync(DB_PATH);
       rawDb = new SQL.Database(fileBuffer);
+      // Last good copy from this start, used if the main file is ever damaged.
+      try { fs.copyFileSync(DB_PATH, backupPath); } catch (err) { console.warn('SQLite backup skipped:', err.message); }
       console.log('SQLite database loaded from disk.');
     } else {
       rawDb = new SQL.Database();
@@ -742,6 +764,12 @@ ready = (async () => {
         await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS campaign_step_id INTEGER;");
       } catch (_) {}
       try {
+        // Follow-up threading: our Message-ID for each send, the Gmail thread, and what it replies to
+        await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS sent_message_id TEXT;");
+        await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS thread_id TEXT;");
+        await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS in_reply_to TEXT;");
+      } catch (_) {}
+      try {
         await adapter.exec("ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS message_id TEXT;");
       } catch (_) {}
       try {
@@ -805,6 +833,11 @@ ready = (async () => {
     try {
       await wrapped.exec("ALTER TABLE inbox_messages ADD COLUMN thread_id TEXT;");
     } catch (_) {}
+    for (const col of ['sent_message_id', 'thread_id', 'in_reply_to']) {
+      try {
+        await wrapped.exec(`ALTER TABLE queue ADD COLUMN ${col} TEXT;`);
+      } catch (_) {}
+    }
     try {
       await wrapped.exec("ALTER TABLE inbox_messages ADD COLUMN rfc_message_id TEXT;");
     } catch (_) {}

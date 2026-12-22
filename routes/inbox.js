@@ -12,6 +12,7 @@ const express = require('express');
 const router = express.Router();
 const { google } = require('googleapis');
 const { getDb } = require('../db');
+const { stopFollowUpsForReply } = require('../lib/followUps');
 const { ensureFreshToken, getOAuth2Client, sendViaAccount } = require('./accounts');
 
 const READ_SCOPE_MISSING =
@@ -186,18 +187,25 @@ router.get('/', async (req, res) => {
 /**
  * POST /api/inbox/sync — Trigger email receiving sync for connected accounts
  */
-router.post('/sync', async (_req, res) => {
-  try {
+/**
+ * Import unread prospect mail from every active Gmail sender. Used by the
+ * Sync button and, every few minutes, by the scheduler so replies stop
+ * follow-ups without anyone clicking anything.
+ */
+async function syncInboxes() {
     const db = await getDb();
     const accounts = await db.prepare("SELECT * FROM accounts WHERE status = 'active' AND type IN ('oauth', 'google')").all();
 
     if (!Array.isArray(accounts) || accounts.length === 0) {
-      return res.json({
+      return {
+        status: 200,
         success: true,
-        message: 'No active OAuth sender accounts available for inbox sync.',
+        message: 'No active Gmail sender accounts to sync.',
         syncedAccounts: 0,
         newMessages: 0,
-      });
+        skippedUnknown: 0,
+        failures: [],
+      };
     }
 
     let syncedAccounts = 0;
@@ -205,6 +213,10 @@ router.post('/sync', async (_req, res) => {
     let skippedUnknown = 0;
     const failures = [];
     const known = await knownAddresses(db);
+    // Mail between your own sender mailboxes (tests, seeds, campaigns) is never a prospect reply.
+    const ownMailboxes = new Set(
+      (await db.prepare('SELECT email FROM accounts').all()).map((a) => String(a.email || '').toLowerCase())
+    );
 
     for (const account of accounts) {
       try {
@@ -249,8 +261,8 @@ router.post('/sync', async (_req, res) => {
 
           // Only import mail from prospects: imported contacts or people we have emailed.
           // Everything else in the mailbox stays private.
-          // A mailbox's own sent mail is not a prospect reply.
-          if (sender_email === String(account.email || '').toLowerCase()) continue;
+          // Mail from this or any other of your sender mailboxes is not a prospect reply.
+          if (ownMailboxes.has(sender_email)) continue;
           if (!known.has(sender_email)) {
             skippedUnknown += 1;
             continue;
@@ -271,17 +283,7 @@ router.post('/sync', async (_req, res) => {
           if (insertResult && insertResult.changes > 0) {
             newMessages += 1;
             // A reply stops that prospect's follow-ups in every active campaign.
-            const activeRows = await db.prepare(
-              "SELECT campaign_id FROM campaign_recipients WHERE LOWER(recipient_email) = ? AND status = 'active'"
-            ).all(sender_email);
-            for (const row of activeRows) {
-              await db.prepare(
-                "UPDATE campaign_recipients SET status = 'replied' WHERE campaign_id = ? AND LOWER(recipient_email) = ?"
-              ).run(row.campaign_id, sender_email);
-              await db.prepare(
-                "DELETE FROM queue WHERE campaign_id = ? AND LOWER(recipient_email) = ? AND status = 'pending'"
-              ).run(row.campaign_id, sender_email);
-            }
+            await stopFollowUpsForReply(db, sender_email);
           }
         }
 
@@ -299,14 +301,21 @@ router.post('/sync', async (_req, res) => {
     if (skippedUnknown) parts.push(`${skippedUnknown} unread email(s) from senders who are not your contacts were left in Gmail.`);
     if (failures.length) parts.push(failures.map((f) => `${f.account}: ${f.error}`).join(' '));
 
-    res.status(syncedAccounts === 0 && failures.length ? 502 : 200).json({
+    return {
+      status: syncedAccounts === 0 && failures.length ? 502 : 200,
       success: failures.length === 0,
       message: parts.join(' '),
       syncedAccounts,
       newMessages,
       skippedUnknown,
       failures,
-    });
+    };
+}
+
+router.post('/sync', async (_req, res) => {
+  try {
+    const { status, ...result } = await syncInboxes();
+    res.status(status).json(result);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -378,5 +387,7 @@ router.post('/:id/reply', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+router.syncInboxes = syncInboxes;
 
 module.exports = router;

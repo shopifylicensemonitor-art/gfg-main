@@ -28,3 +28,6 @@ test_csv.js
 test_spintax.js
 
 
+*.db.tmp
+*.db.bak
+*.db.empty-*

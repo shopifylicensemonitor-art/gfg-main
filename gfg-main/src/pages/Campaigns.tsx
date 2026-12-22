@@ -7,6 +7,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from '@/hooks/use-toast';
 import { SpamCheckPanel } from '@/components/SpamCheckPanel';
+import { FollowUpStepsEditor } from '@/components/FollowUpStepsEditor';
+import { draftsToSteps, stepsToDrafts, type FollowUpDraft } from '@/lib/followUps';
 import { 
   Send, Plus, Trash2, Play, Pause, FileText, Info,
   Clock, Zap, CheckCircle2, ChevronRight, BarChart3, RotateCw, Pencil
@@ -51,6 +53,9 @@ export default function Campaigns({ requirePin }: CampaignsProps) {
   const [editEndTime, setEditEndTime] = useState<string>('22:00');
   const [editSendOrder, setEditSendOrder] = useState<'series' | 'random'>('series');
   const [savingEdit, setSavingEdit] = useState<boolean>(false);
+  const [editFollowUps, setEditFollowUps] = useState<FollowUpDraft[]>([]);
+  const [editFollowUpsLoaded, setEditFollowUpsLoaded] = useState<boolean>(false);
+  const [followUps, setFollowUps] = useState<FollowUpDraft[]>([]);
 
   // Form State
   const [name, setName] = useState<string>('');
@@ -219,7 +224,8 @@ export default function Campaigns({ requirePin }: CampaignsProps) {
           end_time: endTime,
           send_order: sendOrder,
           content_mode: contentMode,
-          content_variations: contentMode === 'rotation' ? (variations as any) : null
+          content_variations: contentMode === 'rotation' ? (variations as any) : null,
+          steps: draftsToSteps(followUps),
         });
 
         toast({
@@ -261,6 +267,7 @@ export default function Campaigns({ requirePin }: CampaignsProps) {
 
         // Reset
         setShowForm(false);
+        setFollowUps([]);
         setName('');
         setSelectedList('');
         setSelectedTemplateId('');
@@ -469,12 +476,22 @@ export default function Campaigns({ requirePin }: CampaignsProps) {
       try {
         const arr = JSON.parse(c.content_variations);
         if (Array.isArray(arr) && arr.length > 0) parsed = arr;
-      } catch (_) {}
+      } catch (_) { /* bad JSON: fall back to the main subject and body */ }
     }
     if (parsed.length === 0) {
       parsed = [{ subject: c.subject || '', body_html: c.body_html || '' }];
     }
     setEditVariations(parsed);
+
+    // The list does not include follow-ups; load them for this campaign.
+    setEditFollowUps([]);
+    setEditFollowUpsLoaded(false);
+    api.getCampaign(c.id)
+      .then(full => {
+        setEditFollowUps(stepsToDrafts(full.steps));
+        setEditFollowUpsLoaded(true);
+      })
+      .catch(() => { /* not loaded: saving leaves the stored follow-ups untouched */ });
   };
 
   const handleSaveEdit = async (e: React.FormEvent) => {
@@ -496,6 +513,8 @@ export default function Campaigns({ requirePin }: CampaignsProps) {
         send_order: editSendOrder,
         content_mode: editContentMode,
         content_variations: editContentMode === 'rotation' ? (editVariations as any) : null,
+        // Only send follow-ups we actually loaded, so a failed load cannot wipe them.
+        ...(editFollowUpsLoaded ? { steps: draftsToSteps(editFollowUps) } : {}),
       });
       toast({
         title: 'Campaign updated',
@@ -814,6 +833,9 @@ export default function Campaigns({ requirePin }: CampaignsProps) {
                   </div>
                 </div>
               )}
+
+              {/* Automatic follow-ups */}
+              <FollowUpStepsEditor value={followUps} onChange={setFollowUps} />
 
               {/* Speed & Delays */}
               <div className="space-y-2">
@@ -1408,6 +1430,8 @@ export default function Campaigns({ requirePin }: CampaignsProps) {
                   className="w-full p-2.5 text-xs rounded-xl border border-input bg-muted focus:border-primary focus:outline-none"
                 />
               </div>
+
+              <FollowUpStepsEditor value={editFollowUps} onChange={setEditFollowUps} compact />
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>

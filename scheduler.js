@@ -11,6 +11,8 @@
 
 const cron = require('node-cron');
 const { unsubscribeHeaders } = require('./lib/unsubscribe');
+const crypto = require('crypto');
+const { followUpSubject, threadHeaders } = require('./lib/followUps');
 const { google } = require('googleapis');
 const { getDb } = require('./db');
 const logger = require('./logger');
@@ -192,7 +194,13 @@ function injectTracking(bodyHtml, queueItemId) {
 // Send one email
 // ---------------------------------------------------------------------------
 
-async function sendEmail(account, to, subject, bodyHtml, queueItemId) {
+/**
+ * Send one campaign email. thread = { inReplyTo, threadId } makes it a
+ * follow-up in the same conversation. Returns { messageId, threadId }.
+ */
+async function sendEmail(account, to, subject, bodyHtml, queueItemId, thread = {}) {
+  const domain = String(account.email || '').split('@')[1] || 'localhost';
+  const messageId = `<${crypto.randomUUID()}@${domain}>`;
   const fromAddr = account.display_name
     ? `"${String(account.display_name).replace(/["\r\n]/g, '')}" <${account.email}>`
     : account.email;
@@ -200,6 +208,7 @@ async function sendEmail(account, to, subject, bodyHtml, queueItemId) {
   // RFC 8058 List-Unsubscribe headers (required by Gmail for bulk senders).
   // Requests reach the sender's own mailbox, or the app's one-click link.
   const unsubHeaders = unsubscribeHeaders(account.email, queueItemId, process.env.TRACKING_BASE_URL);
+  const extraHeaders = { ...unsubHeaders, ...threadHeaders(thread.inReplyTo) };
 
   if (account.type === 'smtp') {
     // Send via Nodemailer SMTP transport
@@ -209,7 +218,8 @@ async function sendEmail(account, to, subject, bodyHtml, queueItemId) {
       to,
       subject,
       html: bodyHtml,
-      headers: unsubHeaders,
+      messageId,
+      headers: extraHeaders,
     });
   } else {
     // Send via Gmail API (OAuth)
@@ -218,13 +228,15 @@ async function sendEmail(account, to, subject, bodyHtml, queueItemId) {
     oauth2.setCredentials({ access_token: accessToken });
 
     const gmail = google.gmail({ version: 'v1', auth: oauth2 });
-    const raw = makeRawEmail(fromAddr, to, subject, bodyHtml, unsubHeaders);
+    const raw = makeRawEmail(fromAddr, to, subject, bodyHtml, { 'Message-ID': messageId, ...extraHeaders });
 
-    await gmail.users.messages.send({
+    const sent = await gmail.users.messages.send({
       userId: 'me',
-      requestBody: { raw },
+      requestBody: thread.threadId ? { raw, threadId: thread.threadId } : { raw },
     });
+    return { messageId, threadId: (sent && sent.data && sent.data.threadId) || thread.threadId || null };
   }
+  return { messageId, threadId: null };
 }
 
 // ---------------------------------------------------------------------------
@@ -360,17 +372,35 @@ async function processNextItem() {
           }
         }
 
-        if (!subject || !body_html) {
+        // A follow-up step may leave its subject empty on purpose (it then
+        // replies as "Re: ..."), so only its body falls back to the campaign.
+        const isFollowUpStep = Boolean(item.campaign_step_id) && (item.step_number || 1) > 1;
+        if (!body_html || (!subject && !isFollowUpStep)) {
           const contentRes = getContent(item, item);
-          subject = contentRes.subject;
-          body_html = contentRes.body_html;
+          if (!subject && !isFollowUpStep) subject = contentRes.subject;
+          if (!body_html) body_html = contentRes.body_html;
         }
 
-        const finalSubject = personalise(subject, item.recipient_email, item.fields, account.display_name);
+        // A follow-up with no subject of its own continues the thread as "Re: <previous subject>".
+        let previousSubject = '';
+        if (item.in_reply_to) {
+          const prev = await db.prepare('SELECT final_subject FROM queue WHERE sent_message_id = ?').get(item.in_reply_to);
+          previousSubject = (prev && prev.final_subject) || '';
+        }
+        const finalSubject = followUpSubject(
+          personalise(subject, item.recipient_email, item.fields, account.display_name),
+          previousSubject,
+          (item.step_number || 1) > 1
+        ) || personalise(getContent(item, item).subject, item.recipient_email, item.fields, account.display_name);
         const personalisedBody = personalise(body_html, item.recipient_email, item.fields, account.display_name);
         const finalBody = injectTracking(personalisedBody, item.id);
 
-        await sendEmail(account, item.recipient_email, finalSubject, finalBody, item.id);
+        const sentInfo = await sendEmail(account, item.recipient_email, finalSubject, finalBody, item.id, {
+          inReplyTo: item.in_reply_to,
+          threadId: item.thread_id,
+        });
+        await db.prepare('UPDATE queue SET sent_message_id = ?, thread_id = ? WHERE id = ?')
+          .run(sentInfo.messageId, sentInfo.threadId, item.id);
 
         // Mark as sent
         await db.prepare("UPDATE queue SET status = 'sent', sent_at = ?, final_subject = ?, final_body = ? WHERE id = ?")
@@ -399,9 +429,9 @@ async function processNextItem() {
             const scheduledTime = new Date(Date.now() + delayMs);
 
             await db.prepare(`
-              INSERT INTO queue (campaign_id, recipient_email, account_id, status, scheduled_at, fields, step_number, campaign_step_id)
-              VALUES (?, ?, ?, 'pending', ?, ?, ?, ?)
-            `).run(item.campaign_id, item.recipient_email, account.id, scheduledTime.toISOString(), item.fields, nextStep.step_number, nextStep.id);
+              INSERT INTO queue (campaign_id, recipient_email, account_id, status, scheduled_at, fields, step_number, campaign_step_id, in_reply_to, thread_id)
+              VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)
+            `).run(item.campaign_id, item.recipient_email, account.id, scheduledTime.toISOString(), item.fields, nextStep.step_number, nextStep.id, sentInfo.messageId, sentInfo.threadId);
 
             logger.info({ recipient: item.recipient_email, campaignId: item.campaign_id, nextStep: nextStep.step_number, scheduledAt: scheduledTime }, 'Scheduled follow-up email step');
           }
@@ -578,6 +608,7 @@ async function logEvent(db, campaignId, accountId, recipient, status, message, q
 const { isSchedulerEnabled } = require('./lib/schedulerFlag');
 const schedulerEnabled = isSchedulerEnabled();
 let sendTask;
+let inboxTask;
 let resetTask;
 
 if (schedulerEnabled) {
@@ -600,16 +631,32 @@ if (schedulerEnabled) {
     }
   });
 
-  logger.info('Email worker started (every 30s)');
+  // Check Gmail for prospect replies every 5 minutes, so a reply stops that
+  // person's follow-ups without anyone pressing Sync.
+  inboxTask = cron.schedule('*/5 * * * *', async () => {
+    try {
+      const { syncInboxes } = require('./routes/inbox');
+      const result = await syncInboxes();
+      if (result.newMessages || (result.failures && result.failures.length)) {
+        logger.info({ newMessages: result.newMessages, failures: result.failures }, 'Automatic inbox check');
+      }
+    } catch (err) {
+      logger.error({ err }, 'Automatic inbox check failed');
+    }
+  });
+
+  logger.info('Email worker started (every 30s; inbox check every 5 min)');
 } else {
   sendTask = { stop: () => {} };
   resetTask = { stop: () => {} };
+  inboxTask = { stop: () => {} };
   logger.info('Email worker is disabled. Set DISABLE_SCHEDULER=false or remove the flag to enable it.');
 }
 
 function stopScheduler() {
   sendTask.stop();
   resetTask.stop();
+  inboxTask.stop();
   logger.info('Email worker stopped');
 }
 
