@@ -24,7 +24,8 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const { getDb } = require('./db');
-const { requireAuth } = require('./middleware/session');
+const { requireAuth, requireAdmin } = require('./middleware/session');
+const { ownerId } = require('./lib/ownership');
 const logger = require('./logger');
 const rateLimit = require('express-rate-limit');
 
@@ -128,36 +129,35 @@ app.use('/api/queue', generalLimiter, requireAuth, require('./routes/queue'));
 app.use('/api/templates', generalLimiter, requireAuth, require('./routes/templates'));
 app.use('/api/ai', generalLimiter, requireAuth, require('./routes/ai'));
 app.use('/api/inbox', generalLimiter, requireAuth, require('./routes/inbox'));
+app.use('/api/me', generalLimiter, requireAuth, require('./routes/me'));
+app.use('/api/admin', generalLimiter, requireAuth, requireAdmin, require('./routes/admin'));
 
 // Tracking routes are PUBLIC
 app.use('/api/track', require('./routes/tracking'));
 
-// Health check
+// Health check (public: says nothing about anyone's data)
 app.get('/api/health', async (_req, res) => {
   try {
-    const db = await getDb();
-    const row = await db.prepare('SELECT COUNT(*) as count FROM accounts').get();
-    res.json({
-      status: 'ok',
-      accounts: row ? row.count : 0,
-      uptime: process.uptime(),
-    });
+    await getDb();
+    res.json({ status: 'ok', uptime: process.uptime() });
   } catch (err) {
-    res.status(500).json({ status: 'error', message: err.message });
+    res.status(500).json({ status: 'error', message: 'Database unavailable.' });
   }
 });
 
-// Dashboard stats aggregator
-app.get('/api/dashboard', generalLimiter, requireAuth, async (_req, res) => {
+// Dashboard stats for the signed-in account
+app.get('/api/dashboard', generalLimiter, requireAuth, async (req, res) => {
   try {
     const db = await getDb();
-    
-    const totalSentRow = await db.prepare("SELECT SUM(daily_sent) as today_sent FROM accounts").get() || { today_sent: 0 };
-    const activeAccountsRow = await db.prepare("SELECT COUNT(*) as active_accounts FROM accounts WHERE status = 'active'").get() || { active_accounts: 0 };
-    const queueRow = await db.prepare("SELECT COUNT(*) as pending FROM queue WHERE status = 'pending'").get() || { pending: 0 };
-    const campaignsRow = await db.prepare("SELECT COUNT(*) as active FROM campaigns WHERE status = 'sending'").get() || { active: 0 };
-    const failedRow = await db.prepare("SELECT SUM(failed_count) as failed FROM campaigns").get() || { failed: 0 };
-    const trackingRow = await db.prepare("SELECT COALESCE(SUM(opens_count), 0) as opens, COALESCE(SUM(clicks_count), 0) as clicks FROM queue").get() || { opens: 0, clicks: 0 };
+    const uid = ownerId(req);
+    const one = async (sql, fallback) => (await db.prepare(sql).get(uid)) || fallback;
+
+    const totalSentRow = await one('SELECT SUM(daily_sent) as today_sent FROM accounts WHERE user_id = ?', { today_sent: 0 });
+    const activeAccountsRow = await one("SELECT COUNT(*) as active_accounts FROM accounts WHERE status = 'active' AND user_id = ?", { active_accounts: 0 });
+    const queueRow = await one("SELECT COUNT(*) as pending FROM queue WHERE status = 'pending' AND user_id = ?", { pending: 0 });
+    const campaignsRow = await one("SELECT COUNT(*) as active FROM campaigns WHERE status = 'sending' AND user_id = ?", { active: 0 });
+    const failedRow = await one('SELECT SUM(failed_count) as failed FROM campaigns WHERE user_id = ?', { failed: 0 });
+    const trackingRow = await one('SELECT COALESCE(SUM(opens_count), 0) as opens, COALESCE(SUM(clicks_count), 0) as clicks FROM queue WHERE user_id = ?', { opens: 0, clicks: 0 });
 
     const stats = {
       today_sent: totalSentRow.today_sent || 0,
@@ -175,29 +175,39 @@ app.get('/api/dashboard', generalLimiter, requireAuth, async (_req, res) => {
              COALESCE(SUM(q.clicks_count), 0) as total_clicks
       FROM campaigns c
       LEFT JOIN queue q ON c.id = q.campaign_id
+      WHERE c.user_id = ?
       GROUP BY c.id
       ORDER BY c.id DESC
       LIMIT 5
-    `).all();
+    `).all(uid);
 
     const queue = await db.prepare(`
       SELECT q.*, c.name as campaign_name, a.email as account_email
       FROM queue q
       LEFT JOIN campaigns c ON q.campaign_id = c.id
       LEFT JOIN accounts a ON q.account_id = a.id
+      WHERE q.user_id = ?
       ORDER BY q.id DESC
       LIMIT 10
-    `).all();
+    `).all(uid);
 
     res.json({ stats, campaigns, queue });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
 // Unknown API paths get a JSON 404 instead of falling through to the web page.
 app.use('/api', (req, res) => {
   res.status(404).json({ error: `Not found: ${req.method} ${req.originalUrl}` });
+});
+
+// Errors passed on with next(err) (ownership checks, bad JSON) come back as JSON.
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, _next) => {
+  const status = err.status || err.statusCode || 500;
+  if (status >= 500) logger.error({ err, path: req.originalUrl }, 'Unhandled request error');
+  res.status(status).json({ error: status >= 500 ? 'Something went wrong on the server.' : err.message });
 });
 
 module.exports = app;

@@ -244,7 +244,11 @@ async function sendEmail(account, to, subject, bodyHtml, queueItemId, thread = {
 // Process one queue item
 // ---------------------------------------------------------------------------
 
-async function processNextItem() {
+/**
+ * Send what is due. { userId } limits the run to one account's emails (used
+ * by Launch and Retry clicks, so one customer's click never sends another's).
+ */
+async function processNextItem({ userId = null } = {}) {
   let db;
   try {
     db = await getDb();
@@ -257,21 +261,28 @@ async function processNextItem() {
   const nowIso = new Date().toISOString();
 
   // Find the next pending items whose scheduled time has passed
+  // Only emails of active (not suspended) accounts, sent from a mailbox the
+  // same account owns.
   const items = await db.prepare(`
-    SELECT q.*, c.status as campaign_status,
+    SELECT q.*, c.status as campaign_status, c.user_id as campaign_user_id,
            c.subject as c_subject, c.body_html as c_body_html,
            c.start_time, c.end_time,
            c.content_variations, c.content_mode
     FROM queue q
     JOIN campaigns c ON q.campaign_id = c.id
+    JOIN users u ON u.id = c.user_id
     LEFT JOIN accounts a ON q.account_id = a.id
     WHERE q.status = 'pending'
       AND c.status = 'sending'
+      AND COALESCE(u.status, 'active') = 'active'
       AND q.scheduled_at <= ?
       AND (a.next_send_at IS NULL OR a.next_send_at <= ?)
+      ${userId ? 'AND c.user_id = ?' : ''}
     ORDER BY q.scheduled_at ASC
     LIMIT ?
-  `).all(nowIso, nowIso, BATCH_SIZE);
+  `).all(...(userId ? [nowIso, nowIso, userId, BATCH_SIZE] : [nowIso, nowIso, BATCH_SIZE]));
+  // Older rows may lack the owner on the queue row; the campaign has it.
+  for (const it of items) it.user_id = it.user_id || it.campaign_user_id;
 
   if (!items || items.length === 0) {
     await completeEmptySendingCampaigns(db);
@@ -279,6 +290,8 @@ async function processNextItem() {
   }
 
   const accountSentInBatch = {};
+  const sentByUserInBatch = {};
+  const capCache = new Map();
 
   // Process items grouped by account to avoid race conditions on account counters.
   const concurrency = parseInt(process.env.SENDER_CONCURRENCY || '3', 10) || 3;
@@ -301,11 +314,11 @@ async function processNextItem() {
 
       // Get the assigned sender account
       const account = await db.prepare('SELECT * FROM accounts WHERE id = ?').get(item.account_id);
-      if (!account || account.status !== 'active') {
+      if (!account || account.status !== 'active' || account.user_id !== item.user_id) {
         // Mark as failed — no valid account
         await db.prepare("UPDATE queue SET status = 'failed', error = 'Account inactive or missing' WHERE id = ?").run(item.id);
         await db.prepare('UPDATE campaigns SET failed_count = failed_count + 1 WHERE id = ?').run(item.campaign_id);
-        await logEvent(db, item.campaign_id, item.account_id, item.recipient_email, 'failed', 'Account inactive or missing', item.id);
+        await logEvent(db, item.campaign_id, item.account_id, item.recipient_email, 'failed', 'Account inactive or missing', item.id, item.user_id);
         continue;
       }
 
@@ -327,9 +340,20 @@ async function processNextItem() {
         continue;
       }
 
+      // The account's own cap across all its mailboxes (plan limit).
+      const cap = await accountDailyCap(db, item.user_id, capCache);
+      if (cap.sent + (sentByUserInBatch[item.user_id] || 0) >= cap.limit) {
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        await db.prepare("UPDATE queue SET scheduled_at = ? WHERE id = ?").run(tomorrow.toISOString(), item.id);
+        logger.info({ userId: item.user_id, limit: cap.limit }, 'Account reached its daily sending limit; rescheduled to tomorrow');
+        continue;
+      }
+
       // Check if recipient has replied or unsubscribed in this campaign
       const recipientTracker = await db.prepare('SELECT status FROM campaign_recipients WHERE campaign_id = ? AND recipient_email = ?').get(item.campaign_id, item.recipient_email);
-      const optedOut = await db.prepare('SELECT email FROM unsubscribes WHERE email = ?').get(String(item.recipient_email || '').toLowerCase());
+      // Opt-outs are per account: someone who unsubscribed from this customer.
+      const optedOut = await db.prepare('SELECT email FROM suppressions WHERE user_id = ? AND email = ?').get(item.user_id, String(item.recipient_email || '').toLowerCase());
       if (optedOut || (recipientTracker && (recipientTracker.status === 'replied' || recipientTracker.status === 'unsubscribed'))) {
         // Delete from queue directly and skip
         await db.prepare("DELETE FROM queue WHERE id = ?").run(item.id);
@@ -351,7 +375,7 @@ async function processNextItem() {
           }
           // Claim the email only if it is still pending: when two workers run at
           // once (the scheduled worker and a Launch click), only one sends it.
-          const claim = await tx.prepare("UPDATE queue SET status = 'sending' WHERE id = ? AND status = 'pending'").run(item.id);
+          const claim = await tx.prepare("UPDATE queue SET status = 'sending', claimed_at = ? WHERE id = ? AND status = 'pending'").run(new Date().toISOString(), item.id);
           if (!claim || claim.changes === 0) return 'taken';
           // Increment the counter and mark queue item as sending atomically
           // Count the send and start this mailbox's next random gap
@@ -379,6 +403,7 @@ async function processNextItem() {
       }
       // Track in-memory as well for the current batch
       accountSentInBatch[account.id] = (accountSentInBatch[account.id] || 0) + 1;
+      sentByUserInBatch[item.user_id] = (sentByUserInBatch[item.user_id] || 0) + 1;
 
       try {
         // Get content: load from step table if campaign_step_id is present, otherwise fallback to main campaign fields
@@ -426,7 +451,7 @@ async function processNextItem() {
           .run(new Date().toISOString(), finalSubject, finalBody, item.id);
         await db.prepare('UPDATE campaigns SET sent_count = sent_count + 1 WHERE id = ?').run(item.campaign_id);
 
-        await logEvent(db, item.campaign_id, account.id, item.recipient_email, 'sent', 'OK', item.id);
+        await logEvent(db, item.campaign_id, account.id, item.recipient_email, 'sent', 'OK', item.id, item.user_id);
         logger.info({ recipient: item.recipient_email, sender: account.email }, 'Email sent successfully');
 
         // Update recipient step status & queue follow-ups
@@ -448,9 +473,9 @@ async function processNextItem() {
             const scheduledTime = new Date(Date.now() + delayMs);
 
             await db.prepare(`
-              INSERT INTO queue (campaign_id, recipient_email, account_id, status, scheduled_at, fields, step_number, campaign_step_id, in_reply_to, thread_id)
-              VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)
-            `).run(item.campaign_id, item.recipient_email, account.id, scheduledTime.toISOString(), item.fields, nextStep.step_number, nextStep.id, sentInfo.messageId, sentInfo.threadId);
+              INSERT INTO queue (campaign_id, recipient_email, account_id, status, scheduled_at, fields, step_number, campaign_step_id, in_reply_to, thread_id, user_id)
+              VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)
+            `).run(item.campaign_id, item.recipient_email, account.id, scheduledTime.toISOString(), item.fields, nextStep.step_number, nextStep.id, sentInfo.messageId, sentInfo.threadId, item.user_id);
 
             logger.info({ recipient: item.recipient_email, campaignId: item.campaign_id, nextStep: nextStep.step_number, scheduledAt: scheduledTime }, 'Scheduled follow-up email step');
           }
@@ -469,6 +494,7 @@ async function processNextItem() {
         if (accountSentInBatch[account.id] > 0) {
           accountSentInBatch[account.id]--;
         }
+        if (sentByUserInBatch[item.user_id] > 0) sentByUserInBatch[item.user_id]--;
 
         // If we reserved a DB slot earlier, release it so other items can use it
         if (reserved) {
@@ -490,13 +516,14 @@ async function processNextItem() {
           await db.prepare("UPDATE queue SET status = 'pending', retry_count = ?, scheduled_at = ?, error = ? WHERE id = ?")
             .run(nextRetryCount, nextAttempt.toISOString(), err.message, item.id);
 
-          await logEvent(db, item.campaign_id, account.id, item.recipient_email, 'retry', `Attempt ${nextRetryCount} failed: ${err.message}. Retrying at ${nextAttempt.toISOString()}`, item.id);
+          await logEvent(db, item.campaign_id, account.id, item.recipient_email, 'retry', `Attempt ${nextRetryCount} failed: ${err.message}. Retrying at ${nextAttempt.toISOString()}`, item.id, item.user_id);
           logger.warn({ err, recipient: item.recipient_email, attempt: nextRetryCount, backoffMinutes }, 'Temporary sending failure');
         } else {
           // Mark as failed permanently
             await db.prepare("UPDATE queue SET status = 'failed', error = ? WHERE id = ?").run(err.message, item.id);
           await db.prepare('UPDATE campaigns SET failed_count = failed_count + 1 WHERE id = ?').run(item.campaign_id);
-          await logEvent(db, item.campaign_id, account.id, item.recipient_email, 'failed', err.message, item.id);
+          await logEvent(db, item.campaign_id, account.id, item.recipient_email, 'failed', err.message, item.id, item.user_id);
+          await pauseOnFailureSpike(db, item.user_id);
             logger.error({ err, recipient: item.recipient_email }, 'Permanent sending failure');
 
           // Reservation was consumed for this permanent failure — decrement to free quota
@@ -575,12 +602,12 @@ async function completeEmptySendingCampaigns(db) {
 // Log helper
 // ---------------------------------------------------------------------------
 
-async function logEvent(db, campaignId, accountId, recipient, status, message, queueId = null) {
+async function logEvent(db, campaignId, accountId, recipient, status, message, queueId = null, userId = null) {
   try {
     await db.prepare(`
-      INSERT INTO logs (campaign_id, account_id, recipient_email, status, message, queue_id)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(campaignId, accountId, recipient, status, message, queueId);
+      INSERT INTO logs (campaign_id, account_id, recipient_email, status, message, queue_id, user_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(campaignId, accountId, recipient, status, message, queueId, userId);
   } catch (err) {
     // Fallback if queue_id column doesn't exist yet in the database
     try {
@@ -602,13 +629,7 @@ async function logEvent(db, campaignId, accountId, recipient, status, message, q
   try {
     const db = await getDb();
 
-    // Recover any queue items stuck in 'sending' from a previous crash
-    const stuck = await db.prepare(
-      "UPDATE queue SET status = 'pending' WHERE status = 'sending'"
-    ).run();
-    if (stuck.changes > 0) {
-      logger.info({ count: stuck.changes }, 'Recovered stuck queue items from previous crash');
-    }
+    await recoverStuckSends(db);
   } catch (err) {
     logger.error({ err }, 'Startup recovery failed');
   }
@@ -631,6 +652,59 @@ let inboxTask;
 let resetTask;
 
 const DAY_MS = 86400000;
+const STUCK_AFTER_MS = 15 * 60 * 1000;
+
+/**
+ * Put emails stuck in 'sending' (a crash mid-send) back in the queue. Only
+ * ones claimed over 15 minutes ago: on Netlify several instances run at once,
+ * and resetting one another instance is sending would send it twice.
+ */
+async function recoverStuckSends(db, now = Date.now()) {
+  const cutoff = new Date(now - STUCK_AFTER_MS).toISOString();
+  const stuck = await db.prepare(
+    "UPDATE queue SET status = 'pending', claimed_at = NULL WHERE status = 'sending' AND (claimed_at IS NULL OR claimed_at < ?)"
+  ).run(cutoff);
+  if (stuck.changes > 0) logger.info({ count: stuck.changes }, 'Recovered stuck queue items');
+  return stuck.changes || 0;
+}
+
+/** Today's sends and the plan limit for one account (cached per run). */
+async function accountDailyCap(db, userId, cache) {
+  if (!cache.has(userId)) {
+    const { loadLimits } = require('./lib/limits');
+    const row = await db.prepare('SELECT COALESCE(SUM(daily_sent), 0) AS n FROM accounts WHERE user_id = ?').get(userId);
+    cache.set(userId, { sent: Number(row && row.n) || 0, limit: (await loadLimits(db, userId)).dailySends });
+  }
+  return cache.get(userId);
+}
+
+/**
+ * Many failures in a short time usually means a blocked mailbox or a bad
+ * list. Pause that account's sending campaigns before it hurts its senders
+ * (and the platform's reputation); the owner can resume after fixing it.
+ */
+const SPIKE_WINDOW_MS = 60 * 60 * 1000;
+const SPIKE_MIN_FAILED = 20;
+const SPIKE_RATIO = 0.5;
+async function pauseOnFailureSpike(db, userId, now = Date.now()) {
+  if (!userId) return false;
+  const since = new Date(now - SPIKE_WINDOW_MS).toISOString();
+  const row = await db.prepare(`
+    SELECT SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed,
+           SUM(CASE WHEN status IN ('sent', 'failed') THEN 1 ELSE 0 END) AS total
+    FROM queue WHERE user_id = ? AND COALESCE(sent_at, claimed_at, scheduled_at) >= ?
+  `).get(userId, since);
+  const failed = Number(row && row.failed) || 0;
+  const total = Number(row && row.total) || 0;
+  if (failed < SPIKE_MIN_FAILED || failed / Math.max(total, 1) < SPIKE_RATIO) return false;
+  const paused = await db.prepare("UPDATE campaigns SET status = 'paused' WHERE user_id = ? AND status = 'sending'").run(userId);
+  if (paused.changes > 0) {
+    const { recordEvent } = require('./lib/events');
+    await recordEvent(db, userId, 'sending.auto_paused', `${failed} of ${total} emails failed in the last hour; campaigns paused`);
+    logger.warn({ userId, failed, total }, 'Failure spike: paused this account\'s campaigns');
+  }
+  return paused.changes > 0;
+}
 
 /** Zero daily_sent for mailboxes whose counter is from an earlier UTC day. */
 async function resetDailyCountersIfNewDay(db, now = Date.now()) {
@@ -659,6 +733,7 @@ async function runTick({ checkInbox = true, now = Date.now() } = {}) {
   const db = await getDb();
   const result = { reset: 0, inbox: null };
   result.reset = await resetDailyCountersIfNewDay(db, now);
+  await recoverStuckSends(db, now);
   await processNextItem();
 
   if (checkInbox) {
@@ -733,5 +808,5 @@ function stopScheduler() {
   logger.info('Email worker stopped');
 }
 
-module.exports = { processNextItem, runTick, resetDailyCountersIfNewDay, personalise, completeCampaignIfNoActiveQueue, stopScheduler };
+module.exports = { processNextItem, runTick, resetDailyCountersIfNewDay, recoverStuckSends, pauseOnFailureSpike, personalise, completeCampaignIfNoActiveQueue, stopScheduler };
 

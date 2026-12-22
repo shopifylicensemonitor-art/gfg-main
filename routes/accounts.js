@@ -22,6 +22,52 @@ const {
   createOAuth2Client,
 } = require('../lib/googleOAuth');
 const { resolveSmtpSecurity, explainSmtpError } = require('../lib/smtpConfig');
+const jwt = require('jsonwebtoken');
+const { ownerId, requireOwned } = require('../lib/ownership');
+const { loadLimits } = require('../lib/limits');
+const { recordEvent } = require('../lib/events');
+
+// Every /:id route below works only on a mailbox the signed-in user owns.
+router.param('id', requireOwned('accounts', { notFound: 'Account not found.' }));
+
+/** Escape text for the HTML pages the Gmail callback shows. */
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/**
+ * Can this user add (or reconnect) this mailbox address?
+ * A mailbox belongs to one account only, and new ones count against the limit.
+ */
+async function checkMailboxOwner(db, userId, email) {
+  const existing = await db.prepare('SELECT id, user_id FROM accounts WHERE LOWER(email) = ?').get(String(email).toLowerCase());
+  if (existing && existing.user_id !== userId) {
+    return { error: 'This mailbox is already connected to another Peak Xender account.' };
+  }
+  if (!existing) {
+    const limits = await loadLimits(db, userId);
+    const row = await db.prepare('SELECT COUNT(*) AS n FROM accounts WHERE user_id = ?').get(userId);
+    if ((Number(row && row.n) || 0) >= limits.mailboxes) {
+      return { error: `Your account can connect up to ${limits.mailboxes} mailboxes. Remove one first.` };
+    }
+  }
+  return { existing };
+}
+
+// Google sends the browser back to the public callback; this signed value
+// says which Peak Xender account started the connection.
+const CONNECT_PURPOSE = 'gmail-connect';
+function connectState(userId) {
+  return jwt.sign({ uid: userId, p: CONNECT_PURPOSE }, process.env.JWT_SECRET, { expiresIn: '15m' });
+}
+function readConnectState(state) {
+  try {
+    const d = jwt.verify(String(state || ''), process.env.JWT_SECRET);
+    return d && d.p === CONNECT_PURPOSE && Number.isInteger(d.uid) ? d.uid : null;
+  } catch (_) {
+    return null;
+  }
+}
 
 // Cache SMTP transports per account to reuse connections and enable pooling
 const transportCache = new Map();
@@ -145,7 +191,7 @@ function createSmtpTransport(account) {
 // ---------------------------------------------------------------------------
 
 /** List all accounts. */
-router.get('/', async (_req, res) => {
+router.get('/', async (req, res) => {
   try {
     const db = await getDb();
     const accounts = await db.prepare(`
@@ -154,7 +200,9 @@ router.get('/', async (_req, res) => {
              ramp_enabled, ramp_start, ramp_days, ramp_started_at,
              min_gap_seconds, max_gap_seconds, next_send_at
       FROM accounts
-    `).all();
+      WHERE user_id = ?
+      ORDER BY id
+    `).all(ownerId(req));
     res.json(accounts.map((a) => {
       const p = pacingFor(a);
       const gap = gapBounds(a);
@@ -183,6 +231,7 @@ router.post('/auth-url', (req, res) => {
     const url = oauth2.generateAuthUrl({
       access_type: 'offline',
       prompt: 'consent',
+      state: connectState(ownerId(req)),
       scope: [
         'https://www.googleapis.com/auth/gmail.send',
         // Read access lets the Inbox page import prospect replies.
@@ -202,6 +251,8 @@ router.get('/callback', async (req, res) => {
   if (!code) return res.status(400).json({ error: 'No code provided.' });
 
   try {
+    const userId = readConnectState(req.query.state);
+    if (!userId) throw new Error('This connection link expired or did not start from Peak Xender. Start again from Sender Accounts.');
     const oauth2 = getOAuth2Client(req);
     const { tokens } = await oauth2.getToken(code);
     oauth2.setCredentials(tokens);
@@ -212,7 +263,9 @@ router.get('/callback', async (req, res) => {
     const email = data.email;
 
     const db = await getDb();
-    const existing = await db.prepare('SELECT id FROM accounts WHERE email = ?').get(email);
+    const check = await checkMailboxOwner(db, userId, email);
+    if (check.error) throw new Error(check.error);
+    const existing = check.existing;
 
     if (existing) {
       await db.prepare(`
@@ -222,14 +275,15 @@ router.get('/callback', async (req, res) => {
             token_expiry  = ?,
             status        = 'active',
             type          = 'oauth'
-        WHERE email = ?
-      `).run(tokens.access_token, tokens.refresh_token, tokens.expiry_date, email);
+        WHERE id = ? AND user_id = ?
+      `).run(tokens.access_token, tokens.refresh_token, tokens.expiry_date, existing.id, userId);
     } else {
       await db.prepare(`
-        INSERT INTO accounts (email, access_token, refresh_token, token_expiry, type)
-        VALUES (?, ?, ?, ?, 'oauth')
-      `).run(email, tokens.access_token, tokens.refresh_token, tokens.expiry_date);
+        INSERT INTO accounts (email, access_token, refresh_token, token_expiry, type, user_id)
+        VALUES (?, ?, ?, ?, 'oauth', ?)
+      `).run(email, tokens.access_token, tokens.refresh_token, tokens.expiry_date, userId);
     }
+    await recordEvent(db, userId, existing ? 'mailbox.reconnected' : 'mailbox.connected', email);
 
     // Return a beautiful self-closing HTML success page
     res.send(`
@@ -337,7 +391,7 @@ router.get('/callback', async (req, res) => {
             </svg>
           </div>
           <h2>Connection Successful</h2>
-          <p>The Gmail account <span class="email">${email}</span> has been connected to Peak Xender.</p>
+          <p>The Gmail account <span class="email">${escapeHtml(email)}</span> has been connected to Peak Xender.</p>
           <button class="btn" onclick="window.close()">Close Window</button>
           <div class="countdown" style="margin-top: 20px;">Closing automatically in <span id="secs">4</span>s...</div>
         </div>
@@ -473,7 +527,7 @@ router.get('/callback', async (req, res) => {
           </div>
           <h2>Connection Failed</h2>
           <p>We could not link your Gmail account at this time.</p>
-          <p class="error-msg">${err.message}</p>
+          <p class="error-msg">${escapeHtml(err.message)}</p>
           <button class="btn" onclick="window.close()">Close Window</button>
         </div>
         <script>
@@ -515,21 +569,26 @@ router.post('/smtp', async (req, res) => {
     await transport.verify();
 
     const db = await getDb();
-    const existing = await db.prepare('SELECT id FROM accounts WHERE email = ?').get(email);
+    const userId = ownerId(req);
+    const check = await checkMailboxOwner(db, userId, email);
+    if (check.error) return res.status(400).json({ error: check.error });
+    const existing = check.existing;
 
     if (existing) {
       await db.prepare(`
         UPDATE accounts
         SET type = 'smtp', smtp_host = ?, smtp_port = ?, smtp_user = ?, smtp_pass = ?,
             smtp_secure = ?, display_name = COALESCE(?, display_name), status = 'active'
-        WHERE email = ?
-      `).run(host, security.port, user, pass, security.secure ? 1 : 0, display_name || '', email);
+        WHERE id = ? AND user_id = ?
+      `).run(host, security.port, user, pass, security.secure ? 1 : 0, display_name || '', existing.id, userId);
     } else {
       await db.prepare(`
-        INSERT INTO accounts (email, type, smtp_host, smtp_port, smtp_user, smtp_pass, smtp_secure, display_name)
-        VALUES (?, 'smtp', ?, ?, ?, ?, ?, ?)
-      `).run(email, host, security.port, user, pass, security.secure ? 1 : 0, display_name || '');
+        INSERT INTO accounts (email, type, smtp_host, smtp_port, smtp_user, smtp_pass, smtp_secure, display_name, user_id)
+        VALUES (?, 'smtp', ?, ?, ?, ?, ?, ?, ?)
+      `).run(email, host, security.port, user, pass, security.secure ? 1 : 0, display_name || '', userId);
     }
+    transportCache.delete(String(existing ? existing.id : ''));
+    await recordEvent(db, userId, existing ? 'mailbox.reconnected' : 'mailbox.connected', email);
 
     res.json({ success: true, message: `SMTP account ${email} connected and verified.` });
   } catch (err) {
@@ -541,7 +600,11 @@ router.post('/smtp', async (req, res) => {
 router.delete('/:id', async (req, res) => {
   try {
     const db = await getDb();
-    await db.prepare('DELETE FROM accounts WHERE id = ?').run(req.params.id);
+    const userId = ownerId(req);
+    const acct = await db.prepare('SELECT email FROM accounts WHERE id = ? AND user_id = ?').get(req.params.id, userId);
+    await db.prepare('DELETE FROM accounts WHERE id = ? AND user_id = ?').run(req.params.id, userId);
+    transportCache.delete(String(req.params.id));
+    await recordEvent(db, userId, 'mailbox.removed', acct ? acct.email : '');
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -552,7 +615,7 @@ router.delete('/:id', async (req, res) => {
 router.post('/:id/pause', async (req, res) => {
   try {
     const db = await getDb();
-    await db.prepare("UPDATE accounts SET status = 'paused' WHERE id = ?").run(req.params.id);
+    await db.prepare("UPDATE accounts SET status = 'paused' WHERE id = ? AND user_id = ?").run(req.params.id, ownerId(req));
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -563,7 +626,7 @@ router.post('/:id/pause', async (req, res) => {
 router.post('/:id/resume', async (req, res) => {
   try {
     const db = await getDb();
-    await db.prepare("UPDATE accounts SET status = 'active' WHERE id = ?").run(req.params.id);
+    await db.prepare("UPDATE accounts SET status = 'active' WHERE id = ? AND user_id = ?").run(req.params.id, ownerId(req));
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -574,7 +637,7 @@ router.post('/:id/resume', async (req, res) => {
 router.post('/:id/reset', async (req, res) => {
   try {
     const db = await getDb();
-    await db.prepare("UPDATE accounts SET daily_sent = 0, last_reset = datetime('now') WHERE id = ?").run(req.params.id);
+    await db.prepare("UPDATE accounts SET daily_sent = 0, last_reset = datetime('now') WHERE id = ? AND user_id = ?").run(req.params.id, ownerId(req));
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -589,14 +652,14 @@ router.put('/:id/pacing', async (req, res) => {
   if (!keys.length) return res.status(400).json({ error: 'Nothing to update.' });
   try {
     const db = await getDb();
-    const account = await db.prepare('SELECT * FROM accounts WHERE id = ?').get(req.params.id);
+    const account = await db.prepare('SELECT * FROM accounts WHERE id = ? AND user_id = ?').get(req.params.id, ownerId(req));
     if (!account) return res.status(404).json({ error: 'Account not found.' });
     const merged = { ...account, ...values };
     if (Number(merged.min_gap_seconds) > Number(merged.max_gap_seconds)) {
       return res.status(400).json({ error: 'The shortest gap cannot be longer than the longest gap.' });
     }
-    await db.prepare(`UPDATE accounts SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`)
-      .run(...keys.map((k) => values[k]), req.params.id);
+    await db.prepare(`UPDATE accounts SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ? AND user_id = ?`)
+      .run(...keys.map((k) => values[k]), req.params.id, ownerId(req));
     const p = pacingFor(merged);
     res.json({ success: true, today_limit: p.todayLimit, ramp_day: p.rampDay, ramp_days: p.rampDays, ramping: p.ramping });
   } catch (err) {
@@ -609,7 +672,7 @@ router.put('/:id/display-name', async (req, res) => {
   const { display_name } = req.body;
   try {
     const db = await getDb();
-    await db.prepare("UPDATE accounts SET display_name = ? WHERE id = ?").run(display_name || '', req.params.id);
+    await db.prepare("UPDATE accounts SET display_name = ? WHERE id = ? AND user_id = ?").run(String(display_name || '').slice(0, 120), req.params.id, ownerId(req));
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -623,7 +686,7 @@ router.post('/:id/test', async (req, res) => {
 
   try {
     const db = await getDb();
-    const account = await db.prepare('SELECT * FROM accounts WHERE id = ?').get(req.params.id);
+    const account = await db.prepare('SELECT * FROM accounts WHERE id = ? AND user_id = ?').get(req.params.id, ownerId(req));
     if (!account) return res.status(404).json({ error: 'Account not found.' });
 
     if (account.type === 'smtp') {
@@ -663,11 +726,12 @@ router.post('/send-direct', async (req, res) => {
 
   try {
     const db = await getDb();
+    const userId = ownerId(req);
     let account;
     if (account_id) {
-      account = await db.prepare("SELECT * FROM accounts WHERE id = ? AND status = 'active'").get(account_id);
+      account = await db.prepare("SELECT * FROM accounts WHERE id = ? AND user_id = ? AND status = 'active'").get(account_id, userId);
     } else {
-      account = await db.prepare("SELECT * FROM accounts WHERE status = 'active' ORDER BY id ASC LIMIT 1").get();
+      account = await db.prepare("SELECT * FROM accounts WHERE user_id = ? AND status = 'active' ORDER BY id ASC LIMIT 1").get(userId);
     }
 
     if (!account) {
@@ -681,9 +745,9 @@ router.post('/send-direct', async (req, res) => {
     // Update account daily count & write to logs table
     await db.prepare('UPDATE accounts SET daily_sent = daily_sent + 1 WHERE id = ?').run(account.id);
     await db.prepare(`
-      INSERT INTO logs (account_id, recipient_email, status, message)
-      VALUES (?, ?, 'sent', ?)
-    `).run(account.id, to, `Direct email sent to ${to}`);
+      INSERT INTO logs (account_id, recipient_email, status, message, user_id)
+      VALUES (?, ?, 'sent', ?, ?)
+    `).run(account.id, to, `Direct email sent to ${to}`, userId);
 
     res.json({ success: true, message: `Email sent immediately to ${to} via ${account.email}.` });
   } catch (err) {

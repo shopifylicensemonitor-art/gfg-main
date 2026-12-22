@@ -27,6 +27,8 @@ const Contacts = lazy(() => import("./pages/Contacts"));
 const Logs = lazy(() => import("./pages/Logs"));
 const AISettings = lazy(() => import("./pages/AISettings"));
 const Inbox = lazy(() => import("./pages/Inbox"));
+const Account = lazy(() => import("./pages/Account"));
+const Admin = lazy(() => import("./pages/Admin"));
 
 const Blog = lazy(() => import("./pages/Blog"));
 const BlogPost = lazy(() => import("./pages/BlogPost"));
@@ -188,6 +190,10 @@ const App = () => {
                 </ProtectedRoute>
               } 
             />
+
+            <Route path="/account" element={<ProtectedRoute><Account /></ProtectedRoute>} />
+            <Route path="/admin" element={<ProtectedRoute><Admin /></ProtectedRoute>} />
+            <Route path="/profile" element={<Navigate to="/account" replace />} />
 
             <Route path="*" element={<NotFound />} />
           </Routes>

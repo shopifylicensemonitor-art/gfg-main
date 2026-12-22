@@ -4,6 +4,7 @@ import { api, type LogItem } from '@/api';
 import { usePWAInstall } from '@/hooks/usePWAInstall';
 import { toast } from '@/hooks/use-toast';
 import { navigateToRoute } from '@/lib/router';
+import { loadCurrentUser, type CurrentUser } from '@/lib/currentUser';
 
 interface TopBarProps {
   onOpenSidebar: () => void;
@@ -18,10 +19,8 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
   const [selectedNotification, setSelectedNotification] = useState<LogItem | null>(null);
   const [copiedLog, setCopiedLog] = useState(false);
 
-  const [user, setUser] = useState<{ id: number; email: string; name: string; role: string; picture?: string } | null>(null);
-  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [user, setUser] = useState<CurrentUser | null>(null);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [profileForm, setProfileForm] = useState({ name: '', picture: '' });
   const [settingsForm, setSettingsForm] = useState({
     ADMIN_EMAIL: '',
     TRACKING_BASE_URL: '',
@@ -29,7 +28,8 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
     DAILY_LIMIT_DEFAULT: '',
   });
   const [schedulerEnabled, setSchedulerEnabled] = useState<boolean | null>(null);
-  const [savingProfile, setSavingProfile] = useState(false);
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
+  const [adminFromEnv, setAdminFromEnv] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
 
   const { canInstall, install } = usePWAInstall();
@@ -49,8 +49,7 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
 
   const fetchUser = async () => {
     try {
-      const u = await api.getCurrentUser();
-      setUser(u);
+      setUser(await loadCurrentUser());
     } catch (err) {
       console.error('Error fetching current user:', err);
     }
@@ -99,14 +98,8 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
   };
 
   const handleOpenProfile = () => {
-    if (user) {
-      setProfileForm({
-        name: user.name || '',
-        picture: user.picture || '',
-      });
-      setShowProfileModal(true);
-      setShowProfileMenu(false);
-    }
+    setShowProfileMenu(false);
+    navigateToRoute('/account');
   };
 
   const handleOpenSettings = async () => {
@@ -115,6 +108,8 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
     try {
       const s = await api.getSettings();
       setSchedulerEnabled(s.SCHEDULER_ENABLED === 'true');
+      setIsPlatformAdmin(s.IS_ADMIN === 'true');
+      setAdminFromEnv(s.ADMIN_EMAIL_FROM_ENV === 'true');
       setSettingsForm({
         ADMIN_EMAIL: s.ADMIN_EMAIL || '',
         TRACKING_BASE_URL: s.TRACKING_BASE_URL || '',
@@ -126,41 +121,22 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
     }
   };
 
-  const handleSaveProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingProfile(true);
-    try {
-      await api.updateProfile(profileForm.name, profileForm.picture);
-      toast({
-        title: 'Success',
-        description: 'Profile updated successfully.'
-      });
-      setShowProfileModal(false);
-      fetchUser();
-    } catch (err: any) {
-      toast({
-        title: 'Error',
-        description: err.message || 'Failed to update profile.',
-        variant: 'destructive'
-      });
-    } finally {
-      setSavingProfile(false);
-    }
-  };
-
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingSettings(true);
     try {
-      await api.updateSettings({
-        ADMIN_EMAIL: settingsForm.ADMIN_EMAIL,
-        TRACKING_BASE_URL: settingsForm.TRACKING_BASE_URL,
-        SCHEDULER_BATCH_SIZE: settingsForm.SCHEDULER_BATCH_SIZE,
-        DAILY_LIMIT_DEFAULT: settingsForm.DAILY_LIMIT_DEFAULT,
-      });
+      // Platform fields go only from admins; the server refuses them otherwise.
+      await api.updateSettings(isPlatformAdmin
+        ? {
+            ...(adminFromEnv ? {} : { ADMIN_EMAIL: settingsForm.ADMIN_EMAIL }),
+            TRACKING_BASE_URL: settingsForm.TRACKING_BASE_URL,
+            SCHEDULER_BATCH_SIZE: settingsForm.SCHEDULER_BATCH_SIZE,
+            DAILY_LIMIT_DEFAULT: settingsForm.DAILY_LIMIT_DEFAULT,
+          }
+        : { DAILY_LIMIT_DEFAULT: settingsForm.DAILY_LIMIT_DEFAULT });
       toast({
         title: 'Success',
-        description: 'System configurations updated successfully.'
+        description: 'Settings saved.'
       });
       setShowSettingsModal(false);
     } catch (err: any) {
@@ -174,8 +150,8 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
     }
   };
 
-  const handleSignOut = () => {
-    localStorage.removeItem('auth_token');
+  const handleSignOut = async () => {
+    await api.logout();
     navigateToRoute('/login', { replace: true });
   };
 
@@ -348,8 +324,8 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
           {showProfileMenu && (
             <div className="absolute right-0 mt-2 w-48 rounded-xl border border-border bg-card p-1.5 shadow-2xl z-[100] animate-card-enter">
               <div className="border-b border-border px-3 py-2 pb-2 mb-1">
-                <p className="text-xs font-bold text-foreground truncate">{user?.name || 'Administrator'}</p>
-                <p className="text-[9px] text-muted-foreground truncate">{user?.email || 'admin@peakxender.com'}</p>
+                <p className="text-xs font-bold text-foreground truncate">{user?.name || 'Your account'}</p>
+                <p className="text-[9px] text-muted-foreground truncate">{user?.email || ''}</p>
               </div>
               <div className="space-y-0.5">
                 <button
@@ -357,7 +333,7 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
                 >
                   <User className="h-3.5 w-3.5" />
-                  <span>My Profile</span>
+                  <span>Your account</span>
                 </button>
                 <button
                   onClick={handleOpenSettings}
@@ -379,75 +355,13 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
         </div>
       </div>
 
-      {/* Profile Settings Modal — With Scrollable Container to prevent Top Cutoff */}
-      {showProfileModal && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm flex justify-center z-50 overflow-y-auto p-4 sm:p-6 animate-in fade-in duration-200">
-          <div className="my-auto bg-card text-card-foreground border border-border shadow-2xl rounded-2xl p-6 max-w-md w-full animate-in zoom-in-95 duration-200">
-            <h3 className="text-lg font-bold tracking-tight mb-1">Admin Profile Settings</h3>
-            <p className="text-xs text-muted-foreground mb-4">Update your administrative profile details.</p>
-            
-            <form onSubmit={handleSaveProfile} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-muted-foreground mb-1">Display Name</label>
-                <input
-                  type="text"
-                  required
-                  value={profileForm.name}
-                  onChange={e => setProfileForm({ ...profileForm, name: e.target.value })}
-                  className="w-full px-3.5 py-2 text-xs rounded-xl border border-input bg-muted focus:border-primary focus:ring-1 focus:ring-primary/50 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-muted-foreground mb-1">Profile Photo URL</label>
-                <input
-                  type="url"
-                  placeholder="https://example.com/avatar.jpg"
-                  value={profileForm.picture}
-                  onChange={e => setProfileForm({ ...profileForm, picture: e.target.value })}
-                  className="w-full px-3.5 py-2 text-xs rounded-xl border border-input bg-muted focus:border-primary focus:ring-1 focus:ring-primary/50 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-muted-foreground mb-0.5">Email Address</label>
-                <input
-                  type="email"
-                  disabled
-                  value={user?.email || ''}
-                  className="w-full px-3.5 py-2 text-xs rounded-xl border border-border bg-muted/40 text-muted-foreground cursor-not-allowed outline-none"
-                />
-                <span className="text-[10px] text-muted-foreground/60">Email address is managed via your Google account credentials.</span>
-              </div>
-
-              <div className="flex justify-end gap-2.5 pt-2 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => setShowProfileModal(false)}
-                  className="px-4 py-2 text-xs font-medium rounded-xl border border-input hover:bg-muted text-foreground transition"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingProfile}
-                  className="px-4 py-2 text-xs font-semibold rounded-xl bg-primary text-primary-foreground hover:bg-primary/95 transition disabled:opacity-50"
-                >
-                  {savingProfile ? 'Saving Changes...' : 'Save Changes'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
       {/* System Settings Modal — With Scrollable Container to prevent Top Cutoff */}
       {showSettingsModal && (
         <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm flex justify-center z-50 overflow-y-auto p-4 sm:p-6 animate-in fade-in duration-200">
           <div className="my-auto bg-card text-card-foreground border border-border shadow-2xl rounded-2xl p-6 max-w-md w-full animate-in zoom-in-95 duration-200">
-            <h3 className="text-lg font-bold tracking-tight mb-1">System Control Panel</h3>
-            <p className="text-xs text-muted-foreground mb-4">Configure system parameters and deployment settings.</p>
-            <div className={`rounded-2xl border p-4 mb-4 ${schedulerEnabled === null ? 'bg-muted/30 border-border text-muted-foreground' : schedulerEnabled ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
+            <h3 className="text-lg font-bold tracking-tight mb-1">Settings</h3>
+            <p className="text-xs text-muted-foreground mb-4">{isPlatformAdmin ? 'Your sending defaults, plus platform settings (admins only).' : 'Your sending defaults.'}</p>
+            {isPlatformAdmin && <div className={`rounded-2xl border p-4 mb-4 ${schedulerEnabled === null ? 'bg-muted/30 border-border text-muted-foreground' : schedulerEnabled ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
               <p className="text-xs font-semibold uppercase tracking-wide">Background Scheduler</p>
               <p className="mt-1 text-[11px] leading-5">
                 {schedulerEnabled === null
@@ -457,18 +371,20 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
                     : 'Scheduler is disabled on this server. Launch actions will still attempt immediate backend processing when used.'
                 }
               </p>
-            </div>
+            </div>}
             <form onSubmit={handleSaveSettings} className="space-y-4">
+              {isPlatformAdmin && (<>
               <div>
-                <label className="block text-xs font-semibold text-muted-foreground mb-1">Authorized Admin Email</label>
+                <label className="block text-xs font-semibold text-muted-foreground mb-1">Platform admin emails</label>
                 <input
-                  type="email"
-                  placeholder="admin@example.com"
+                  type="text"
+                  placeholder="you@example.com, partner@example.com"
+                  disabled={adminFromEnv}
                   value={settingsForm.ADMIN_EMAIL}
                   onChange={e => setSettingsForm({ ...settingsForm, ADMIN_EMAIL: e.target.value })}
                   className="w-full px-3.5 py-2 text-xs rounded-xl border border-input bg-muted focus:border-primary focus:ring-1 focus:ring-primary/50 focus:outline-none"
                 />
-                <span className="text-[10px] text-muted-foreground/60">Restricts Google logins to this email address. Leave blank for unrestricted access.</span>
+                <span className="text-[10px] text-muted-foreground/60">{adminFromEnv ? 'Set by ADMIN_EMAIL on the server; change it there.' : 'These addresses can open the admin area and change platform settings. Anyone can still sign up.'}</span>
               </div>
 
               <div>
@@ -484,8 +400,7 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
                 <span className="text-[10px] text-muted-foreground/60">External address used for link redirection and pixel open-tracking callbacks.</span>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+              <div>
                   <label className="block text-xs font-semibold text-muted-foreground mb-1">Scheduler Batch Size</label>
                   <input
                     type="number"
@@ -496,9 +411,10 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
                     onChange={e => setSettingsForm({ ...settingsForm, SCHEDULER_BATCH_SIZE: e.target.value })}
                     className="w-full px-3.5 py-2 text-xs rounded-xl border border-input bg-muted focus:border-primary focus:ring-1 focus:ring-primary/50 focus:outline-none"
                   />
-                </div>
+              </div>
+              </>)}
                 <div>
-                  <label className="block text-xs font-semibold text-muted-foreground mb-1">Default Daily limit</label>
+                  <label className="block text-xs font-semibold text-muted-foreground mb-1">Default daily limit per new mailbox</label>
                   <input
                     type="number"
                     required
@@ -508,7 +424,6 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
                     className="w-full px-3.5 py-2 text-xs rounded-xl border border-input bg-muted focus:border-primary focus:ring-1 focus:ring-primary/50 focus:outline-none"
                   />
                 </div>
-              </div>
 
               <div className="flex justify-end gap-2.5 pt-2 border-t border-border">
                 <button
@@ -523,7 +438,7 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
                   disabled={savingSettings}
                   className="px-4 py-2 text-xs font-semibold rounded-xl bg-primary text-primary-foreground hover:bg-primary/95 transition disabled:opacity-50"
                 >
-                  {savingSettings ? 'Saving Configurations...' : 'Save Configurations'}
+                  {savingSettings ? 'Saving…' : 'Save settings'}
                 </button>
               </div>
             </form>

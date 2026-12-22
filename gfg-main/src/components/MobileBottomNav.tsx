@@ -1,7 +1,8 @@
 import { memo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { MoreHorizontal, X } from 'lucide-react';
-import { ALL_APP_ITEMS, MOBILE_TABS, NAV_GROUPS, PUBLIC_LINKS, type NavItem } from '@/lib/navigation';
+import { ADMIN_ITEM, ALL_APP_ITEMS, MOBILE_TABS, NAV_GROUPS, PUBLIC_LINKS, type NavItem } from '@/lib/navigation';
+import { useCurrentUser } from '@/lib/currentUser';
 
 const tabs = MOBILE_TABS.map(path => ALL_APP_ITEMS.find(i => i.path === path)).filter(Boolean) as NavItem[];
 
@@ -22,6 +23,7 @@ export const MobileBottomNav = memo(function MobileBottomNav() {
   const location = useLocation();
   const currentPath = location.pathname;
   const [showMore, setShowMore] = useState(false);
+  const me = useCurrentUser();
   const isMoreActive = !MOBILE_TABS.includes(currentPath);
 
   const tile = (item: NavItem) => {
@@ -70,6 +72,12 @@ export const MobileBottomNav = memo(function MobileBottomNav() {
                     <div className="grid grid-cols-4 gap-1">{group.items.map(tile)}</div>
                   </section>
                 ))}
+                {me?.is_admin && (
+                  <section>
+                    <p className="text-[9px] font-bold text-muted-foreground/70 uppercase tracking-[0.2em] px-1 mb-1">Platform</p>
+                    <div className="grid grid-cols-4 gap-1">{tile(ADMIN_ITEM)}</div>
+                  </section>
+                )}
                 <section className="pt-3 border-t border-border">
                   <p className="text-[9px] font-bold text-muted-foreground/70 uppercase tracking-[0.2em] px-1 mb-1">About & legal</p>
                   <div className="flex flex-wrap gap-x-4 gap-y-2 px-1">

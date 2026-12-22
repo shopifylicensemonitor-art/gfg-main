@@ -17,18 +17,28 @@ const { getDb } = require('../db');
 const { verifyEmails } = require('../lib/emailVerify');
 
 // Multer: store uploads in memory (CSVs are small)
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
+const { ownerId } = require('../lib/ownership');
+const { contactRoom } = require('../lib/limits');
+
+/** "You can add N more contacts" message when an import is over the limit. */
+async function overLimit(db, userId, adding) {
+  const room = await contactRoom(db, userId, adding);
+  if (room.ok) return null;
+  return `Your account can hold up to ${room.limit} contacts; there is room for ${room.room} more. Remove some contacts or ask for a higher limit.`;
+}
 
 /** List all distinct contact list names with counts. */
-router.get('/lists', async (_req, res) => {
+router.get('/lists', async (req, res) => {
   try {
     const db = await getDb();
     const lists = await db.prepare(`
       SELECT list_name, COUNT(*) as count
       FROM contacts
+      WHERE user_id = ?
       GROUP BY list_name
       ORDER BY list_name
-    `).all();
+    `).all(ownerId(req));
     res.json(lists);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -40,15 +50,11 @@ router.get('/state/retrieve', async (req, res) => {
   try {
     const db = await getDb();
     const deviceId = req.query.device_id || '';
-    const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress || req.ip;
-
-    let row;
-    if (deviceId) {
-      row = await db.prepare('SELECT state_data FROM device_states WHERE device_id = ?').get(deviceId);
-    }
-    if (!row) {
-      row = await db.prepare('SELECT state_data FROM device_states WHERE ip_address = ? ORDER BY updated_at DESC').get(ip);
-    }
+    // Only your own saved state, by device id. (It used to fall back to "any
+    // state saved from this IP address", which could show someone else's.)
+    const row = deviceId
+      ? await db.prepare('SELECT state_data FROM device_states WHERE device_id = ? AND user_id = ?').get(deviceId, ownerId(req))
+      : null;
 
     if (row) {
       res.json(JSON.parse(row.state_data));
@@ -73,13 +79,17 @@ router.post('/state/save', async (req, res) => {
 
     const stateStr = typeof stateData === 'string' ? stateData : JSON.stringify(stateData);
 
-    const existing = await db.prepare('SELECT device_id FROM device_states WHERE device_id = ?').get(deviceId);
+    const userId = ownerId(req);
+    const existing = await db.prepare('SELECT device_id, user_id FROM device_states WHERE device_id = ?').get(deviceId);
+    if (existing && existing.user_id !== userId) {
+      return res.status(409).json({ error: 'This device id is taken. Reload the page to get a new one.' });
+    }
     if (existing) {
-      await db.prepare('UPDATE device_states SET state_data = ?, ip_address = ?, updated_at = datetime(\'now\') WHERE device_id = ?')
-        .run(stateStr, ip, deviceId);
+      await db.prepare('UPDATE device_states SET state_data = ?, ip_address = ?, updated_at = datetime(\'now\') WHERE device_id = ? AND user_id = ?')
+        .run(stateStr, ip, deviceId, userId);
     } else {
-      await db.prepare('INSERT INTO device_states (device_id, ip_address, state_data) VALUES (?, ?, ?)')
-        .run(deviceId, ip, stateStr);
+      await db.prepare('INSERT INTO device_states (device_id, ip_address, state_data, user_id) VALUES (?, ?, ?, ?)')
+        .run(deviceId, ip, stateStr, userId);
     }
 
     res.json({ success: true });
@@ -93,25 +103,26 @@ router.get('/history/:email', async (req, res) => {
   try {
     const db = await getDb();
     const email = req.params.email;
+    const userId = ownerId(req);
 
     // Sent queue emails
     const queueSends = await db.prepare(`
       SELECT q.*, c.name as campaign_name
       FROM queue q
       LEFT JOIN campaigns c ON q.campaign_id = c.id
-      WHERE q.recipient_email = ?
+      WHERE q.recipient_email = ? AND q.user_id = ?
       ORDER BY q.id DESC
-    `).all(email);
+    `).all(email, userId);
 
     // Logs
     const logItems = await db.prepare(`
-      SELECT * FROM logs WHERE recipient_email = ? ORDER BY id DESC LIMIT 20
-    `).all(email);
+      SELECT * FROM logs WHERE recipient_email = ? AND user_id = ? ORDER BY id DESC LIMIT 20
+    `).all(email, userId);
 
     // Received inbox replies
     const replies = await db.prepare(`
-      SELECT * FROM inbox_messages WHERE sender_email = ? OR recipient_email = ? ORDER BY id DESC
-    `).all(email, email);
+      SELECT * FROM inbox_messages WHERE (sender_email = ? OR recipient_email = ?) AND user_id = ? ORDER BY id DESC
+    `).all(email, email, userId);
 
     res.json({
       sends: queueSends || [],
@@ -130,8 +141,8 @@ router.get('/:listName', async (req, res) => {
     const limit = parseInt(req.query.limit, 10);
     const offset = parseInt(req.query.offset, 10);
     
-    let query = 'SELECT * FROM contacts WHERE list_name = ? ORDER BY id';
-    const params = [req.params.listName];
+    let query = 'SELECT * FROM contacts WHERE list_name = ? AND user_id = ? ORDER BY id';
+    const params = [req.params.listName, ownerId(req)];
     
     if (!isNaN(limit) && limit > 0) {
       query += ' LIMIT ?';
@@ -169,7 +180,8 @@ router.post('/import-bulk', async (req, res) => {
     const db = await getDb();
 
     // Fetch existing emails to prevent duplicates efficiently
-    const existing = await db.prepare('SELECT email FROM contacts WHERE list_name = ?').all(listName);
+    const userId = ownerId(req);
+    const existing = await db.prepare('SELECT email FROM contacts WHERE list_name = ? AND user_id = ?').all(listName, userId);
     const existingEmails = new Set(existing.map(row => row.email.toLowerCase()));
 
     const contactsToInsert = [];
@@ -196,17 +208,20 @@ router.post('/import-bulk', async (req, res) => {
       });
     }
 
+    const limitError = await overLimit(db, userId, contactsToInsert.length);
+    if (limitError) return res.status(400).json({ error: limitError });
+
     // Bulk insert in chunks of 200 using a transaction
     if (contactsToInsert.length > 0) {
       const insertTransaction = db.transaction(async (txDb) => {
         const chunkSize = 200;
         for (let i = 0; i < contactsToInsert.length; i += chunkSize) {
           const chunk = contactsToInsert.slice(i, i + chunkSize);
-          const placeholders = chunk.map(() => '(?, ?, ?)').join(', ');
-          const sql = `INSERT INTO contacts (list_name, email, fields) VALUES ${placeholders}`;
+          const placeholders = chunk.map(() => '(?, ?, ?, ?)').join(', ');
+          const sql = `INSERT INTO contacts (list_name, email, fields, user_id) VALUES ${placeholders}`;
           const params = [];
           chunk.forEach(item => {
-            params.push(listName, item.email, item.fieldsJson);
+            params.push(listName, item.email, item.fieldsJson, userId);
           });
           await txDb.prepare(sql).run(params);
           added += chunk.length;
@@ -477,7 +492,8 @@ router.post('/upload', upload.single('file'), async (req, res) => {
     let skipped = 0;
 
     // Fetch existing emails to prevent duplicates efficiently
-    const existing = await db.prepare('SELECT email FROM contacts WHERE list_name = ?').all(listName);
+    const userId = ownerId(req);
+    const existing = await db.prepare('SELECT email FROM contacts WHERE list_name = ? AND user_id = ?').all(listName, userId);
     const existingEmails = new Set(existing.map(row => row.email.toLowerCase()));
 
     const contactsToInsert = [];
@@ -524,17 +540,20 @@ router.post('/upload', upload.single('file'), async (req, res) => {
       }
     }
 
+    const limitError = await overLimit(db, userId, contactsToInsert.length);
+    if (limitError) return res.status(400).json({ error: limitError });
+
     // Bulk insert in chunks of 200 using a transaction
     if (contactsToInsert.length > 0) {
       const insertTransaction = db.transaction(async (txDb) => {
         const chunkSize = 200;
         for (let i = 0; i < contactsToInsert.length; i += chunkSize) {
           const chunk = contactsToInsert.slice(i, i + chunkSize);
-          const placeholders = chunk.map(() => '(?, ?, ?)').join(', ');
-          const sql = `INSERT INTO contacts (list_name, email, fields) VALUES ${placeholders}`;
+          const placeholders = chunk.map(() => '(?, ?, ?, ?)').join(', ');
+          const sql = `INSERT INTO contacts (list_name, email, fields, user_id) VALUES ${placeholders}`;
           const params = [];
           chunk.forEach(c => {
-            params.push(listName, c.email, c.fieldsJson);
+            params.push(listName, c.email, c.fieldsJson, userId);
           });
           await txDb.prepare(sql).run(params);
           added += chunk.length;
@@ -563,17 +582,20 @@ router.post('/', async (req, res) => {
 
   try {
     const db = await getDb();
+    const userId = ownerId(req);
     const existing = await db.prepare(
-      'SELECT id FROM contacts WHERE list_name = ? AND email = ?'
-    ).get(list_name, email);
+      'SELECT id FROM contacts WHERE list_name = ? AND email = ? AND user_id = ?'
+    ).get(list_name, email, userId);
 
     if (existing) {
       return res.status(409).json({ error: 'Contact already exists in this list.' });
     }
+    const limitError = await overLimit(db, userId, 1);
+    if (limitError) return res.status(400).json({ error: limitError });
 
     const result = await db.prepare(
-      'INSERT INTO contacts (list_name, email) VALUES (?, ?)'
-    ).run(list_name, email);
+      'INSERT INTO contacts (list_name, email, user_id) VALUES (?, ?, ?)'
+    ).run(list_name, email, userId);
     res.json({ success: true, id: result.lastInsertRowid });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -600,7 +622,7 @@ router.post('/verify', async (req, res) => {
 router.post('/:listName/verify', async (req, res) => {
   try {
     const db = await getDb();
-    const rows = await db.prepare('SELECT id, email FROM contacts WHERE list_name = ? ORDER BY id').all(req.params.listName);
+    const rows = await db.prepare('SELECT id, email FROM contacts WHERE list_name = ? AND user_id = ? ORDER BY id').all(req.params.listName, ownerId(req));
     if (rows.length > MAX_VERIFY) {
       return res.status(400).json({ error: `This list has ${rows.length} contacts; verify lists of up to ${MAX_VERIFY}.` });
     }
@@ -622,8 +644,8 @@ router.post('/:listName/remove', async (req, res) => {
     for (let i = 0; i < ids.length; i += 200) {
       const chunk = ids.slice(i, i + 200);
       const result = await db.prepare(
-        `DELETE FROM contacts WHERE list_name = ? AND id IN (${chunk.map(() => '?').join(', ')})`
-      ).run([req.params.listName, ...chunk]);
+        `DELETE FROM contacts WHERE list_name = ? AND user_id = ? AND id IN (${chunk.map(() => '?').join(', ')})`
+      ).run([req.params.listName, ownerId(req), ...chunk]);
       removed += result.changes || 0;
     }
     res.json({ success: true, removed });
@@ -636,7 +658,7 @@ router.post('/:listName/remove', async (req, res) => {
 router.delete('/:listName', async (req, res) => {
   try {
     const db = await getDb();
-    const result = await db.prepare('DELETE FROM contacts WHERE list_name = ?').run(req.params.listName);
+    const result = await db.prepare('DELETE FROM contacts WHERE list_name = ? AND user_id = ?').run(req.params.listName, ownerId(req));
     res.json({ success: true, deleted: result.changes });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -647,8 +669,8 @@ router.delete('/:listName', async (req, res) => {
 router.delete('/:listName/:id', async (req, res) => {
   try {
     const db = await getDb();
-    await db.prepare('DELETE FROM contacts WHERE id = ? AND list_name = ?')
-      .run(req.params.id, req.params.listName);
+    await db.prepare('DELETE FROM contacts WHERE id = ? AND list_name = ? AND user_id = ?')
+      .run(req.params.id, req.params.listName, ownerId(req));
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });

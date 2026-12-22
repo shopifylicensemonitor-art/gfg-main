@@ -199,6 +199,61 @@ export interface InboxMessage {
   store_name?: string;
 }
 
+export interface PlanLimits { mailboxes: number; contacts: number; dailySends: number }
+
+export interface MyAccount {
+  id: number;
+  email: string;
+  name: string;
+  picture?: string;
+  role: string;
+  status: string;
+  created_at: string;
+  last_login?: string;
+  is_admin: boolean;
+  limits: PlanLimits;
+  usage: { mailboxes: number; contacts: number; sentToday: number };
+}
+
+export interface SignedInDevice {
+  id: string;
+  user_agent: string;
+  ip_address: string;
+  created_at: string;
+  last_seen_at?: string | null;
+  current: boolean;
+}
+
+export interface AccountEvent { id: number; type: string; detail: string; created_at: string }
+
+export interface AdminOverview {
+  users: number;
+  suspended: number;
+  new_this_week: number;
+  mailboxes: number;
+  sent_today: number;
+  sending_campaigns: number;
+}
+
+export interface AdminUser {
+  id: number;
+  email: string;
+  name: string;
+  role: string;
+  status: string;
+  suspended_reason?: string | null;
+  created_at: string;
+  last_login?: string;
+  max_mailboxes: number | null;
+  max_contacts: number | null;
+  max_daily_sends: number | null;
+  mailboxes: number;
+  contacts: number;
+  sent_today: number;
+  campaigns: number;
+  limits: PlanLimits;
+}
+
 // ---------------------------------------------------------------------------
 // Base Fetch Wrapper
 // ---------------------------------------------------------------------------
@@ -233,6 +288,16 @@ async function apiFetch<T>(endpoint: string, options: RequestInit = {}): Promise
   }
 
   const res = await fetch(url, { ...options, headers });
+
+  // A suspended account is signed out and told why.
+  if (res.status === 403) {
+    const body = await res.clone().json().catch(() => ({}));
+    if (body && body.code === 'suspended') {
+      localStorage.removeItem('auth_token');
+      navigateToRoute('/login?auth_error=suspended', { replace: true });
+      throw new Error(body.error || 'This account is suspended.');
+    }
+  }
 
   // Global 401 handler: token expired or invalid → clear & redirect
   if (res.status === 401) {
@@ -489,15 +554,17 @@ export const api = {
 
   // Auth
   getLoginUrl: () => apiFetch<{ url: string }>('/api/auth/google-url'),
-  getCurrentUser: () => apiFetch<{ id: number; email: string; name: string; role: string; picture?: string }>('/api/auth/me'),
+  getCurrentUser: () => apiFetch<{ id: number; email: string; name: string; role: string; picture?: string; is_admin?: boolean }>('/api/auth/me'),
   updateProfile: (name: string, picture: string) => apiFetch<{ success: boolean; message: string }>('/api/auth/profile', {
     method: 'POST',
     body: JSON.stringify({ name, picture }),
   }),
   getSettings: () => apiFetch<{
-    ADMIN_EMAIL: string;
-    TRACKING_BASE_URL: string;
-    SCHEDULER_BATCH_SIZE: string;
+    IS_ADMIN?: string;
+    ADMIN_EMAIL?: string;
+    ADMIN_EMAIL_FROM_ENV?: string;
+    TRACKING_BASE_URL?: string;
+    SCHEDULER_BATCH_SIZE?: string;
     DAILY_LIMIT_DEFAULT: string;
     SCHEDULER_ENABLED: string;
     GOOGLE_OAUTH_CONFIGURED?: string;
@@ -511,11 +578,42 @@ export const api = {
     method: 'POST',
     body: JSON.stringify(settings),
   }),
-  logout: () => {
+  /** Sign out this device: the server revokes the session, then the token is dropped here. */
+  logout: async () => {
+    try {
+      if (localStorage.getItem('auth_token')) {
+        await apiFetch<{ success: boolean }>('/api/auth/logout', { method: 'POST' });
+      }
+    } catch {
+      // Already signed out on the server; clear locally anyway.
+    }
     localStorage.removeItem('auth_token');
     sessionStorage.removeItem('access_pin');
-    return Promise.resolve({ success: true });
+    return { success: true };
   },
+
+  // Your account
+  getMyAccount: () => apiFetch<MyAccount>('/api/me'),
+  getMySessions: () => apiFetch<SignedInDevice[]>('/api/me/sessions'),
+  revokeMySession: (sid: string) => apiFetch<{ success: boolean }>(`/api/me/sessions/${encodeURIComponent(sid)}`, { method: 'DELETE' }),
+  revokeOtherSessions: () => apiFetch<{ success: boolean; revoked: number }>('/api/me/sessions/revoke-all', { method: 'POST' }),
+  getMyEvents: (limit = 50) => apiFetch<AccountEvent[]>(`/api/me/events?limit=${limit}`),
+  exportMyData: () => apiFetch<Record<string, unknown>>('/api/me/export'),
+  deleteMyAccount: (confirmEmail: string) => apiFetch<{ success: boolean }>('/api/me', {
+    method: 'DELETE',
+    body: JSON.stringify({ confirm_email: confirmEmail }),
+  }),
+
+  // Platform admin
+  getAdminOverview: () => apiFetch<AdminOverview>('/api/admin/overview'),
+  getAdminUsers: () => apiFetch<AdminUser[]>('/api/admin/users'),
+  suspendUser: (id: number, reason: string) => apiFetch<{ success: boolean }>(`/api/admin/users/${id}/suspend`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  }),
+  restoreUser: (id: number) => apiFetch<{ success: boolean }>(`/api/admin/users/${id}/restore`, { method: 'POST' }),
+  setUserLimits: (id: number, limits: { max_mailboxes: number | null; max_contacts: number | null; max_daily_sends: number | null }) =>
+    apiFetch<{ success: boolean }>(`/api/admin/users/${id}/limits`, { method: 'POST', body: JSON.stringify(limits) }),
 
   // AI Integration
   getAIConfig: () => apiFetch<AIConfig>('/api/ai/config'),

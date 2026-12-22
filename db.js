@@ -51,7 +51,7 @@ function createPgAdapter() {
     if (
       /^INSERT\s/i.test(trimmed) &&
       !/RETURNING\s/i.test(trimmed) &&
-      !/INSERT\s+INTO\s+(campaign_recipients|settings|device_states)\b/i.test(trimmed)
+      !/INSERT\s+INTO\s+(campaign_recipients|settings|device_states|user_settings|user_ai_rules|suppressions)\b/i.test(trimmed)
     ) {
       return trimmed.replace(/;?\s*$/, ' RETURNING id');
     }
@@ -179,9 +179,16 @@ function createSqliteAdapter() {
   const os = require('os');
 
   const isServerless = !!(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL);
-  const DB_PATH = isServerless 
-    ? path.join(os.tmpdir(), 'mailflow.db') 
-    : path.join(__dirname, 'mailflow.db');
+  // Tests get their own file: they must never open the database a running
+  // server is using (that once emptied it). SQLITE_PATH overrides both.
+  const underTest = !!process.env.NODE_TEST_CONTEXT;
+  const DB_PATH = process.env.SQLITE_PATH
+    ? path.resolve(process.env.SQLITE_PATH)
+    : underTest
+      ? path.join(os.tmpdir(), `peakx-test-${process.pid}.db`)
+      : isServerless
+        ? path.join(os.tmpdir(), 'mailflow.db')
+        : path.join(__dirname, 'mailflow.db');
   let rawDb = null;
 
   // Debounced async save to avoid blocking the event loop on every write.
@@ -723,6 +730,18 @@ const PG_DDL = `
 // Initialisation
 // ============================================================================
 
+const { applyOwnershipSchema, claimLegacyData } = require('./lib/ownership');
+
+/** Give data from before accounts existed to the first admin (runs once). */
+async function runLegacyClaim(db) {
+  try {
+    const result = await claimLegacyData(db);
+    if (result.migrated) console.log('Existing data moved into the admin account', JSON.stringify(result.moved));
+  } catch (err) {
+    console.error('Moving existing data into the admin account failed:', err.message);
+  }
+}
+
 ready = (async () => {
   const forceSqlite = process.env.USE_SQLITE === 'true';
   const hasPgUrl = !!process.env.DATABASE_URL;
@@ -786,11 +805,22 @@ ready = (async () => {
       try {
         await adapter.exec(INDEX_DDL);
       } catch (_) {}
+      await applyOwnershipSchema(adapter, true);
+      await runLegacyClaim(adapter);
       console.log('PostgreSQL database initialised successfully.');
       return adapter;
     } catch (err) {
       console.warn('PostgreSQL unavailable, falling back to SQLite:', err.message);
     }
+  }
+
+  // A SaaS keeps every customer's data in one shared Postgres database. On a
+  // live host a SQLite file is private to one server instance and is lost on
+  // restart, so refuse to run there instead of quietly losing data.
+  const isLiveHost = process.env.NODE_ENV === 'production'
+    || !!(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL);
+  if (isLiveHost && process.env.ALLOW_SQLITE_IN_PRODUCTION !== 'true') {
+    throw new Error('DATABASE_URL (PostgreSQL) is required on a live host. Set DATABASE_URL, or ALLOW_SQLITE_IN_PRODUCTION=true for a single-server test.');
   }
 
   // Fallback to SQLite if Postgres is disabled, unavailable, or misconfigured.
@@ -887,6 +917,8 @@ ready = (async () => {
     try {
       await wrapped.exec(INDEX_DDL);
     } catch (_) {}
+    await applyOwnershipSchema(wrapped, false);
+    await runLegacyClaim(wrapped);
     console.log('SQLite database initialised successfully.');
     return wrapped;
   }

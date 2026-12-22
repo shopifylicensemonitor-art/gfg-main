@@ -57,10 +57,13 @@ function maskKey(key) {
   return key.slice(0, 4) + '...' + key.slice(-4);
 }
 
-/** Helper: Fetch active AI configuration from DB */
-async function getActiveAIConfig() {
+const { ownerId } = require('../lib/ownership');
+const { assertPublicUrl } = require('../lib/safeUrl');
+
+/** Helper: this account's AI configuration (each account brings its own key). */
+async function getActiveAIConfig(userId) {
   const db = await getDb();
-  const row = await db.prepare('SELECT * FROM ai_config ORDER BY id DESC LIMIT 1').get();
+  const row = await db.prepare('SELECT * FROM ai_config WHERE user_id = ? ORDER BY id DESC LIMIT 1').get(userId);
   if (!row) {
     return null;
   }
@@ -74,15 +77,18 @@ async function getActiveAIConfig() {
 }
 
 /** Helper: Call the configured AI completions endpoint */
-async function callAI(messages, systemOverride = null) {
-  const config = await getActiveAIConfig();
+/** who: the signed-in user (req.user). Admins may use a local AI server. */
+async function callAI(who, messages, systemOverride = null) {
+  const userId = who && who.id;
+  const allowPrivate = !!(who && who.isAdmin);
+  const config = await getActiveAIConfig(userId);
   if (!config || !config.apiKey) {
     throw new Error('AI Provider is not configured yet. Please configure your API key in AI Settings.');
   }
 
   // Fetch AI Rules & Knowledge Base context to append to system instructions
   const db = await getDb();
-  const rulesRows = await db.prepare('SELECT rule_type, content FROM ai_rules').all();
+  const rulesRows = await db.prepare('SELECT rule_type, content FROM user_ai_rules WHERE user_id = ?').all(userId);
   let rulesContext = '';
   if (rulesRows && rulesRows.length > 0) {
     rulesContext = '\n\n=== BRAND KNOWLEDGE BASE & OUTREACH RULES ===\n' +
@@ -97,6 +103,8 @@ async function callAI(messages, systemOverride = null) {
     baseUrl = `${baseUrl}/v1`;
   }
   const endpointUrl = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
+  // Checked again on every call: a name can start pointing somewhere private later.
+  await assertPublicUrl(endpointUrl, { allowPrivate });
   const fullMessages = [{ role: 'system', content: systemPrompt }, ...messages];
 
   
@@ -110,6 +118,8 @@ async function callAI(messages, systemOverride = null) {
 
   const res = await fetch(endpointUrl, {
     method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(60000),
     headers,
     body: JSON.stringify({
       model: config.model || 'openai/gpt-4o-mini',
@@ -141,9 +151,9 @@ async function callAI(messages, systemOverride = null) {
 // ---------------------------------------------------------------------------
 
 /** GET /api/ai/config â€” Retrieve current AI config (masked key) */
-router.get('/config', async (_req, res) => {
+router.get('/config', async (req, res) => {
   try {
-    const config = await getActiveAIConfig();
+    const config = await getActiveAIConfig(ownerId(req));
     if (!config) {
       return res.json({ configured: false });
     }
@@ -168,17 +178,23 @@ router.post('/config', async (req, res) => {
 
   try {
     const db = await getDb();
+    const userId = ownerId(req);
     const cleanBaseUrl = (baseUrl || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
     const cleanModel = model || 'openai/gpt-4o-mini';
+    try {
+      await assertPublicUrl(cleanBaseUrl, { allowPrivate: req.user.isAdmin });
+    } catch (urlErr) {
+      return res.status(400).json({ error: urlErr.message });
+    }
     const encKey = encryptKey(apiKey.trim());
 
-    const existing = await db.prepare('SELECT id FROM ai_config ORDER BY id DESC LIMIT 1').get();
+    const existing = await db.prepare('SELECT id FROM ai_config WHERE user_id = ? ORDER BY id DESC LIMIT 1').get(userId);
     if (existing) {
-      await db.prepare('UPDATE ai_config SET provider = ?, api_key_encrypted = ?, base_url = ?, model = ?, updated_at = datetime(\'now\') WHERE id = ?')
-        .run(provider || 'custom', encKey, cleanBaseUrl, cleanModel, existing.id);
+      await db.prepare('UPDATE ai_config SET provider = ?, api_key_encrypted = ?, base_url = ?, model = ?, updated_at = datetime(\'now\') WHERE id = ? AND user_id = ?')
+        .run(provider || 'custom', encKey, cleanBaseUrl, cleanModel, existing.id, userId);
     } else {
-      await db.prepare('INSERT INTO ai_config (provider, api_key_encrypted, base_url, model) VALUES (?, ?, ?, ?)')
-        .run(provider || 'custom', encKey, cleanBaseUrl, cleanModel);
+      await db.prepare('INSERT INTO ai_config (provider, api_key_encrypted, base_url, model, user_id) VALUES (?, ?, ?, ?, ?)')
+        .run(provider || 'custom', encKey, cleanBaseUrl, cleanModel, userId);
     }
 
     res.json({ success: true, message: 'AI Provider settings saved successfully.' });
@@ -188,9 +204,9 @@ router.post('/config', async (req, res) => {
 });
 
 /** POST /api/ai/test â€” Test the AI connection */
-router.post('/test', async (_req, res) => {
+router.post('/test', async (req, res) => {
   try {
-    const response = await callAI([
+    const response = await callAI(req.user, [
       { role: 'user', content: 'Say "Peak Xender AI connection test successful!"' }
     ]);
     res.json({ success: true, response });
@@ -204,10 +220,10 @@ router.post('/test', async (_req, res) => {
 // ---------------------------------------------------------------------------
 
 /** GET /api/ai/rules â€” Get all AI stage rules */
-router.get('/rules', async (_req, res) => {
+router.get('/rules', async (req, res) => {
   try {
     const db = await getDb();
-    const rules = await db.prepare('SELECT rule_type, content FROM ai_rules').all();
+    const rules = await db.prepare('SELECT rule_type, content FROM user_ai_rules WHERE user_id = ?').all(ownerId(req));
     const rulesMap = {};
     rules.forEach(r => { rulesMap[r.rule_type] = r.content; });
     res.json(rulesMap);
@@ -225,15 +241,11 @@ router.post('/rules', async (req, res) => {
 
   try {
     const db = await getDb();
-    for (const [ruleType, content] of Object.entries(rules)) {
-      const existing = await db.prepare('SELECT id FROM ai_rules WHERE rule_type = ?').get(ruleType);
-      if (existing) {
-        await db.prepare('UPDATE ai_rules SET content = ?, updated_at = datetime(\'now\') WHERE rule_type = ?')
-          .run(String(content || ''), ruleType);
-      } else {
-        await db.prepare('INSERT INTO ai_rules (rule_type, content) VALUES (?, ?)')
-          .run(ruleType, String(content || ''));
-      }
+    const userId = ownerId(req);
+    for (const [ruleType, content] of Object.entries(rules).slice(0, 20)) {
+      await db.prepare(`INSERT INTO user_ai_rules (user_id, rule_type, content, updated_at) VALUES (?, ?, ?, datetime('now'))
+        ON CONFLICT (user_id, rule_type) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at`)
+        .run(userId, String(ruleType).slice(0, 60), String(content || '').slice(0, 20000));
     }
     res.json({ success: true, message: 'AI Rules updated successfully.' });
   } catch (err) {
@@ -255,7 +267,7 @@ router.post('/generate', async (req, res) => {
       ? `\nProspect Variables available: ${Object.keys(contactFields).map(k => `{${k}}`).join(', ')}` 
       : '';
 
-    const text = await callAI([
+    const text = await callAI(req.user, [
       { 
         role: 'user', 
         content: `Write a high-converting cold email for stage "${stage}".\nPrompt/Goal: ${prompt}${contextStr}\nFormat the output as JSON with keys "subject" and "body_html". Do not include markdown code block backticks.` 
@@ -280,7 +292,7 @@ router.post('/rewrite', async (req, res) => {
   if (!body) return res.status(400).json({ error: 'Email body is required.' });
 
   try {
-    const text = await callAI([
+    const text = await callAI(req.user, [
       {
         role: 'user',
         content: `Rewrite and polish this cold email copy to maximize response rates.\nInstruction: ${instruction}\nOriginal Subject: ${subject || ''}\nOriginal Body:\n${body}\n\nReturn JSON with keys "subject" and "body_html". Do not use code block formatting.`
@@ -305,7 +317,7 @@ router.post('/spintax', async (req, res) => {
   if (!text) return res.status(400).json({ error: 'Text is required.' });
 
   try {
-    const spintaxText = await callAI([
+    const spintaxText = await callAI(req.user, [
       {
         role: 'user',
         content: `Convert the following email copy into high-deliverability Spintax format using {option1|option2|option3} syntax for key greetings, phrases, and verbs. Preserve any variable tags like {store_name} or {first_name}.\n\nOriginal Text:\n${text}`
@@ -323,7 +335,7 @@ router.post('/subjects', async (req, res) => {
   if (!body) return res.status(400).json({ error: 'Email body context is required.' });
 
   try {
-    const text = await callAI([
+    const text = await callAI(req.user, [
       {
         role: 'user',
         content: `Generate ${count} punchy, high-open-rate cold email subject lines based on this email body:\n${body}\n\nReturn JSON as an array of strings under key "subjects".`
@@ -353,7 +365,7 @@ router.post('/reply-draft', async (req, res) => {
   try {
     const dossierStr = Object.entries(contactFields).map(([k, v]) => `${k}: ${v}`).join(', ');
 
-    const draft = await callAI([
+    const draft = await callAI(req.user, [
       {
         role: 'user',
         content: `A prospect (${senderEmail}) replied to your email campaign.\nProspect Details: ${dossierStr}\nSubject: ${incomingSubject || ''}\nMessage Body:\n${incomingBody}\n\nWrite a friendly, professional, and conversion-focused reply addressing their message according to our AI Stage Rules.`

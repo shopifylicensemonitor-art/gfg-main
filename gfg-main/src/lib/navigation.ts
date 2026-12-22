@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, Send, Users, Layout, Inbox, BarChart3, HelpCircle,
-  Shield, Scale, Building2, Mail, Home, RefreshCw, Sparkles, AtSign, ScrollText,
+  Shield, Scale, Building2, Mail, Home, RefreshCw, Sparkles, AtSign, ScrollText, UserCircle, ShieldCheck,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -62,9 +62,13 @@ export const NAV_GROUPS: NavGroup[] = [
       { path: '/tracker', label: 'Send Tracker', short: 'Tracker', icon: BarChart3, description: 'Emails sent through mailto links and BCC batches' },
       { path: '/logs', label: 'Send Logs', short: 'Logs', icon: ScrollText, description: 'Every send, attempt and error' },
       { path: '/ai-settings', label: 'AI & SOP Rules', short: 'AI rules', icon: Sparkles, description: 'Writing rules and AI keys' },
+      { path: '/account', label: 'Your account', short: 'Account', icon: UserCircle, description: 'Profile, usage, devices and your data' },
     ],
   },
 ];
+
+/** Shown only to platform admins (the server checks too). */
+export const ADMIN_ITEM: NavItem = { path: '/admin', label: 'Platform admin', short: 'Admin', icon: ShieldCheck, description: 'Accounts, usage and limits' };
 
 /** Public pages: kept, but out of the way in the app. */
 export const PUBLIC_LINKS: NavItem[] = [
@@ -82,7 +86,7 @@ export const MOBILE_TABS = ['/dashboard', '/campaigns', '/inbox', '/accounts'];
 export const ALL_APP_ITEMS: NavItem[] = NAV_GROUPS.flatMap(g => g.items);
 
 export function findNavItem(path: string): NavItem | undefined {
-  return ALL_APP_ITEMS.find(i => i.path === path) ?? PUBLIC_LINKS.find(i => i.path === path);
+  return ALL_APP_ITEMS.find(i => i.path === path) ?? (path === ADMIN_ITEM.path ? ADMIN_ITEM : undefined) ?? PUBLIC_LINKS.find(i => i.path === path);
 }
 
 export function groupOf(path: string): NavGroup | undefined {

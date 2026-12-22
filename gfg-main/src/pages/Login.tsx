@@ -29,9 +29,11 @@ const Login = () => {
     const params = new URLSearchParams(window.location.search);
     const authError = params.get("auth_error");
     const authErrorMessages: Record<string, string> = {
-      unauthorized: "Access denied. Your email is not authorized as admin.",
-      no_admin: "Sign-in is locked because no admin email is set on the server. Set ADMIN_EMAIL, then try again.",
+      signup_closed: "New sign-ups are closed right now. If you already have an account, sign in with the same Google address.",
+      suspended: "This account is suspended. Contact support if you think this is a mistake.",
       unverified: "Google has not verified this email address, so it cannot sign in.",
+      expired: "That sign-in took too long or started in another browser. Please try again.",
+      not_configured: "Google sign-in is not set up on this server yet.",
       cancelled: "Google sign-in was cancelled.",
       failed: "Google sign-in failed. Please try again.",
     };
@@ -55,17 +57,9 @@ const Login = () => {
   const handleGoogleLogin = async () => {
     setLoading(true);
     setError(null);
-    try {
-      const res = await fetch(`${API_BASE}/api/auth/google-url`);
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.url) {
-        throw new Error(data.error || "Could not start Google sign-in. Please try again.");
-      }
-      window.location.href = data.url;
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Login failed");
-      setLoading(false);
-    }
+    // The browser opens the server's start address itself, so the one-time
+    // sign-in cookie is set by the server that checks it on the way back.
+    window.location.href = `${API_BASE}/api/auth/google-start`;
   };
 
   return (
@@ -87,7 +81,7 @@ const Login = () => {
               </svg>
             </div>
             <h1 className="text-2xl font-bold text-white tracking-tight">Peak Xender</h1>
-            <p className="text-slate-400 text-sm mt-1">Sign in to your outreach console</p>
+            <p className="text-slate-400 text-sm mt-1">Sign in or create your account</p>
           </div>
 
           {/* Error */}
@@ -116,7 +110,7 @@ const Login = () => {
 
         {/* Footer */}
         <p className="text-center text-xs text-slate-600 mt-6">
-          Sign in with your Google account.
+          New here? Signing in with Google creates your own private account.
         </p>
       </div>
     </div>

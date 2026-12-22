@@ -1,17 +1,24 @@
 /**
  * routes/auth.js — Google OAuth login + JWT session management.
  *
+ * Solo accounts: anyone with a verified Google address signs in and gets a
+ * private account (SIGNUP_MODE=closed stops new sign-ups). ADMIN_EMAIL lists
+ * the platform admins.
+ *
  * Endpoints:
- *   GET  /api/auth/google-url  → Generate Google OAuth consent URL for login
- *   GET  /api/auth/callback    → Exchange code for tokens, issue JWT
- *   GET  /api/auth/me          → Return current user info from JWT
- *   POST /api/auth/logout      → Clear session (client-side)
+ *   GET  /api/auth/google-url  → Google consent URL (sets a one-time login cookie)
+ *   GET  /api/auth/callback    → Exchange the code, create the account if new, start a session
+ *   GET  /api/auth/me          → The signed-in user
+ *   POST /api/auth/profile     → Update name and photo
+ *   GET  /api/auth/settings    → Your settings (plus platform settings for admins)
+ *   POST /api/auth/settings    → Save them
+ *   POST /api/auth/logout      → Sign out this device (revokes the session)
  */
 
 const express = require('express');
 const { isSchedulerEnabled } = require('../lib/schedulerFlag');
+const crypto = require('crypto');
 const router = express.Router();
-const jwt = require('jsonwebtoken');
 const { google } = require('googleapis');
 const { getDb } = require('../db');
 const logger = require('../logger');
@@ -22,17 +29,10 @@ const {
   createOAuth2Client,
 } = require('../lib/googleOAuth');
 
-const JWT_SECRET = process.env.JWT_SECRET || null;
-const JWT_EXPIRY = '7d';
-const ADMIN_EMAIL = process.env.ADMIN_EMAIL || '';
-const { parseAllowed, checkSignIn, NO_ADMIN_MESSAGE } = require('../lib/adminAccess');
-
-function getJwtSecret() {
-  if (!JWT_SECRET) {
-    throw new Error('JWT_SECRET must be configured to issue and verify JWTs.');
-  }
-  return JWT_SECRET;
-}
+const { checkSignIn, isAdminEmail } = require('../lib/adminAccess');
+const { startSession, revokeSession } = require('../lib/sessions');
+const { requireAuth, adminEmails } = require('../middleware/session');
+const { recordEvent } = require('../lib/events');
 
 function getLoginOAuth2Client(req) {
   // Login callback is a DIFFERENT redirect URI from the accounts one
@@ -41,113 +41,121 @@ function getLoginOAuth2Client(req) {
   );
 }
 
-/** Verify the Bearer JWT. Returns the decoded payload, or sends 401 and returns null. */
-function verifyRequest(req, res) {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({ error: 'No token provided.' });
-    return null;
-  }
-  try {
-    return jwt.verify(authHeader.split(' ')[1], getJwtSecret());
-  } catch {
-    res.status(401).json({ error: 'Invalid or expired token.' });
-    return null;
-  }
-}
-
-/** Admin email(s) allowed to sign in: env wins, then the saved setting. Empty = nobody (see lib/adminAccess). */
-async function getAdminEmail() {
-  if (ADMIN_EMAIL) return ADMIN_EMAIL;
-  try {
-    const db = await getDb();
-    const row = await db.prepare("SELECT value FROM settings WHERE key = 'ADMIN_EMAIL'").get();
-    return (row && row.value) || '';
-  } catch {
-    return '';
-  }
-}
-
 function loginErrorRedirect(res, code) {
   const frontendUrl = process.env.FRONTEND_ORIGIN || '';
   return res.redirect(frontendUrl + '/login?auth_error=' + encodeURIComponent(code));
 }
 
-/** Generate Google OAuth consent URL for admin login. */
+// A one-time value in a cookie and in Google's `state`: the callback only
+// signs in the browser that started the sign-in, so nobody can slip their
+// own account into someone else's browser.
+const LOGIN_COOKIE = 'px_login_state';
+
+function readCookie(req, name) {
+  const raw = String(req.headers.cookie || '');
+  for (const part of raw.split(';')) {
+    const [k, ...v] = part.trim().split('=');
+    if (k === name) return decodeURIComponent(v.join('='));
+  }
+  return '';
+}
+
+function loginCookie(value, maxAgeSeconds) {
+  const secure = process.env.NODE_ENV === 'production' || /^https:/i.test(process.env.FRONTEND_ORIGIN || '');
+  return `${LOGIN_COOKIE}=${encodeURIComponent(value)}; Path=/api/auth; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure ? '; Secure' : ''}`;
+}
+
+function loginUrl(req, state) {
+  return getLoginOAuth2Client(req).generateAuthUrl({
+    access_type: 'online',
+    prompt: 'select_account',
+    state,
+    scope: [
+      'https://www.googleapis.com/auth/userinfo.email',
+      'https://www.googleapis.com/auth/userinfo.profile',
+    ],
+  });
+}
+
+/**
+ * Start Google sign-in: the browser opens this address itself, gets the
+ * one-time cookie from this server, and is sent on to Google. (A cookie set
+ * on a fetch from the app or another site would not stick.)
+ */
+router.get('/google-start', (req, res) => {
+  if (!isGoogleConfigured()) return loginErrorRedirect(res, 'not_configured');
+  try {
+    const state = crypto.randomBytes(24).toString('base64url');
+    res.setHeader('Set-Cookie', loginCookie(state, 600));
+    res.redirect(loginUrl(req, state));
+  } catch (err) {
+    logger.error({ err }, 'Could not start Google sign-in');
+    loginErrorRedirect(res, 'failed');
+  }
+});
+
+/** Google consent URL as JSON (same-site callers only; the cookie must stick). */
 router.get('/google-url', async (req, res) => {
   if (!isGoogleConfigured()) {
     return res.status(503).json({ error: NOT_CONFIGURED_MESSAGE });
   }
-  // Say so before sending anyone to Google when nobody is allowed in.
-  if (parseAllowed(await getAdminEmail()).size === 0) {
-    return res.status(503).json({ error: NO_ADMIN_MESSAGE });
-  }
   try {
-    const oauth2 = getLoginOAuth2Client(req);
-    const url = oauth2.generateAuthUrl({
-      access_type: 'offline',
-      prompt: 'consent',
-      scope: [
-        'https://www.googleapis.com/auth/userinfo.email',
-        'https://www.googleapis.com/auth/userinfo.profile',
-      ],
-    });
-    res.json({ url });
+    const state = crypto.randomBytes(24).toString('base64url');
+    res.setHeader('Set-Cookie', loginCookie(state, 600));
+    res.json({ url: loginUrl(req, state) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-/** OAuth callback — exchange code, verify admin email, issue JWT. */
+/** OAuth callback: check the one-time state, find or create the account, start a session. */
 router.get('/callback', async (req, res) => {
-  const { code } = req.query;
+  const { code, state } = req.query;
   if (req.query.error) return loginErrorRedirect(res, 'cancelled');
   if (!code) return loginErrorRedirect(res, 'failed');
+
+  const expected = readCookie(req, LOGIN_COOKIE);
+  res.setHeader('Set-Cookie', loginCookie('', 0));
+  if (!expected || !state || expected.length !== String(state).length
+      || !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(String(state)))) {
+    logger.warn('Google sign-in refused: state did not match this browser');
+    return loginErrorRedirect(res, 'expired');
+  }
 
   try {
     const oauth2 = getLoginOAuth2Client(req);
     const { tokens } = await oauth2.getToken(code);
     oauth2.setCredentials(tokens);
 
-    // Fetch user info
     const oauth2Api = google.oauth2({ version: 'v2', auth: oauth2 });
     const { data } = await oauth2Api.userinfo.get();
-    const email = data.email;
+    const email = String(data.email || '').trim().toLowerCase();
+    if (!email) return loginErrorRedirect(res, 'failed');
     const name = data.name || email.split('@')[0];
     const picture = data.picture || '';
 
-    // Only the admin email(s) may sign in; with none set, nobody can.
-    const access = checkSignIn(email, data.verified_email, await getAdminEmail());
+    const db = await getDb();
+    const admins = await adminEmails(db);
+    const existing = await db.prepare('SELECT id, status FROM users WHERE LOWER(email) = ?').get(email);
+    const access = checkSignIn(email, data.verified_email, { adminValue: admins, existingUser: existing });
     if (access !== 'ok') {
       logger.warn({ access }, 'Google sign-in refused');
       return loginErrorRedirect(res, access);
     }
 
-    // Upsert user in database
-    const db = await getDb();
-    const existing = await db.prepare('SELECT id FROM users WHERE email = ?').get(email);
-
+    const role = isAdminEmail(email, admins) ? 'admin' : 'user';
     if (existing) {
-      await db.prepare(
-        "UPDATE users SET name = ?, picture = ?, last_login = datetime('now') WHERE email = ?"
-      ).run(name, picture, email);
+      await db.prepare("UPDATE users SET name = ?, picture = ?, role = ?, last_login = datetime('now') WHERE id = ?")
+        .run(name, picture, role, existing.id);
     } else {
-      await db.prepare(
-        'INSERT INTO users (email, name, picture, role) VALUES (?, ?, ?, ?)'
-      ).run(email, name, picture, 'admin');
+      await db.prepare('INSERT INTO users (email, name, picture, role) VALUES (?, ?, ?, ?)')
+        .run(email, name, picture, role);
     }
+    const user = await db.prepare('SELECT id, email FROM users WHERE LOWER(email) = ?').get(email);
+    if (!existing) await recordEvent(db, user.id, 'account.created', 'Signed up with Google');
+    await recordEvent(db, user.id, 'signin', String(req.headers['user-agent'] || '').slice(0, 120));
 
-    // Fetch the full user row for the JWT payload
-    const user = await db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-
-    // Issue JWT
-    const token = jwt.sign(
-      { id: user.id, email: user.email, name: user.name, role: user.role },
-      getJwtSecret(),
-      { expiresIn: JWT_EXPIRY }
-    );
-
-    // Redirect to frontend with token in query
+    const { token } = await startSession(db, user, req);
     const frontendUrl = process.env.FRONTEND_ORIGIN || '';
     res.redirect(frontendUrl + `/dashboard?token=${encodeURIComponent(token)}`);
   } catch (err) {
@@ -156,101 +164,94 @@ router.get('/callback', async (req, res) => {
   }
 });
 
-/** Return current user info from JWT. */
-router.get('/me', async (req, res) => {
-  const decoded = verifyRequest(req, res);
-  if (!decoded) return;
-  res.json({
-    id: decoded.id,
-    email: decoded.email,
-    name: decoded.name,
-    role: decoded.role,
-  });
+/** The signed-in user. */
+router.get('/me', requireAuth, async (req, res) => {
+  const { id, email, name, picture, role, isAdmin } = req.user;
+  res.json({ id, email, name, picture, role, is_admin: isAdmin });
 });
 
-/** Update current user's profile details. */
-router.post('/profile', async (req, res) => {
-  const decoded = verifyRequest(req, res);
-  if (!decoded) return;
-
+/** Update your own name and photo. */
+router.post('/profile', requireAuth, async (req, res) => {
   try {
     const { name, picture } = req.body || {};
-
-    if (!name) {
+    if (!name || !String(name).trim()) {
       return res.status(400).json({ error: 'Name is required.' });
     }
-
+    const photo = String(picture || '').trim();
+    if (photo && !/^https:\/\//i.test(photo)) {
+      return res.status(400).json({ error: 'The photo must be an https:// link.' });
+    }
     const db = await getDb();
-    await db.prepare(
-      'UPDATE users SET name = ?, picture = ? WHERE id = ?'
-    ).run(name, picture || '', decoded.id);
-
+    await db.prepare('UPDATE users SET name = ?, picture = ? WHERE id = ?')
+      .run(String(name).trim().slice(0, 120), photo.slice(0, 500), req.user.id);
     res.json({ success: true, message: 'Profile updated successfully.' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-/** Get system settings. */
-router.get('/settings', async (req, res) => {
-  if (!verifyRequest(req, res)) return;
+// Settings that belong to each account, and ones only platform admins set.
+const USER_KEYS = ['DAILY_LIMIT_DEFAULT'];
+const PLATFORM_KEYS = ['ADMIN_EMAIL', 'TRACKING_BASE_URL', 'SCHEDULER_BATCH_SIZE'];
 
+router.get('/settings', requireAuth, async (req, res) => {
   try {
     const db = await getDb();
-    const rows = await db.prepare('SELECT key, value FROM settings').all();
-    
-    const settingsMap = {};
-    rows.forEach(r => {
-      settingsMap[r.key] = r.value;
-    });
-
-    const responseSettings = {
-      ADMIN_EMAIL: settingsMap['ADMIN_EMAIL'] || process.env.ADMIN_EMAIL || '',
-      TRACKING_BASE_URL: settingsMap['TRACKING_BASE_URL'] || process.env.TRACKING_BASE_URL || 'http://localhost:3000',
-      SCHEDULER_BATCH_SIZE: settingsMap['SCHEDULER_BATCH_SIZE'] || process.env.SCHEDULER_BATCH_SIZE || '10',
-      DAILY_LIMIT_DEFAULT: settingsMap['DAILY_LIMIT_DEFAULT'] || '450',
-      // Expose whether the background scheduler is enabled on the server.
+    const mine = await db.prepare('SELECT key, value FROM user_settings WHERE user_id = ?').all(req.user.id);
+    const userMap = Object.fromEntries(mine.map((r) => [r.key, r.value]));
+    const settings = {
+      DAILY_LIMIT_DEFAULT: userMap.DAILY_LIMIT_DEFAULT || '450',
       SCHEDULER_ENABLED: isSchedulerEnabled() ? 'true' : 'false',
-      // Whether Google OAuth keys are set, so the UI can explain instead of failing.
       GOOGLE_OAUTH_CONFIGURED: isGoogleConfigured() ? 'true' : 'false',
+      IS_ADMIN: req.user.isAdmin ? 'true' : 'false',
     };
-
-    res.json(responseSettings);
+    if (req.user.isAdmin) {
+      const rows = await db.prepare('SELECT key, value FROM settings').all();
+      const platform = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+      settings.ADMIN_EMAIL = process.env.ADMIN_EMAIL || platform.ADMIN_EMAIL || '';
+      settings.ADMIN_EMAIL_FROM_ENV = process.env.ADMIN_EMAIL ? 'true' : 'false';
+      settings.TRACKING_BASE_URL = platform.TRACKING_BASE_URL || process.env.TRACKING_BASE_URL || 'http://localhost:3000';
+      settings.SCHEDULER_BATCH_SIZE = platform.SCHEDULER_BATCH_SIZE || process.env.SCHEDULER_BATCH_SIZE || '10';
+    }
+    res.json(settings);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-/** Update system settings. */
-router.post('/settings', async (req, res) => {
-  if (!verifyRequest(req, res)) return;
-
+router.post('/settings', requireAuth, async (req, res) => {
   try {
-    const settings = req.body || {};
-    const db = await getDb();
-
-    const keys = ['ADMIN_EMAIL', 'TRACKING_BASE_URL', 'SCHEDULER_BATCH_SIZE', 'DAILY_LIMIT_DEFAULT'];
-    
-    for (const key of keys) {
-      if (settings[key] !== undefined) {
-        const existing = await db.prepare('SELECT key FROM settings WHERE key = ?').get(key);
-        if (existing) {
-          await db.prepare('UPDATE settings SET value = ? WHERE key = ?').run(String(settings[key]), key);
-        } else {
-          await db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(key, String(settings[key]));
-        }
-      }
+    const input = req.body || {};
+    const platformChanges = PLATFORM_KEYS.filter((k) => input[k] !== undefined);
+    if (platformChanges.length && !req.user.isAdmin) {
+      return res.status(403).json({ error: 'Only platform admins can change these settings.' });
     }
-
+    const db = await getDb();
+    for (const key of USER_KEYS) {
+      if (input[key] === undefined) continue;
+      await db.prepare(`INSERT INTO user_settings (user_id, key, value) VALUES (?, ?, ?)
+        ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value`).run(req.user.id, key, String(input[key]));
+    }
+    for (const key of platformChanges) {
+      await db.prepare(`INSERT INTO settings (key, value) VALUES (?, ?)
+        ON CONFLICT (key) DO UPDATE SET value = excluded.value`).run(key, String(input[key]));
+    }
+    await recordEvent(db, req.user.id, 'settings.changed', [...USER_KEYS.filter((k) => input[k] !== undefined), ...platformChanges].join(', '));
     res.json({ success: true, message: 'Settings updated successfully.' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-/** Logout placeholder (JWT is stateless — client discards token). */
-router.post('/logout', (_req, res) => {
-  res.json({ success: true, message: 'Token cleared on client.' });
+/** Sign out this device: the token stops working at once. */
+router.post('/logout', requireAuth, async (req, res) => {
+  try {
+    const db = await getDb();
+    await revokeSession(db, req.user.id, req.user.sid);
+    res.json({ success: true, message: 'Signed out.' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 module.exports = router;

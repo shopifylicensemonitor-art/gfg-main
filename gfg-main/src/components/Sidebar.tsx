@@ -2,7 +2,8 @@ import { memo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { ChevronLeft, ChevronRight, ChevronDown, X, Plus } from 'lucide-react';
-import { NAV_GROUPS, PUBLIC_LINKS, type NavItem } from '@/lib/navigation';
+import { ADMIN_ITEM, NAV_GROUPS, PUBLIC_LINKS, type NavItem } from '@/lib/navigation';
+import { useCurrentUser } from '@/lib/currentUser';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -15,6 +16,7 @@ export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onTog
   const location = useLocation();
   const currentPath = location.pathname;
   const [showPublic, setShowPublic] = useState(false);
+  const me = useCurrentUser();
 
   const renderNavItem = (item: NavItem, small = false) => {
     const Icon = item.icon;
@@ -80,6 +82,7 @@ export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onTog
             {group.items.map(item => renderNavItem(item))}
           </div>
         ))}
+        {me?.is_admin && <div className="space-y-0.5">{renderNavItem(ADMIN_ITEM)}</div>}
 
         {/* Public pages, folded away */}
         <div className="pt-2 border-t border-sidebar-border space-y-0.5">

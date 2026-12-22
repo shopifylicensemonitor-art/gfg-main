@@ -12,12 +12,16 @@
 const express = require('express');
 const router = express.Router();
 const { getDb } = require('../db');
+const { ownerId, requireOwned } = require('../lib/ownership');
+
+// Every /:id route below works only on a template the signed-in user owns.
+router.param('id', requireOwned('templates'));
 
 /** List all templates. */
-router.get('/', async (_req, res) => {
+router.get('/', async (req, res) => {
   try {
     const db = await getDb();
-    const templates = await db.prepare('SELECT * FROM templates ORDER BY created_at DESC').all();
+    const templates = await db.prepare('SELECT * FROM templates WHERE user_id = ? ORDER BY created_at DESC').all(ownerId(req));
     res.json(templates);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -28,7 +32,7 @@ router.get('/', async (_req, res) => {
 router.get('/:id', async (req, res) => {
   try {
     const db = await getDb();
-    const template = await db.prepare('SELECT * FROM templates WHERE id = ?').get(req.params.id);
+    const template = await db.prepare('SELECT * FROM templates WHERE id = ? AND user_id = ?').get(req.params.id, ownerId(req));
     if (!template) return res.status(404).json({ error: 'Not found.' });
     res.json(template);
   } catch (err) {
@@ -46,9 +50,9 @@ router.post('/', async (req, res) => {
   try {
     const db = await getDb();
     const result = await db.prepare(`
-      INSERT INTO templates (name, subject, body_html, body_plain)
-      VALUES (?, ?, ?, ?)
-    `).run(name, subject, body_html || '', body_plain || '');
+      INSERT INTO templates (name, subject, body_html, body_plain, user_id)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(name, subject, body_html || '', body_plain || '', ownerId(req));
     res.json({ success: true, id: result.lastInsertRowid });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -62,8 +66,8 @@ router.put('/:id', async (req, res) => {
     const db = await getDb();
     await db.prepare(`
       UPDATE templates SET name = ?, subject = ?, body_html = ?, body_plain = ?
-      WHERE id = ?
-    `).run(name, subject, body_html || '', body_plain || '', req.params.id);
+      WHERE id = ? AND user_id = ?
+    `).run(name, subject, body_html || '', body_plain || '', req.params.id, ownerId(req));
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -74,7 +78,7 @@ router.put('/:id', async (req, res) => {
 router.delete('/:id', async (req, res) => {
   try {
     const db = await getDb();
-    await db.prepare('DELETE FROM templates WHERE id = ?').run(req.params.id);
+    await db.prepare('DELETE FROM templates WHERE id = ? AND user_id = ?').run(req.params.id, ownerId(req));
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });

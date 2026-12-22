@@ -21,15 +21,20 @@ function page(title, text, extra = '') {
 <body><div class="c"><h2>${title}</h2><p>${text}</p>${extra}</div></body></html>`;
 }
 
+/**
+ * Opt-outs are per sender: unsubscribing from one Peak Xender customer's
+ * emails stops that customer's emails, not other customers'.
+ */
 async function recordUnsubscribe(id, source) {
   const db = await getDb();
-  const item = await db.prepare('SELECT recipient_email, campaign_id FROM queue WHERE id = ?').get(id);
-  if (!item || !item.recipient_email) return null;
+  const item = await db.prepare('SELECT recipient_email, campaign_id, user_id FROM queue WHERE id = ?').get(id);
+  if (!item || !item.recipient_email || !item.user_id) return null;
   const email = String(item.recipient_email).toLowerCase();
-  const exists = await db.prepare('SELECT email FROM unsubscribes WHERE email = ?').get(email);
-  if (!exists) await db.prepare('INSERT INTO unsubscribes (email, source) VALUES (?, ?)').run(email, source);
-  await db.prepare("UPDATE campaign_recipients SET status = 'unsubscribed' WHERE LOWER(recipient_email) = ?").run(email);
-  await db.prepare("DELETE FROM queue WHERE LOWER(recipient_email) = ? AND status = 'pending'").run(email);
+  await db.prepare(`INSERT INTO suppressions (user_id, email, source) VALUES (?, ?, ?)
+    ON CONFLICT (user_id, email) DO NOTHING`).run(item.user_id, email, source);
+  await db.prepare(`UPDATE campaign_recipients SET status = 'unsubscribed'
+    WHERE LOWER(recipient_email) = ? AND campaign_id IN (SELECT id FROM campaigns WHERE user_id = ?)`).run(email, item.user_id);
+  await db.prepare("DELETE FROM queue WHERE LOWER(recipient_email) = ? AND status = 'pending' AND user_id = ?").run(email, item.user_id);
   return email;
 }
 
@@ -95,12 +100,23 @@ router.get('/click/:id', async (req, res) => {
     return res.status(400).send('Invalid redirect URL. Only http and https URLs are allowed.');
   }
 
+  // Only redirect to a link that really was in this email. Otherwise anyone
+  // could use this address to send people to any website (spam and phishing
+  // like to hide behind a trusted domain).
+  let item;
   try {
     const db = await getDb();
-    await db.prepare('UPDATE queue SET clicks_count = clicks_count + 1 WHERE id = ?').run(id);
+    item = await db.prepare('SELECT final_body FROM queue WHERE id = ?').get(id);
+    if (item && String(item.final_body || '').includes(encodeURIComponent(url))) {
+      await db.prepare('UPDATE queue SET clicks_count = clicks_count + 1 WHERE id = ?').run(id);
+    } else {
+      item = null;
+    }
   } catch (err) {
-    logger.error({ err, queueItemId: id, url }, 'Error registering click on queue item');
+    logger.error({ err, queueItemId: id }, 'Error registering click on queue item');
+    item = null;
   }
+  if (!item) return res.status(404).send(page('Link not found', 'This link is not valid.'));
 
   res.redirect(url);
 });
