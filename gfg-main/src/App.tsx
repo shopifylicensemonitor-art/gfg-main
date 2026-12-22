@@ -29,6 +29,7 @@ const AISettings = lazy(() => import("./pages/AISettings"));
 const Inbox = lazy(() => import("./pages/Inbox"));
 const Account = lazy(() => import("./pages/Account"));
 const Admin = lazy(() => import("./pages/Admin"));
+const UiPreview = lazy(() => import("./pages/UiPreview"));
 
 const Blog = lazy(() => import("./pages/Blog"));
 const BlogPost = lazy(() => import("./pages/BlogPost"));
@@ -194,6 +195,8 @@ const App = () => {
             <Route path="/account" element={<ProtectedRoute><Account /></ProtectedRoute>} />
             <Route path="/admin" element={<ProtectedRoute><Admin /></ProtectedRoute>} />
             <Route path="/profile" element={<Navigate to="/account" replace />} />
+            {/* Hidden: the design system's building blocks */}
+            <Route path="/ui" element={<ProtectedRoute><UiPreview /></ProtectedRoute>} />
 
             <Route path="*" element={<NotFound />} />
           </Routes>

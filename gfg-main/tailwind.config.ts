@@ -71,7 +71,12 @@ export default {
           ring: "hsl(var(--sidebar-ring))",
         },
       },
+      fontSize: {
+        // Type scale: 12 / 14 / 16 / 20 / 24 / 32 (xs, sm, base, xl, 2xl, display)
+        display: ["2rem", { lineHeight: "2.5rem", letterSpacing: "-0.02em" }],
+      },
       borderRadius: {
+        control: "var(--radius-control)",
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",

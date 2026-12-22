@@ -9,6 +9,8 @@
   --safe-area-left: env(safe-area-inset-left, 0px);
   --safe-area-right: env(safe-area-inset-right, 0px);
   --keyboard-height: 0px;
+  /* Height of the phone bottom tab bar; the sticky action bar sits on top of it. */
+  --bottom-tabs-height: 52px;
 }
 
 html, body {
@@ -46,7 +48,8 @@ html, body {
     --secondary-foreground: 210 40% 98%;
 
     --muted: 220 14% 92%;
-    --muted-foreground: 215 16% 60%;
+    /* 40% lightness: secondary text stays readable (about 6:1) on the light background */
+    --muted-foreground: 215 16% 40%;
 
     --accent: 239 84% 67%;
     --accent-foreground: 0 0% 100%;
@@ -54,17 +57,20 @@ html, body {
     --destructive: 350 89% 60%;
     --destructive-foreground: 0 0% 100%;
 
-    --success: 160 84% 22%;
+    /* Green only means success, amber only means "check this". */
+    --success: 152 69% 31%;
     --success-foreground: 0 0% 100%;
 
-    --warning: 38 92% 50%;
+    --warning: 32 95% 44%;
     --warning-foreground: 0 0% 100%;
 
     --border: 220 13% 87%;
     --input: 220 13% 87%;
     --ring: 239 84% 67%;
 
+    /* Shape: 12px cards, 10px inputs and buttons */
     --radius: 0.75rem;
+    --radius-control: 0.625rem;
 
     --sidebar-background: 220 14% 96%;
     --sidebar-foreground: 215 16% 47%;
@@ -76,7 +82,7 @@ html, body {
     --sidebar-ring: 239 84% 67%;
 
     --gradient-start: 239 84% 67%;
-    --gradient-end: 160 84% 39%;
+    --gradient-end: 262 83% 58%;
   }
 
   .dark {
@@ -104,11 +110,11 @@ html, body {
     --destructive: 350 89% 60%;
     --destructive-foreground: 210 40% 98%;
 
-    --success: 160 84% 22%;
-    --success-foreground: 0 0% 100%;
+    --success: 152 60% 45%;
+    --success-foreground: 222 47% 6%;
 
-    --warning: 38 92% 50%;
-    --warning-foreground: 0 0% 100%;
+    --warning: 38 92% 55%;
+    --warning-foreground: 222 47% 6%;
 
     --border: 217 33% 17%;
     --input: 217 33% 17%;
@@ -124,7 +130,7 @@ html, body {
     --sidebar-ring: 239 84% 67%;
 
     --gradient-start: 239 84% 55%;
-    --gradient-end: 160 84% 35%;
+    --gradient-end: 262 83% 55%;
   }
 }
 
