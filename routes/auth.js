@@ -143,7 +143,7 @@ router.get('/callback', async (req, res) => {
 
     // Redirect to frontend with token in query
     const frontendUrl = process.env.FRONTEND_ORIGIN || '';
-    res.redirect(frontendUrl + `/?token=${encodeURIComponent(token)}`);
+    res.redirect(frontendUrl + `/send?token=${encodeURIComponent(token)}`);
   } catch (err) {
     logger.error({ err }, 'Auth callback error');
     return loginErrorRedirect(res, 'failed');

@@ -213,10 +213,12 @@ router.post('/sync', async (_req, res) => {
         oauth2.setCredentials({ access_token: accessToken });
         const gmail = google.gmail({ version: 'v1', auth: oauth2 });
 
+        // Prospect replies sometimes land in Spam; look there too (only known
+        // contacts are imported below, so other spam is still ignored).
         const listResponse = await gmail.users.messages.list({
           userId: 'me',
-          labelIds: ['INBOX'],
-          q: 'is:unread',
+          q: 'is:unread (in:inbox OR in:spam)',
+          includeSpamTrash: true,
           maxResults: 50,
         });
 

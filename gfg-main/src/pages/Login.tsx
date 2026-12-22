@@ -40,6 +40,16 @@ const Login = () => {
     }
   }, [navigate]);
 
+  // Coming back from Google with the Back button restores this page from the
+  // browser cache with the button still saying "Redirecting..."; reset it.
+  useEffect(() => {
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setLoading(false);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
+
   const handleGoogleLogin = async () => {
     setLoading(true);
     setError(null);

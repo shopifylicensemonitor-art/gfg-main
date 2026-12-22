@@ -327,19 +327,22 @@ router.get('/callback', async (req, res) => {
           <div class="countdown" style="margin-top: 20px;">Closing automatically in <span id="secs">4</span>s...</div>
         </div>
         <script>
+          var hasOpener = false;
           try {
-            if (window.opener) {
-              window.opener.postMessage({ type: 'GOOGLE_AUTH_SUCCESS', email: '${email}' }, '*');
+            if (window.opener && !window.opener.closed) {
+              window.opener.postMessage({ type: 'GOOGLE_AUTH_SUCCESS', email: ${safeJson(email)} }, ${safeJson(process.env.FRONTEND_ORIGIN || '')} || window.location.origin);
+              hasOpener = true;
             }
           } catch (e) {}
 
-          let secs = 4;
-          const interval = setInterval(() => {
+          var secs = 4;
+          var interval = setInterval(function () {
             secs--;
             document.getElementById('secs').textContent = secs;
             if (secs <= 0) {
               clearInterval(interval);
-              window.close();
+              // Opened in the same window (no pop-up): go back to the app instead.
+              if (hasOpener) window.close(); else window.location.replace('/accounts');
             }
           }, 1000);
         </script>
@@ -460,8 +463,8 @@ router.get('/callback', async (req, res) => {
         </div>
         <script>
           try {
-            if (window.opener) {
-              window.opener.postMessage({ type: 'GOOGLE_AUTH_ERROR', error: '${err.message.replace(/'/g, "\\'")}' }, '*');
+            if (window.opener && !window.opener.closed) {
+              window.opener.postMessage({ type: 'GOOGLE_AUTH_ERROR', error: ${safeJson(String(err.message || 'OAuth authorization failed.'))} }, ${safeJson(process.env.FRONTEND_ORIGIN || '')} || window.location.origin);
             }
           } catch (e) {}
         </script>
@@ -649,6 +652,11 @@ router.post('/send-direct', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+/** JSON for embedding inside an inline <script>: no </script> break-outs. */
+function safeJson(value) {
+  return JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
+}
 
 /** "Name" <email> when the account has a display name. */
 function formatFrom(account) {

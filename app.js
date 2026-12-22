@@ -101,7 +101,9 @@ const corsOptions = {
 app.use(cors(corsOptions));
 
 app.use((req, res, next) => {
-  logger.info({ method: req.method, url: req.url }, 'Incoming request');
+  // Login tokens arrive as ?token=...; keep them out of the logs.
+  const safeUrl = req.url.replace(/([?&](?:token|code|t)=)[^&#]*/gi, '$1[redacted]');
+  logger.info({ method: req.method, url: safeUrl }, 'Incoming request');
   next();
 });
 

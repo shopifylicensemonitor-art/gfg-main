@@ -13,6 +13,14 @@ interface AccountsProps {
   requirePin?: (label: string, action: () => void) => void;
 }
 
+function apiOrigin(): string {
+  try {
+    return new URL(String(import.meta.env.VITE_API_URL || window.location.origin), window.location.href).origin;
+  } catch {
+    return window.location.origin;
+  }
+}
+
 export default function Accounts({ requirePin }: AccountsProps) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
@@ -61,6 +69,8 @@ export default function Accounts({ requirePin }: AccountsProps) {
       .catch(() => { /* leave unknown; the click will report the error */ });
 
     const handleMessage = (event: MessageEvent) => {
+      // The result page is served by our API; ignore messages from other sites.
+      if (event.origin !== window.location.origin && event.origin !== apiOrigin()) return;
       if (event.data?.type === 'GOOGLE_AUTH_SUCCESS') {
         toast({
           title: 'Gmail Connected!',

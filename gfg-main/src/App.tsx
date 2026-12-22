@@ -57,6 +57,25 @@ const ProtectedRoute = ({ children }: ProtectedRouteProps) => {
 // ---------------------------------------------------------------------------
 // App Entry Component
 // ---------------------------------------------------------------------------
+/**
+ * Store the JWT from the Google login redirect (?token=...) before the first
+ * render, so protected routes see it, and strip it from the address bar
+ * before analytics or anything else can read the URL.
+ */
+function captureLoginToken() {
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get("token");
+  if (!token) return;
+  localStorage.setItem("auth_token", token);
+  params.delete("token");
+  const query = params.toString();
+  const path = window.location.pathname === "/" || window.location.pathname === "/login"
+    ? "/send"
+    : window.location.pathname;
+  window.history.replaceState({}, "", `${path}${query ? `?${query}` : ""}${window.location.hash}`);
+}
+captureLoginToken();
+
 const App = () => {
   const requirePin = useCallback((label: string, action: () => void) => {
     action();
@@ -68,16 +87,6 @@ const App = () => {
     // Initialize Microsoft Clarity tracking in production environments
     if (import.meta.env.PROD) {
       clarity.init(CLARITY_PROJECT_ID);
-    }
-
-    // Capture JWT token from OAuth callback redirect
-    const params = new URLSearchParams(window.location.search);
-    const token = params.get("token");
-    if (token) {
-      localStorage.setItem("auth_token", token);
-      const cleanUrl = `${window.location.pathname}${window.location.hash}`;
-      window.history.replaceState({}, "", cleanUrl);
-      navigateToRoute(window.location.pathname + window.location.hash, { replace: true });
     }
   }, []);
 
