@@ -73,6 +73,9 @@ export default function Accounts({ requirePin }: AccountsProps) {
 
   const handleConnect = () => {
     const action = async () => {
+      // Open the window right away, while the click still counts as a user
+      // action, so popup blockers allow it; point it at Google once we have the URL.
+      const popup = window.open('', '_blank');
       try {
         setLoading(true);
         toast({
@@ -80,7 +83,11 @@ export default function Accounts({ requirePin }: AccountsProps) {
           description: 'Please complete the login in the new window.'
         });
         const res = await api.getAuthUrl();
-        window.open(res.url, '_blank');
+        if (popup && !popup.closed) {
+          popup.location.href = res.url;
+        } else {
+          window.location.href = res.url;
+        }
         
         // Poll for updates every 3 seconds for 30 seconds
         let attempts = 0;
@@ -91,6 +98,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
         }, 3000);
         
       } catch (e: any) {
+        if (popup && !popup.closed) popup.close();
         toast({
           variant: 'destructive',
           title: 'Connection failed',

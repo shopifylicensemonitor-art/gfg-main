@@ -28,8 +28,13 @@ const Login = () => {
     // Check for auth error in URL
     const params = new URLSearchParams(window.location.search);
     const authError = params.get("auth_error");
-    if (authError === "unauthorized") {
-      setError("Access denied. Your email is not authorized as admin.");
+    const authErrorMessages: Record<string, string> = {
+      unauthorized: "Access denied. Your email is not authorized as admin.",
+      cancelled: "Google sign-in was cancelled.",
+      failed: "Google sign-in failed. Please try again.",
+    };
+    if (authError) {
+      setError(authErrorMessages[authError] || authErrorMessages.failed);
       // Clean URL without breaking the router state
       navigateToRoute("/login", { replace: true });
     }
@@ -40,8 +45,10 @@ const Login = () => {
     setError(null);
     try {
       const res = await fetch(`${API_BASE}/api/auth/google-url`);
-      if (!res.ok) throw new Error("Failed to get login URL");
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.url) {
+        throw new Error(data.error || "Could not start Google sign-in. Please try again.");
+      }
       window.location.href = data.url;
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Login failed");

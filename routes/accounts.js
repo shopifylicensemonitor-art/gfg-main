@@ -14,6 +14,12 @@ const router = express.Router();
 const { google } = require('googleapis');
 const nodemailer = require('nodemailer');
 const { getDb } = require('../db');
+const {
+  isGoogleConfigured,
+  NOT_CONFIGURED_MESSAGE,
+  redirectUriFor,
+  createOAuth2Client,
+} = require('../lib/googleOAuth');
 
 // Cache SMTP transports per account to reuse connections and enable pooling
 const transportCache = new Map();
@@ -21,13 +27,18 @@ const transportCache = new Map();
 // Helpers
 // ---------------------------------------------------------------------------
 
-function getOAuth2Client(customRedirectUri) {
-  const redirectUri = customRedirectUri || process.env.GOOGLE_REDIRECT_URI || 'http://localhost:3000/api/accounts/callback';
-  return new google.auth.OAuth2(
-    process.env.GOOGLE_CLIENT_ID,
-    process.env.GOOGLE_CLIENT_SECRET,
-    redirectUri
-  );
+const ACCOUNTS_CALLBACK_PATH = '/api/accounts/callback';
+
+/**
+ * OAuth client for connecting a Gmail sender. With a request, the redirect URI
+ * is GOOGLE_REDIRECT_URI or the request's own host, so the consent URL and the
+ * callback's code exchange always use the same address.
+ */
+function getOAuth2Client(req) {
+  const redirectUri = req
+    ? redirectUriFor(req, ACCOUNTS_CALLBACK_PATH, process.env.GOOGLE_REDIRECT_URI)
+    : process.env.GOOGLE_REDIRECT_URI || 'http://localhost:3000' + ACCOUNTS_CALLBACK_PATH;
+  return createOAuth2Client(redirectUri);
 }
 
 /**
@@ -146,14 +157,11 @@ router.get('/', async (_req, res) => {
 
 /** Generate Google OAuth consent URL. */
 router.post('/auth-url', (req, res) => {
+  if (!isGoogleConfigured()) {
+    return res.status(503).json({ error: NOT_CONFIGURED_MESSAGE });
+  }
   try {
-    let customRedirectUri = req.body?.redirect_uri;
-    if (!customRedirectUri && req.headers.host && (req.headers.host.includes('localhost') || req.headers.host.includes('127.0.0.1'))) {
-      const protocol = req.headers['x-forwarded-proto'] || 'http';
-      customRedirectUri = `${protocol}://${req.headers.host}/api/accounts/callback`;
-    }
-
-    const oauth2 = getOAuth2Client(customRedirectUri);
+    const oauth2 = getOAuth2Client(req);
     const url = oauth2.generateAuthUrl({
       access_type: 'offline',
       prompt: 'consent',
@@ -174,7 +182,7 @@ router.get('/callback', async (req, res) => {
   if (!code) return res.status(400).json({ error: 'No code provided.' });
 
   try {
-    const oauth2 = getOAuth2Client();
+    const oauth2 = getOAuth2Client(req);
     const { tokens } = await oauth2.getToken(code);
     oauth2.setCredentials(tokens);
 

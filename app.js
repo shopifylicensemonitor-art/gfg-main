@@ -193,4 +193,9 @@ app.get('/api/dashboard', generalLimiter, requireAuth, async (_req, res) => {
   }
 });
 
+// Unknown API paths get a JSON 404 instead of falling through to the web page.
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: `Not found: ${req.method} ${req.originalUrl}` });
+});
+
 module.exports = app;
