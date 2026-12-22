@@ -1070,43 +1070,23 @@ const Index = () => {
         return;
       }
 
-      const campaignName = `Fast Send - ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-
-      const res = await api.createCampaignFromCsv({
-        name: campaignName,
-        subjects: [subject || 'No Subject'],
+      // Quick Send: the server makes a campaign named after the subject and
+      // sends it through your mailboxes with the usual pacing and opt-out checks.
+      const launchRes = await api.quickSend({
+        subject: subject || 'No Subject',
+        body_html: body || '',
         recipients,
-        html_template: body || '',
-        delay_seconds: 30,
-        start_time: '08:00',
-        end_time: '22:00',
       });
-
-      toast({
-        title: "Campaign Created!",
-        description: res.message || `Campaign #${res.campaign_id} created with ${recipients.length} recipients. The scheduler will process them automatically.`,
-      });
-
-      // Optionally auto-launch the campaign
-      try {
-        const launchRes = await api.launchCampaign(res.campaign_id);
-        if (launchRes && launchRes.processing_started === false) {
-          toast({
-            variant: 'destructive',
-            title: 'Launched — processing failed',
-            description: launchRes.processing_error || launchRes.message || `Campaign #${res.campaign_id} queued but processing failed. Launch manually from Campaigns page.`
-          });
-        } else {
-          toast({
-            title: 'Campaign Launched',
-            description: launchRes.message || `Campaign #${res.campaign_id} is now sending. Queue items have been populated.`,
-          });
-        }
-      } catch (launchErr: any) {
+      if (launchRes.processing_started === false) {
         toast({
-          title: 'Campaign Saved as Draft',
-          description: `Campaign #${res.campaign_id} was created but auto-launch failed: ${launchErr.message}. Launch it manually from Campaigns page.`,
-          variant: 'destructive'
+          variant: 'destructive',
+          title: 'Queued — first send failed',
+          description: launchRes.processing_error || launchRes.message,
+        });
+      } else {
+        toast({
+          title: 'Sending from your mailboxes',
+          description: launchRes.message,
         });
       }
     } catch (err: any) {

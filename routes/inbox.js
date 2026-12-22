@@ -149,15 +149,32 @@ router.get('/', async (req, res) => {
     const limit = Math.min(parseInt(req.query.limit, 10) || 50, 500);
     const userId = ownerId(req);
 
-    // Fetch received messages
+    // Filters: ?unread=1, ?sentiment=positive|neutral|negative, ?account_id=,
+    // ?campaign_id= (replies from that campaign's recipients), ?q= (sender or subject).
+    const where = ['m.user_id = ?'];
+    const params = [userId];
+    if (req.query.unread === '1' || req.query.unread === 'true') where.push('COALESCE(m.is_read, 0) = 0');
+    if (req.query.sentiment) { where.push('m.sentiment = ?'); params.push(String(req.query.sentiment)); }
+    if (req.query.account_id) { where.push('m.account_id = ?'); params.push(Number(req.query.account_id)); }
+    if (req.query.campaign_id) {
+      where.push(`EXISTS (SELECT 1 FROM campaign_recipients r JOIN campaigns c ON c.id = r.campaign_id
+        WHERE r.campaign_id = ? AND c.user_id = ? AND LOWER(r.recipient_email) = LOWER(m.sender_email))`);
+      params.push(Number(req.query.campaign_id), userId);
+    }
+    if (req.query.q) {
+      const q = `%${String(req.query.q).toLowerCase()}%`;
+      where.push('(LOWER(m.sender_email) LIKE ? OR LOWER(COALESCE(m.subject, \'\')) LIKE ?)');
+      params.push(q, q);
+    }
+
     const messages = await db.prepare(`
       SELECT m.*, a.email as account_email
       FROM inbox_messages m
       LEFT JOIN accounts a ON m.account_id = a.id
-      WHERE m.user_id = ?
+      WHERE ${where.join(' AND ')}
       ORDER BY m.id DESC
       LIMIT ?
-    `).all(userId, limit);
+    `).all(...params, limit);
 
     // Enrich messages with linked contact dossier details from contacts table
     const enriched = await Promise.all(

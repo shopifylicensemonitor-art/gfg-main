@@ -87,7 +87,8 @@ router.get('/events', async (req, res) => {
 // What an export includes. Passwords, mailbox tokens and AI keys are left out.
 const EXPORT = {
   accounts: 'SELECT id, email, type, display_name, status, daily_limit, created_at FROM accounts WHERE user_id = ?',
-  contacts: 'SELECT list_name, email, fields, created_at FROM contacts WHERE user_id = ?',
+  contacts: 'SELECT list_name, email, fields, verify_status, verify_reason, verified_at, created_at FROM contacts WHERE user_id = ?',
+  manual_sends: 'SELECT method, recipient_count, subject, detail, sent_at FROM manual_sends WHERE user_id = ?',
   campaigns: 'SELECT * FROM campaigns WHERE user_id = ?',
   campaign_steps: 'SELECT s.* FROM campaign_steps s JOIN campaigns c ON c.id = s.campaign_id WHERE c.user_id = ?',
   templates: 'SELECT name, subject, body_html, body_plain, created_at FROM templates WHERE user_id = ?',
@@ -145,7 +146,7 @@ async function deleteAccountData(db, uid) {
     await tx.prepare(`DELETE FROM campaign_recipients WHERE campaign_id IN (${campaignIds})`).run(uid);
     await tx.prepare(`DELETE FROM campaign_steps WHERE campaign_id IN (${campaignIds})`).run(uid);
     for (const table of ['queue', 'logs', 'inbox_messages', 'campaigns', 'contacts', 'templates', 'accounts',
-      'ai_config', 'device_states', 'user_ai_rules', 'user_settings', 'suppressions', 'account_events', 'sessions']) {
+      'ai_config', 'device_states', 'user_ai_rules', 'user_settings', 'suppressions', 'manual_sends', 'account_events', 'sessions']) {
       await tx.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(uid);
     }
     await tx.prepare('DELETE FROM users WHERE id = ?').run(uid);

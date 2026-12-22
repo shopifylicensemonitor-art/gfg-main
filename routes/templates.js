@@ -85,4 +85,18 @@ router.delete('/:id', async (req, res) => {
   }
 });
 
+/** Send yourself a test of a template: { account_id?, to? }. */
+router.post('/:id/test', async (req, res) => {
+  try {
+    const db = await getDb();
+    const { resolveTestTarget, sendTest } = require('../lib/testSend');
+    const { account, to } = await resolveTestTarget(db, req, { accountId: req.body?.account_id, to: req.body?.to });
+    const t = await db.prepare('SELECT * FROM templates WHERE id = ? AND user_id = ?').get(req.params.id, ownerId(req));
+    const sent = await sendTest(account, { to, subject: t.subject, html: t.body_html || t.body_plain, fields: null });
+    res.json({ success: true, message: `Test sent to ${sent.to} from ${sent.from}.`, ...sent });
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message });
+  }
+});
+
 module.exports = router;

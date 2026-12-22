@@ -73,7 +73,55 @@ export interface VerifyResponse {
 export interface ContactListInfo {
   list_name: string;
   count: number;
+  valid?: number;
+  risky?: number;
+  invalid?: number;
+  unchecked?: number;
 }
+
+export interface LaunchSkipped { unsubscribed: number; invalid: number; malformed: number; duplicate: number; total: number }
+
+export interface LaunchResult {
+  success: boolean;
+  message: string;
+  campaign_id?: number;
+  processing_started?: boolean;
+  processing_error?: string;
+  recipients_count?: number;
+  accounts_count?: number;
+  skipped?: LaunchSkipped;
+}
+
+export interface CampaignForm {
+  id: number;
+  status: string;
+  editable: boolean;
+  name: string;
+  subject: string;
+  body_html: string;
+  body_plain: string;
+  contact_list: string;
+  delay_seconds: number;
+  start_time: string;
+  end_time: string;
+  content_mode: string;
+  content_variations: unknown;
+  send_order: string;
+  steps: { step_number: number; subject: string; body_html: string; body_plain: string; delay_seconds: number }[];
+}
+
+export interface CampaignSummary {
+  campaign: { id: number; name: string; status: string; contact_list: string; total_contacts: number; created_at: string };
+  steps: { step_number: number; subject: string; delay_seconds: number | null; sent: number; waiting: number; failed: number; opened: number; clicked: number }[];
+  recipients: Record<string, number>;
+  totals: { people: number; sent: number; waiting: number; failed: number; opened: number; clicked: number; replied: number; unsubscribed: number };
+}
+
+export interface Suppression { email: string; source: string; created_at: string }
+
+export interface ManualSend { id: number; method: string; recipient_count: number; subject: string | null; detail: string | null; sent_at: string }
+
+export interface InboxFilters { limit?: number; unread?: boolean; sentiment?: string; account_id?: number; campaign_id?: number; q?: string }
 
 export interface CampaignStep {
   id?: number;
@@ -433,7 +481,33 @@ export const api = {
     body: JSON.stringify(data)
   }),
   deleteCampaign: (id: number) => apiFetch<{ success: boolean }>(`/api/campaigns/${id}`, { method: 'DELETE' }),
-  launchCampaign: (id: number) => apiFetch<{ success: boolean; message: string; processing_started?: boolean; processing_error?: string; recipients_count?: number; accounts_count?: number }>(`/api/campaigns/${id}/launch`, { method: 'POST' }),
+  launchCampaign: (id: number) => apiFetch<LaunchResult>(`/api/campaigns/${id}/launch`, { method: 'POST' }),
+  /** One-off send to a pasted list, through the normal campaign path. */
+  quickSend: (data: { subject: string; body_html: string; recipients: Record<string, string>[]; start_time?: string; end_time?: string; account_id?: number | null }) =>
+    apiFetch<LaunchResult>('/api/campaigns/quick-send', { method: 'POST', body: JSON.stringify(data) }),
+  getCampaignForm: (id: number) => apiFetch<CampaignForm>(`/api/campaigns/${id}/form`),
+  getCampaignSummary: (id: number) => apiFetch<CampaignSummary>(`/api/campaigns/${id}/summary`),
+  sendCampaignTest: (id: number, opts: { account_id?: number; to?: string; step_number?: number } = {}) =>
+    apiFetch<{ success: boolean; message: string }>(`/api/campaigns/${id}/test`, { method: 'POST', body: JSON.stringify(opts) }),
+  sendTemplateTest: (id: number, opts: { account_id?: number; to?: string } = {}) =>
+    apiFetch<{ success: boolean; message: string }>(`/api/templates/${id}/test`, { method: 'POST', body: JSON.stringify(opts) }),
+
+  // Do not contact
+  getSuppressions: (q = '', limit = 100, offset = 0) =>
+    apiFetch<{ items: Suppression[]; total: number }>(`/api/suppressions?q=${encodeURIComponent(q)}&limit=${limit}&offset=${offset}`),
+  addSuppressions: (emails: string[]) => apiFetch<{ success: boolean; added: number; skipped_invalid: number }>('/api/suppressions', { method: 'POST', body: JSON.stringify({ emails }) }),
+  removeSuppression: (email: string) => apiFetch<{ success: boolean }>(`/api/suppressions/${encodeURIComponent(email)}`, { method: 'DELETE' }),
+
+  // Preferences (saved on the server, follow you to every device)
+  getPreferences: () => apiFetch<Record<string, unknown>>('/api/preferences'),
+  setPreference: (key: string, value: unknown) => apiFetch<{ success: boolean }>(`/api/preferences/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify({ value }) }),
+  resetPreference: (key: string) => apiFetch<{ success: boolean }>(`/api/preferences/${encodeURIComponent(key)}`, { method: 'DELETE' }),
+
+  // Send Tracker history
+  getManualSends: (limit = 200) => apiFetch<ManualSend[]>(`/api/manual-sends?limit=${limit}`),
+  addManualSends: (items: { client_id?: string; method: string; recipient_count: number; subject?: string; detail?: string; sent_at?: string }[]) =>
+    apiFetch<{ success: boolean; added: number }>('/api/manual-sends', { method: 'POST', body: JSON.stringify({ items }) }),
+  deleteManualSend: (id: number) => apiFetch<{ success: boolean }>(`/api/manual-sends/${id}`, { method: 'DELETE' }),
   retryProcessing: (id: number) => apiFetch<{ success: boolean; processing_started?: boolean; processing_error?: string }>(`/api/campaigns/${id}/retry-processing`, { method: 'POST' }),
   retryAll: (id: number, opts?: { max_iterations?: number; max_seconds?: number }) => apiFetch<{ success: boolean; processed_count?: number; remaining_pending?: number; iterations?: number; processing_error?: string }>(`/api/campaigns/${id}/retry-all`, { method: 'POST', body: JSON.stringify(opts || {}) }),
   pauseCampaign: (id: number) => apiFetch<{ success: boolean }>(`/api/campaigns/${id}/pause`, { method: 'POST' }),
@@ -649,7 +723,18 @@ export const api = {
   }),
 
   // Inbox & Two-Way Receiving
-  getInboxMessages: (limit?: number) => apiFetch<InboxMessage[]>(`/api/inbox${limit ? `?limit=${limit}` : ''}`),
+  getInboxMessages: (filters: number | InboxFilters = {}) => {
+    const f: InboxFilters = typeof filters === 'number' ? { limit: filters } : filters;
+    const p = new URLSearchParams();
+    if (f.limit) p.set('limit', String(f.limit));
+    if (f.unread) p.set('unread', '1');
+    if (f.sentiment) p.set('sentiment', f.sentiment);
+    if (f.account_id) p.set('account_id', String(f.account_id));
+    if (f.campaign_id) p.set('campaign_id', String(f.campaign_id));
+    if (f.q) p.set('q', f.q);
+    const qs = p.toString();
+    return apiFetch<InboxMessage[]>(`/api/inbox${qs ? `?${qs}` : ''}`);
+  },
   syncInbox: () => apiFetch<{ success: boolean; message: string }>('/api/inbox/sync', { method: 'POST' }),
   markInboxRead: (id: number) => apiFetch<{ success: boolean }>(`/api/inbox/${id}/read`, { method: 'POST' }),
   replyToInboxMessage: (id: number, replyBody: string) => apiFetch<{ success: boolean; message: string }>(`/api/inbox/${id}/reply`, {

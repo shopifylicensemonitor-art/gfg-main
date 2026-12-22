@@ -130,6 +130,9 @@ app.use('/api/templates', generalLimiter, requireAuth, require('./routes/templat
 app.use('/api/ai', generalLimiter, requireAuth, require('./routes/ai'));
 app.use('/api/inbox', generalLimiter, requireAuth, require('./routes/inbox'));
 app.use('/api/me', generalLimiter, requireAuth, require('./routes/me'));
+app.use('/api/suppressions', generalLimiter, requireAuth, require('./routes/suppressions'));
+app.use('/api/preferences', generalLimiter, requireAuth, require('./routes/preferences'));
+app.use('/api/manual-sends', generalLimiter, requireAuth, require('./routes/manualSends'));
 app.use('/api/admin', generalLimiter, requireAuth, requireAdmin, require('./routes/admin'));
 
 // Tracking routes are PUBLIC
@@ -191,7 +194,30 @@ app.get('/api/dashboard', generalLimiter, requireAuth, async (req, res) => {
       LIMIT 10
     `).all(uid);
 
-    res.json({ stats, campaigns, queue });
+    // Progress of campaigns that are sending or paused, per campaign.
+    const progress = await db.prepare(`
+      SELECT c.id, c.name, c.status, c.total_contacts,
+             SUM(CASE WHEN q.status = 'sent' THEN 1 ELSE 0 END) AS sent,
+             SUM(CASE WHEN q.status IN ('pending', 'sending') THEN 1 ELSE 0 END) AS waiting,
+             SUM(CASE WHEN q.status = 'failed' THEN 1 ELSE 0 END) AS failed,
+             (SELECT COUNT(*) FROM campaign_recipients r WHERE r.campaign_id = c.id AND r.status = 'replied') AS replied
+      FROM campaigns c
+      LEFT JOIN queue q ON q.campaign_id = c.id
+      WHERE c.user_id = ? AND c.status IN ('sending', 'paused')
+      GROUP BY c.id
+      ORDER BY c.id DESC
+      LIMIT 10
+    `).all(uid);
+
+    const senders = await db.prepare(`
+      SELECT id, email, display_name, type, status, daily_sent, daily_limit, next_send_at
+      FROM accounts WHERE user_id = ? ORDER BY id
+    `).all(uid);
+
+    const unread = await one('SELECT COUNT(*) AS n FROM inbox_messages WHERE user_id = ? AND COALESCE(is_read, 0) = 0', { n: 0 });
+    stats.unread_replies = Number(unread.n) || 0;
+
+    res.json({ stats, campaigns, queue, progress, senders });
   } catch (err) {
     res.status(err.status || 500).json({ error: err.message });
   }

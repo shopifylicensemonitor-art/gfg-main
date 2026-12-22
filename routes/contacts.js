@@ -33,7 +33,11 @@ router.get('/lists', async (req, res) => {
   try {
     const db = await getDb();
     const lists = await db.prepare(`
-      SELECT list_name, COUNT(*) as count
+      SELECT list_name, COUNT(*) as count,
+             SUM(CASE WHEN verify_status = 'valid' THEN 1 ELSE 0 END) AS valid,
+             SUM(CASE WHEN verify_status = 'risky' THEN 1 ELSE 0 END) AS risky,
+             SUM(CASE WHEN verify_status = 'invalid' THEN 1 ELSE 0 END) AS invalid,
+             SUM(CASE WHEN verify_status IS NULL THEN 1 ELSE 0 END) AS unchecked
       FROM contacts
       WHERE user_id = ?
       GROUP BY list_name
@@ -141,8 +145,13 @@ router.get('/:listName', async (req, res) => {
     const limit = parseInt(req.query.limit, 10);
     const offset = parseInt(req.query.offset, 10);
     
-    let query = 'SELECT * FROM contacts WHERE list_name = ? AND user_id = ? ORDER BY id';
+    let query = 'SELECT * FROM contacts WHERE list_name = ? AND user_id = ?';
     const params = [req.params.listName, ownerId(req)];
+    // ?status=valid|risky|invalid|unchecked filters by the saved verification result.
+    const status = String(req.query.status || '');
+    if (status === 'unchecked') query += ' AND verify_status IS NULL';
+    else if (['valid', 'risky', 'invalid'].includes(status)) { query += ' AND verify_status = ?'; params.push(status); }
+    query += ' ORDER BY id';
     
     if (!isNaN(limit) && limit > 0) {
       query += ' LIMIT ?';
@@ -628,6 +637,15 @@ router.post('/:listName/verify', async (req, res) => {
     }
     const { results, summary } = await verifyEmails(rows.map((r) => r.email));
     results.forEach((r, i) => { r.id = rows[i].id; });
+    // Keep each result on the contact, so lists show it and launch can skip invalid ones.
+    const at = new Date().toISOString();
+    const save = db.transaction(async (tx) => {
+      for (const r of results) {
+        await tx.prepare('UPDATE contacts SET verify_status = ?, verify_reason = ?, verified_at = ? WHERE id = ? AND user_id = ?')
+          .run(r.status, (r.reasons || []).join('; ').slice(0, 300) || null, at, r.id, ownerId(req));
+      }
+    });
+    await save();
     res.json({ results, summary });
   } catch (err) {
     res.status(500).json({ error: err.message });

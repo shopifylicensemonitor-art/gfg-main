@@ -162,6 +162,139 @@ router.get('/:id', async (req, res) => {
   }
 });
 
+/**
+ * Follow-up steps as the composer sends them: numbered 1..n in order, with a
+ * whole-number wait in seconds (default one day). Same rules for create and edit.
+ */
+function cleanSteps(steps) {
+  if (!Array.isArray(steps)) return null;
+  return steps
+    .filter((s) => s && typeof s === 'object')
+    .sort((a, b) => (Number(a.step_number) || 0) - (Number(b.step_number) || 0))
+    .slice(0, 20)
+    .map((s, i) => {
+      const delay = parseInt(s.delay_seconds, 10);
+      return {
+        step_number: i + 1,
+        subject: typeof s.subject === 'string' ? s.subject : '',
+        body_html: typeof s.body_html === 'string' ? s.body_html : '',
+        body_plain: typeof s.body_plain === 'string' ? s.body_plain : '',
+        delay_seconds: Number.isInteger(delay) && delay >= 0 ? delay : 86400,
+      };
+    });
+}
+
+/** The composer's shape for one campaign: the same shape create and edit accept. */
+router.get('/:id/form', async (req, res) => {
+  try {
+    const db = await getDb();
+    const c = await db.prepare('SELECT * FROM campaigns WHERE id = ?').get(req.params.id);
+    const steps = await db.prepare('SELECT step_number, subject, body_html, body_plain, delay_seconds FROM campaign_steps WHERE campaign_id = ? ORDER BY step_number').all(req.params.id);
+    let variations = null;
+    try { variations = c.content_variations ? JSON.parse(c.content_variations) : null; } catch (_) { variations = null; }
+    res.json({
+      id: c.id,
+      status: c.status,
+      editable: c.status !== 'sending',
+      name: c.name,
+      subject: c.subject,
+      body_html: c.body_html,
+      body_plain: c.body_plain,
+      contact_list: c.contact_list,
+      delay_seconds: c.delay_seconds,
+      start_time: c.start_time,
+      end_time: c.end_time,
+      content_mode: c.content_mode || 'single',
+      content_variations: variations,
+      send_order: c.send_order || 'series',
+      steps,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/** What happened in a campaign, per follow-up step and overall. */
+router.get('/:id/summary', async (req, res) => {
+  try {
+    const db = await getDb();
+    const id = req.params.id;
+    const c = await db.prepare('SELECT id, name, status, contact_list, total_contacts, created_at FROM campaigns WHERE id = ?').get(id);
+    const steps = await db.prepare('SELECT step_number, subject, delay_seconds FROM campaign_steps WHERE campaign_id = ? ORDER BY step_number').all(id);
+    const perStep = await db.prepare(`
+      SELECT COALESCE(step_number, 1) AS step_number,
+             SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END) AS sent,
+             SUM(CASE WHEN status IN ('pending', 'sending') THEN 1 ELSE 0 END) AS waiting,
+             SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed,
+             SUM(CASE WHEN COALESCE(opens_count, 0) > 0 THEN 1 ELSE 0 END) AS opened,
+             SUM(CASE WHEN COALESCE(clicks_count, 0) > 0 THEN 1 ELSE 0 END) AS clicked
+      FROM queue WHERE campaign_id = ?
+      GROUP BY COALESCE(step_number, 1)
+    `).all(id);
+    const people = await db.prepare('SELECT status, COUNT(*) AS n FROM campaign_recipients WHERE campaign_id = ? GROUP BY status').all(id);
+
+    const byStep = new Map(perStep.map((r) => [Number(r.step_number), r]));
+    const numbers = new Set([...steps.map((s) => Number(s.step_number)), ...byStep.keys()]);
+    if (numbers.size === 0) numbers.add(1);
+    const stepRows = [...numbers].sort((a, b) => a - b).map((n) => {
+      const def = steps.find((s) => Number(s.step_number) === n) || {};
+      const r = byStep.get(n) || {};
+      return {
+        step_number: n,
+        subject: def.subject || (n === 1 ? c.name : ''),
+        delay_seconds: def.delay_seconds ?? null,
+        sent: Number(r.sent) || 0,
+        waiting: Number(r.waiting) || 0,
+        failed: Number(r.failed) || 0,
+        opened: Number(r.opened) || 0,
+        clicked: Number(r.clicked) || 0,
+      };
+    });
+    const recipients = Object.fromEntries(people.map((p) => [p.status, Number(p.n) || 0]));
+    const sum = (k) => stepRows.reduce((t, s) => t + s[k], 0);
+    res.json({
+      campaign: c,
+      steps: stepRows,
+      recipients,
+      totals: {
+        people: Object.values(recipients).reduce((a, b) => a + b, 0),
+        sent: sum('sent'),
+        waiting: sum('waiting'),
+        failed: sum('failed'),
+        opened: sum('opened'),
+        clicked: sum('clicked'),
+        replied: recipients.replied || 0,
+        unsubscribed: recipients.unsubscribed || 0,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Send yourself a test of one step: { account_id?, to?, step_number? }.
+ * Placeholders are filled from the first contact in the campaign's list.
+ */
+router.post('/:id/test', async (req, res) => {
+  try {
+    const db = await getDb();
+    const { resolveTestTarget, sendTest } = require('../lib/testSend');
+    const { account, to } = await resolveTestTarget(db, req, { accountId: req.body?.account_id, to: req.body?.to });
+    const c = await db.prepare('SELECT * FROM campaigns WHERE id = ?').get(req.params.id);
+    const n = parseInt(req.body?.step_number, 10) || 1;
+    const step = await db.prepare('SELECT subject, body_html FROM campaign_steps WHERE campaign_id = ? AND step_number = ?').get(req.params.id, n);
+    if (n > 1 && !step) return res.status(400).json({ error: `This campaign has no step ${n}.` });
+    const sample = await db.prepare('SELECT fields FROM contacts WHERE list_name = ? AND user_id = ? ORDER BY id LIMIT 1').get(c.contact_list, ownerId(req));
+    const subject = (step && step.subject) || (n > 1 ? `Re: ${c.subject}` : c.subject);
+    const html = (step && step.body_html) || c.body_html;
+    const sent = await sendTest(account, { to, subject, html, fields: sample ? sample.fields : null });
+    res.json({ success: true, message: `Test sent to ${sent.to} from ${sent.from}.`, ...sent });
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message });
+  }
+});
+
 /** Create a new campaign. */
 router.post('/', async (req, res) => {
   const {
@@ -206,12 +339,13 @@ router.post('/', async (req, res) => {
       );
 
       const campaignId = result.lastInsertRowid;
-      if (steps && Array.isArray(steps)) {
-        for (const step of steps) {
+      const cleaned = cleanSteps(steps);
+      if (cleaned) {
+        for (const step of cleaned) {
           await txDb.prepare(`
             INSERT INTO campaign_steps (campaign_id, step_number, subject, body_html, body_plain, delay_seconds)
             VALUES (?, ?, ?, ?, ?, ?)
-          `).run(campaignId, step.step_number, step.subject, step.body_html || '', step.body_plain || '', step.delay_seconds || 86400);
+          `).run(campaignId, step.step_number, step.subject, step.body_html || '', step.body_plain || '', step.delay_seconds);
         }
       }
 
@@ -288,13 +422,14 @@ router.put('/:id', async (req, res) => {
         `).run(nextSubject, nextBodyHtml, nextBodyPlain, req.params.id);
       }
       
-      if (fields.steps !== undefined && Array.isArray(fields.steps)) {
+      const cleaned = cleanSteps(fields.steps);
+      if (cleaned) {
         await txDb.prepare('DELETE FROM campaign_steps WHERE campaign_id = ?').run(req.params.id);
-        for (const step of fields.steps) {
+        for (const step of cleaned) {
           await txDb.prepare(`
             INSERT INTO campaign_steps (campaign_id, step_number, subject, body_html, body_plain, delay_seconds)
             VALUES (?, ?, ?, ?, ?, ?)
-          `).run(req.params.id, step.step_number, step.subject, step.body_html || '', step.body_plain || '', step.delay_seconds || 86400);
+          `).run(req.params.id, step.step_number, step.subject, step.body_html || '', step.body_plain || '', step.delay_seconds);
         }
       }
     });
@@ -443,128 +578,195 @@ router.post('/create-from-csv', async (req, res) => {
  * Launch a campaign — populate the queue with all contacts.
  * Uses round-robin account assignment.
  */
-router.post('/:id/launch', async (req, res) => {
+/**
+ * Queue a campaign for sending. Shared by Launch and Quick Send, so both get
+ * the same checks: only your mailboxes, opt-outs and invalid addresses skipped.
+ * Returns { status, body } for the route to send.
+ */
+async function launchCampaign(db, { userId, campaignId, recipients = [] }) {
+  const campaign = await db.prepare('SELECT * FROM campaigns WHERE id = ? AND user_id = ?').get(campaignId, userId);
+  if (!campaign) return { status: 404, body: { error: 'Campaign not found.' } };
+  if (campaign.status === 'sending') return { status: 400, body: { error: 'Campaign is already sending.' } };
+
+  const accounts = await activeAccountsOf(db, userId);
+  const ownAccountIds = new Set(accounts.map((a) => a.id));
+  if (accounts.length === 0) {
+    return { status: 400, body: { error: 'No active sender accounts. Add at least one mailbox first.' } };
+  }
+
+  const contacts = await db.prepare(
+    'SELECT email, fields FROM contacts WHERE list_name = ? AND user_id = ? ORDER BY id ASC'
+  ).all(campaign.contact_list, userId);
+  const existingQueueRows = await db.prepare(
+    "SELECT recipient_email, account_id, fields FROM queue WHERE campaign_id = ? AND status IN ('pending', 'sending')"
+  ).all(campaignId);
+  const plan = resolveLaunchRecipientPlan({ existingQueueRows, recipients, contacts });
+  if (!plan.useExistingQueue && campaign.send_order === 'random') {
+    plan.recipients = shuffleArray(plan.recipients);
+  }
+
+  // Protect the sender: skip opt-outs, addresses verification marked invalid,
+  // malformed addresses and duplicates, and say how many were skipped.
+  const skipped = await filterSendable(db, userId, plan);
+  if (!plan.recipients || plan.recipients.length === 0) {
+    const why = skipped.total ? ` All ${skipped.total} were skipped (${describeSkipped(skipped)}).` : '';
+    return { status: 400, body: { error: `No recipients available for launch.${why || ' Add contacts first.'}`, skipped } };
+  }
+
+  const content = createDefaultCampaignContent(campaign.subject, campaign.body_html, campaign.body_plain);
+  const firstStep = await db.prepare('SELECT * FROM campaign_steps WHERE campaign_id = ? AND step_number = 1').get(campaignId);
+
+  const launchTx = db.transaction(async (txDb) => {
+    await txDb.prepare('DELETE FROM queue WHERE campaign_id = ?').run(campaignId);
+    await txDb.prepare('DELETE FROM campaign_recipients WHERE campaign_id = ?').run(campaignId);
+    await txDb.prepare('UPDATE campaigns SET subject = ?, body_html = ?, body_plain = ? WHERE id = ?')
+      .run(content.subject, content.body_html, content.body_plain, campaignId);
+
+    let currentScheduledTime = Date.now();
+    for (let index = 0; index < plan.recipients.length; index++) {
+      const recipient = plan.recipients[index];
+      const recipientEmail = recipient.recipient_email;
+      // A mailbox named in the request is used only if it is one of yours.
+      const requested = recipient.account_id != null ? Number(recipient.account_id) : null;
+      const accountId = (requested != null && ownAccountIds.has(requested))
+        ? requested
+        : accounts[index % accounts.length]?.id ?? null;
+
+      // Random spacing between 30 and 90 seconds; mailbox pacing applies on top.
+      if (index > 0) currentScheduledTime += (Math.floor(Math.random() * 61) + 30) * 1000;
+      const scheduledAt = new Date(currentScheduledTime);
+      const fields = recipient.fields == null || typeof recipient.fields === 'string'
+        ? recipient.fields ?? null
+        : JSON.stringify(recipient.fields);
+
+      await txDb.prepare(`
+        INSERT INTO campaign_recipients (campaign_id, recipient_email, status, current_step)
+        VALUES (?, ?, 'active', 1)
+      `).run(campaignId, recipientEmail);
+      await txDb.prepare(`
+        INSERT INTO queue (campaign_id, recipient_email, account_id, status, scheduled_at, fields, step_number, campaign_step_id, user_id)
+        VALUES (?, ?, ?, 'pending', ?, ?, 1, ?, ?)
+      `).run(campaignId, recipientEmail, accountId, scheduledAt.toISOString(), fields, firstStep ? firstStep.id : null, userId);
+    }
+
+    await txDb.prepare(`
+      UPDATE campaigns SET status = 'sending', total_contacts = ?, sent_count = 0, failed_count = 0
+      WHERE id = ?
+    `).run(plan.recipients.length, campaignId);
+  });
+
+  await launchTx();
+  await recordEvent(db, userId, 'campaign.launched', `${campaign.name} (${plan.recipients.length} recipients)`);
+
+  let processingStarted = true;
+  let processingError = null;
   try {
-    const db = await getDb();
-    const campaign = await db.prepare('SELECT * FROM campaigns WHERE id = ?').get(req.params.id);
-    if (!campaign) return res.status(404).json({ error: 'Campaign not found.' });
-    if (campaign.status === 'sending') {
-      return res.status(400).json({ error: 'Campaign is already sending.' });
-    }
+    await processNextItem({ userId });
+  } catch (processErr) {
+    processingStarted = false;
+    processingError = processErr && processErr.message ? processErr.message : String(processErr);
+    logger.warn({ err: processErr, campaignId }, 'Launch queued campaign but immediate processing failed');
+  }
 
-    // Get the user's active accounts for rotation
-    const userId = ownerId(req);
-    const accounts = await activeAccountsOf(db, userId);
-    const ownAccountIds = new Set(accounts.map((a) => a.id));
-    if (accounts.length === 0) {
-      return res.status(400).json({ error: 'No active sender accounts. Add at least one Gmail account first.' });
-    }
-
-    // Get contacts for this campaign's list
-    const contacts = await db.prepare(
-      'SELECT email, fields FROM contacts WHERE list_name = ? AND user_id = ? ORDER BY id ASC'
-    ).all(campaign.contact_list, userId);
-
-    const existingQueueRows = await db.prepare(
-      'SELECT recipient_email, account_id, fields FROM queue WHERE campaign_id = ? AND status IN (\'pending\', \'sending\')'
-    ).all(req.params.id);
-    const plan = resolveLaunchRecipientPlan({
-      existingQueueRows,
-      recipients: req.body.recipients || req.body.contacts || [],
-      contacts,
-    });
-
-    if (!plan.useExistingQueue && campaign.send_order === 'random') {
-      plan.recipients = shuffleArray(plan.recipients);
-    }
-
-    if (!plan.recipients || plan.recipients.length === 0) {
-      return res.status(400).json({ error: 'No recipients available for launch. Add contacts or provide recipients in the request.' });
-    }
-
-    const content = createDefaultCampaignContent(campaign.subject, campaign.body_html, campaign.body_plain);
-
-    // Check if there are steps. Fetch the first step if it exists
-    const firstStep = await db.prepare('SELECT * FROM campaign_steps WHERE campaign_id = ? AND step_number = 1').get(req.params.id);
-
-    // Populate queue and recipients tracking table
-    const launchTx = db.transaction(async (txDb) => {
-      // Clear any existing queue items for this campaign
-      await txDb.prepare('DELETE FROM queue WHERE campaign_id = ?').run(req.params.id);
-
-      // Reset recipients status tracker for this campaign
-      await txDb.prepare('DELETE FROM campaign_recipients WHERE campaign_id = ?').run(req.params.id);
-
-      await txDb.prepare(`
-        UPDATE campaigns
-        SET subject = ?, body_html = ?, body_plain = ?
-        WHERE id = ?
-      `).run(content.subject, content.body_html, content.body_plain, req.params.id);
-
-      const now = new Date();
-      let currentScheduledTime = now.getTime();
-
-      for (let index = 0; index < plan.recipients.length; index++) {
-        const recipient = plan.recipients[index];
-        const recipientEmail = recipient.recipient_email || recipient.email || '';
-        // A mailbox named in the request is used only if it is one of yours.
-        const requested = recipient.account_id != null ? Number(recipient.account_id) : null;
-        const accountId = (requested != null && ownAccountIds.has(requested))
-          ? requested
-          : accounts[index % accounts.length]?.id ?? null;
-        if (!recipientEmail) continue;
-
-        // Random spacing between 30 and 90 seconds (in milliseconds)
-        const spacingSeconds = Math.floor(Math.random() * (90 - 30 + 1)) + 30;
-        if (index > 0) {
-          currentScheduledTime += spacingSeconds * 1000;
-        }
-
-        const scheduledAt = new Date(currentScheduledTime);
-
-        // Seed campaign_recipients
-        await txDb.prepare(`
-          INSERT INTO campaign_recipients (campaign_id, recipient_email, status, current_step)
-          VALUES (?, ?, 'active', 1)
-        `).run(req.params.id, recipientEmail);
-
-        // Queue Step 1
-        await txDb.prepare(`
-          INSERT INTO queue (campaign_id, recipient_email, account_id, status, scheduled_at, fields, step_number, campaign_step_id, user_id)
-          VALUES (?, ?, ?, 'pending', ?, ?, 1, ?, ?)
-        `).run(req.params.id, recipientEmail, accountId, scheduledAt.toISOString(), recipient.fields || null, firstStep ? firstStep.id : null, userId);
-      }
-
-      // Update campaign status
-      await txDb.prepare(`
-        UPDATE campaigns
-        SET status = 'sending', total_contacts = ?, sent_count = 0, failed_count = 0
-        WHERE id = ?
-      `).run(plan.recipients.length, req.params.id);
-    });
-
-    await launchTx();
-    await recordEvent(db, userId, 'campaign.launched', `${campaign.name} (${plan.recipients.length} recipients)`);
-
-    // Attempt to kick off immediate processing; capture any error to return to the client
-    let processingStarted = true;
-    let processingError = null;
-    try {
-      await processNextItem({ userId });
-    } catch (processErr) {
-      processingStarted = false;
-      processingError = processErr && processErr.message ? processErr.message : String(processErr);
-      logger.warn({ err: processErr, campaignId: req.params.id }, 'Launch queued campaign but immediate processing failed');
-    }
-
-    res.json({
+  const skippedNote = skipped.total ? ` Skipped ${skipped.total} (${describeSkipped(skipped)}).` : '';
+  return {
+    status: 200,
+    body: {
       success: true,
-      message: `Campaign launched. ${plan.recipients.length} emails queued across ${accounts.length} account(s).`,
+      campaign_id: Number(campaignId),
+      message: `Campaign launched. ${plan.recipients.length} emails queued across ${accounts.length} account(s).${skippedNote}`,
       processing_started: processingStarted,
       processing_error: processingError,
       recipients_count: plan.recipients.length,
       accounts_count: accounts.length,
+      skipped,
+    },
+  };
+}
+
+const EMAIL_SHAPE = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]{2,}$/;
+
+/** Remove recipients that must not be emailed; returns the counts by reason. */
+async function filterSendable(db, userId, plan) {
+  const skipped = { unsubscribed: 0, invalid: 0, malformed: 0, duplicate: 0, total: 0 };
+  const optedOut = new Set((await db.prepare('SELECT email FROM suppressions WHERE user_id = ?').all(userId)).map((r) => r.email));
+  const invalid = new Set((await db.prepare("SELECT LOWER(email) AS email FROM contacts WHERE user_id = ? AND verify_status = 'invalid'").all(userId)).map((r) => r.email));
+  const seen = new Set();
+  plan.recipients = (plan.recipients || []).filter((r) => {
+    const email = String(r.recipient_email || '').trim().toLowerCase();
+    let reason = null;
+    if (!EMAIL_SHAPE.test(email)) reason = 'malformed';
+    else if (seen.has(email)) reason = 'duplicate';
+    else if (optedOut.has(email)) reason = 'unsubscribed';
+    else if (invalid.has(email)) reason = 'invalid';
+    if (reason) {
+      skipped[reason]++;
+      skipped.total++;
+      return false;
+    }
+    seen.add(email);
+    r.recipient_email = String(r.recipient_email).trim();
+    return true;
+  });
+  return skipped;
+}
+
+function describeSkipped(s) {
+  const parts = [];
+  if (s.unsubscribed) parts.push(`${s.unsubscribed} unsubscribed`);
+  if (s.invalid) parts.push(`${s.invalid} invalid`);
+  if (s.malformed) parts.push(`${s.malformed} not an email address`);
+  if (s.duplicate) parts.push(`${s.duplicate} duplicate`);
+  return parts.join(', ');
+}
+
+router.post('/:id/launch', async (req, res) => {
+  try {
+    const db = await getDb();
+    const { status, body } = await launchCampaign(db, {
+      userId: ownerId(req),
+      campaignId: req.params.id,
+      recipients: req.body.recipients || req.body.contacts || [],
     });
+    res.status(status).json(body);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * Quick Send: a one-off email to a pasted list, sent through the normal
+ * campaign path (your mailboxes, time window, pacing, opt-outs, follow-ups
+ * stop on reply). Named after its subject so it is easy to find later.
+ * Body: { subject, body_html, recipients: [{ email, ...fields }], start_time?, end_time?, account_id? }
+ */
+router.post('/quick-send', async (req, res) => {
+  const { subject, body_html, recipients, start_time = '00:00', end_time = '23:59', account_id = null } = req.body || {};
+  if (!subject || !String(subject).trim()) return res.status(400).json({ error: 'Add a subject.' });
+  if (!body_html || !String(body_html).trim()) return res.status(400).json({ error: 'Write the email first.' });
+  if (!Array.isArray(recipients) || recipients.length === 0) return res.status(400).json({ error: 'Add at least one recipient.' });
+  if (recipients.length > 5000) return res.status(400).json({ error: 'Quick Send takes up to 5,000 recipients. Use a campaign for more.' });
+
+  try {
+    const db = await getDb();
+    const userId = ownerId(req);
+    const name = `Quick send: ${String(subject).trim().slice(0, 80)}`;
+    const created = await db.prepare(`
+      INSERT INTO campaigns (name, subject, body_html, body_plain, contact_list, status, start_time, end_time, user_id)
+      VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?)
+    `).run(name, String(subject).trim(), body_html, body_html, `quick-send-${Date.now()}`, start_time, end_time, userId);
+    const campaignId = created.lastInsertRowid;
+
+    const list = recipients.map((r) => {
+      const { email, ...fields } = r || {};
+      return { email, account_id, fields: Object.keys(fields).length ? JSON.stringify(fields) : null };
+    });
+    const { status, body } = await launchCampaign(db, { userId, campaignId, recipients: list });
+    if (status !== 200) {
+      // Nothing was queued: don't leave an empty draft behind.
+      await db.prepare("DELETE FROM campaigns WHERE id = ? AND user_id = ? AND status = 'draft'").run(campaignId, userId);
+    }
+    res.status(status).json(body);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
