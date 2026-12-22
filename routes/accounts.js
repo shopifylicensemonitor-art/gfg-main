@@ -20,6 +20,7 @@ const {
   redirectUriFor,
   createOAuth2Client,
 } = require('../lib/googleOAuth');
+const { resolveSmtpSecurity, explainSmtpError } = require('../lib/smtpConfig');
 
 // Cache SMTP transports per account to reuse connections and enable pooling
 const transportCache = new Map();
@@ -109,10 +110,11 @@ function createSmtpTransport(account) {
     const key = account && account.id ? String(account.id) : null;
     if (key && transportCache.has(key)) return transportCache.get(key);
 
+    const security = resolveSmtpSecurity(account.smtp_port, account.smtp_secure);
     const transport = nodemailer.createTransport({
       host: account.smtp_host,
-      port: account.smtp_port || 587,
-      secure: !!account.smtp_secure, // true = SSL/TLS (465), false = STARTTLS
+      port: security.port,
+      secure: security.secure, // true = SSL/TLS (465), false = STARTTLS (587)
       auth: {
         user: account.smtp_user,
         pass: account.smtp_pass,
@@ -127,10 +129,11 @@ function createSmtpTransport(account) {
     return transport;
   } catch (err) {
     // Fallback to simple transport if something goes wrong
+    const security = resolveSmtpSecurity(account.smtp_port, account.smtp_secure);
     return nodemailer.createTransport({
       host: account.smtp_host,
-      port: account.smtp_port || 587,
-      secure: !!account.smtp_secure,
+      port: security.port,
+      secure: security.secure,
       auth: { user: account.smtp_user, pass: account.smtp_pass },
     });
   }
@@ -475,12 +478,18 @@ router.post('/smtp', async (req, res) => {
   }
 
   try {
-    // Verify the connection before saving
+    // Verify the connection before saving. The SSL setting follows the port,
+    // so a ticked SSL box on port 587 no longer breaks the handshake.
+    const security = resolveSmtpSecurity(smtp_port, smtp_secure);
+    const host = String(smtp_host).trim();
+    const user = String(smtp_user).trim();
+    // Gmail shows app passwords in groups of four; the spaces are not part of it.
+    const pass = /gmail\.com$|googlemail\.com$/i.test(host) ? String(smtp_pass).replace(/\s+/g, '') : smtp_pass;
     const transport = nodemailer.createTransport({
-      host: smtp_host,
-      port: smtp_port || 587,
-      secure: !!smtp_secure,
-      auth: { user: smtp_user, pass: smtp_pass },
+      host,
+      port: security.port,
+      secure: security.secure,
+      auth: { user, pass },
     });
 
     await transport.verify();
@@ -494,17 +503,17 @@ router.post('/smtp', async (req, res) => {
         SET type = 'smtp', smtp_host = ?, smtp_port = ?, smtp_user = ?, smtp_pass = ?,
             smtp_secure = ?, display_name = COALESCE(?, display_name), status = 'active'
         WHERE email = ?
-      `).run(smtp_host, smtp_port || 587, smtp_user, smtp_pass, smtp_secure ? 1 : 0, display_name || '', email);
+      `).run(host, security.port, user, pass, security.secure ? 1 : 0, display_name || '', email);
     } else {
       await db.prepare(`
         INSERT INTO accounts (email, type, smtp_host, smtp_port, smtp_user, smtp_pass, smtp_secure, display_name)
         VALUES (?, 'smtp', ?, ?, ?, ?, ?, ?)
-      `).run(email, smtp_host, smtp_port || 587, smtp_user, smtp_pass, smtp_secure ? 1 : 0, display_name || '');
+      `).run(email, host, security.port, user, pass, security.secure ? 1 : 0, display_name || '');
     }
 
     res.json({ success: true, message: `SMTP account ${email} connected and verified.` });
   } catch (err) {
-    res.status(400).json({ error: `SMTP verification failed: ${err.message}` });
+    res.status(400).json({ error: `SMTP verification failed: ${explainSmtpError(err)}` });
   }
 });
 

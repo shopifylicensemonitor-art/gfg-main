@@ -542,7 +542,12 @@ export default function Accounts({ requirePin }: AccountsProps) {
                 <Input
                   placeholder="e.g. 587"
                   value={smtpPort}
-                  onChange={e => setSmtpPort(e.target.value)}
+                  onChange={e => {
+                    const port = e.target.value.trim();
+                    setSmtpPort(port);
+                    if (port === '465') setSmtpSecure(true);
+                    if (port === '587' || port === '25') setSmtpSecure(false);
+                  }}
                   className="rounded-xl border-border/40 focus-visible:ring-primary h-10"
                 />
               </div>
@@ -575,7 +580,12 @@ export default function Accounts({ requirePin }: AccountsProps) {
                 type="checkbox"
                 id="smtp-secure"
                 checked={smtpSecure}
-                onChange={e => setSmtpSecure(e.target.checked)}
+                onChange={e => {
+                  setSmtpSecure(e.target.checked);
+                  // Keep the port in step: SSL/TLS means 465, STARTTLS means 587
+                  if (e.target.checked && smtpPort === '587') setSmtpPort('465');
+                  if (!e.target.checked && smtpPort === '465') setSmtpPort('587');
+                }}
                 className="h-4 w-4 rounded border-border/40 text-primary focus:ring-primary bg-background"
               />
               <label htmlFor="smtp-secure" className="text-xs font-semibold text-foreground select-none cursor-pointer">
