@@ -133,6 +133,7 @@ app.use('/api/me', generalLimiter, requireAuth, require('./routes/me'));
 app.use('/api/suppressions', generalLimiter, requireAuth, require('./routes/suppressions'));
 app.use('/api/preferences', generalLimiter, requireAuth, require('./routes/preferences'));
 app.use('/api/manual-sends', generalLimiter, requireAuth, require('./routes/manualSends'));
+app.use('/api/search', generalLimiter, requireAuth, require('./routes/search'));
 app.use('/api/admin', generalLimiter, requireAuth, requireAdmin, require('./routes/admin'));
 
 // Tracking routes are PUBLIC

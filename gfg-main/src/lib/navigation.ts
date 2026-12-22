@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, Send, Users, Layout, Inbox, BarChart3, HelpCircle,
-  Shield, Scale, Building2, Mail, Home, RefreshCw, Sparkles, AtSign, ScrollText, UserCircle, ShieldCheck,
+  Shield, Scale, Building2, Mail, Home, RefreshCw, Upload, Sparkles, AtSign, ScrollText, UserCircle, ShieldCheck,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -36,7 +36,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Outreach',
     items: [
       { path: '/campaigns', label: 'Campaigns', icon: RefreshCw, description: 'Sequences, follow-ups and launches' },
-      { path: '/send', label: 'Direct Send', short: 'Send', icon: Send, description: 'Send one-off emails now' },
+      { path: '/send', label: 'Quick Send', short: 'Send', icon: Send, description: 'Send one-off emails now' },
       { path: '/inbox', label: 'Inbox & Replies', short: 'Inbox', icon: Inbox, description: 'Prospect replies in one place' },
     ],
   },
@@ -81,7 +81,7 @@ export const PUBLIC_LINKS: NavItem[] = [
 ];
 
 /** Bottom tabs on phones; everything else lives under More. */
-export const MOBILE_TABS = ['/dashboard', '/campaigns', '/inbox', '/accounts'];
+export const MOBILE_TABS = ['/dashboard', '/campaigns', '/inbox', '/contacts'];
 
 export const ALL_APP_ITEMS: NavItem[] = NAV_GROUPS.flatMap(g => g.items);
 
@@ -92,3 +92,17 @@ export function findNavItem(path: string): NavItem | undefined {
 export function groupOf(path: string): NavGroup | undefined {
   return NAV_GROUPS.find(g => g.items.some(i => i.path === path));
 }
+
+/** What the + button (phones) and search offer to create. */
+export interface CreateAction {
+  label: string;
+  hint: string;
+  icon: LucideIcon;
+  to: string;
+}
+
+export const CREATE_ACTIONS: CreateAction[] = [
+  { label: 'New campaign', hint: 'A sequence with follow-ups', icon: RefreshCw, to: '/campaigns?new=1' },
+  { label: 'Quick send', hint: 'Email a few people now', icon: Send, to: '/send' },
+  { label: 'Import contacts', hint: 'Upload a CSV or paste emails', icon: Upload, to: '/contacts?import=1' },
+];

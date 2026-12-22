@@ -163,7 +163,7 @@ export default function Templates({ requirePin }: TemplatesProps) {
       />
       <div className="space-y-6 font-sans">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <PageHeading description="Reusable HTML and plain-text emails for campaigns and Direct Send." />
+            <PageHeading description="Reusable HTML and plain-text emails for campaigns and Quick Send." />
             {!showForm && (
               <Button
                 onClick={handleOpenNewForm}

@@ -529,3 +529,5 @@ html, body {
     width: 100% !important;
   }
 }
+/* The floating + button hides while a page shows its pinned action bar. */
+body[data-action-bars] .quick-create-fab { display: none; }

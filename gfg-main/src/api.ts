@@ -70,6 +70,13 @@ export interface VerifyResponse {
   summary: { total: number; valid: number; risky: number; invalid: number; duplicates: number };
 }
 
+export interface SearchResults {
+  campaigns: { id: number; name: string; status: string }[];
+  lists: { list_name: string; count: number }[];
+  contacts: { id: number; email: string; list_name: string }[];
+  templates: { id: number; name: string }[];
+}
+
 export interface ContactListInfo {
   list_name: string;
   count: number;
@@ -504,6 +511,8 @@ export const api = {
   resetPreference: (key: string) => apiFetch<{ success: boolean }>(`/api/preferences/${encodeURIComponent(key)}`, { method: 'DELETE' }),
 
   // Send Tracker history
+  /** Search box: your campaigns, lists, contacts and templates (5 of each). */
+  search: (q: string) => apiFetch<SearchResults>(`/api/search?q=${encodeURIComponent(q)}`),
   getManualSends: (limit = 200) => apiFetch<ManualSend[]>(`/api/manual-sends?limit=${limit}`),
   addManualSends: (items: { client_id?: string; method: string; recipient_count: number; subject?: string; detail?: string; sent_at?: string }[]) =>
     apiFetch<{ success: boolean; added: number }>('/api/manual-sends', { method: 'POST', body: JSON.stringify({ items }) }),

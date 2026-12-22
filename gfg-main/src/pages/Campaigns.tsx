@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, type Campaign, type CampaignRecipient, type ContactListInfo, type LogItem, type Template } from '../api';
 import { AppShell } from '@/components/AppShell';
@@ -38,7 +38,14 @@ export default function Campaigns({ requirePin }: CampaignsProps) {
       setShowForm(true);
       setSearchParams({}, { replace: true });
     }
+    // Search links here with ?open=<id>: show that campaign's details.
+    const open = Number(searchParams.get('open'));
+    if (open > 0) {
+      setSearchParams({}, { replace: true });
+      handleOpenDetailsRef.current?.(open);
+    }
   }, [searchParams, setSearchParams]);
+  const handleOpenDetailsRef = useRef<((id: number) => void) | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [schedulerEnabled, setSchedulerEnabled] = useState<boolean>(true);
 
@@ -140,6 +147,8 @@ export default function Campaigns({ requirePin }: CampaignsProps) {
       setLoadingDetails(false);
     }
   };
+
+  handleOpenDetailsRef.current = handleOpenDetails;
 
   const closeDetails = () => {
     setCampaignDetail(null);

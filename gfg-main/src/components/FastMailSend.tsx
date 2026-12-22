@@ -290,7 +290,7 @@ export function FastMailSend({
             <Send className="h-5 w-5 text-primary animate-pulse" />
           </div>
           <div>
-            <h2 className="text-lg font-black tracking-tight text-foreground">Direct Send Panel</h2>
+            <h2 className="text-lg font-black tracking-tight text-foreground">Quick Send</h2>
             <p className="text-[9px] text-muted-foreground uppercase tracking-widest font-mono font-bold text-primary/80">Peak Xender Direct Outreach</p>
           </div>
         </div>

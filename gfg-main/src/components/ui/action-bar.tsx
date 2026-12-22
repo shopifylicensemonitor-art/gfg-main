@@ -7,6 +7,18 @@ import { cn } from "@/lib/utils";
  * Leave space for it with <ActionBarSpacer /> at the end of the page on phones.
  */
 export function ActionBar({ children, className, hint }: { children: React.ReactNode; className?: string; hint?: React.ReactNode }) {
+  // While a pinned action bar is on screen, the floating + button steps aside.
+  React.useEffect(() => {
+    const body = document.body;
+    const n = Number(body.dataset.actionBars || 0) + 1;
+    body.dataset.actionBars = String(n);
+    return () => {
+      const left = Number(body.dataset.actionBars || 1) - 1;
+      if (left > 0) body.dataset.actionBars = String(left);
+      else delete body.dataset.actionBars;
+    };
+  }, []);
+
   return (
     <div
       className={cn(

@@ -4,14 +4,19 @@ import { api, type LogItem } from '@/api';
 import { usePWAInstall } from '@/hooks/usePWAInstall';
 import { toast } from '@/hooks/use-toast';
 import { navigateToRoute } from '@/lib/router';
+import { useLocation } from 'react-router-dom';
+import { findNavItem } from '@/lib/navigation';
 import { loadCurrentUser, type CurrentUser } from '@/lib/currentUser';
 
 interface TopBarProps {
   onOpenSidebar: () => void;
+  onOpenSearch: () => void;
 }
 
-export function TopBar({ onOpenSidebar }: TopBarProps) {
-  const [searchQuery, setSearchQuery] = useState('');
+export function TopBar({ onOpenSidebar, onOpenSearch }: TopBarProps) {
+  const { pathname } = useLocation();
+  const pageTitle = findNavItem(pathname)?.label ?? findNavItem('/' + pathname.split('/')[1])?.label ?? 'Peak Xender';
+  const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [recentLogs, setRecentLogs] = useState<LogItem[]>([]);
@@ -65,9 +70,8 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
       try {
         const logs = await api.getRecentLogs(5);
         setRecentLogs(logs || []);
-        // Set unread count based on failed/warning logs
-        const failedLogs = logs.filter(l => l.status === 'failed' || l.status === 'error');
-        setUnreadCount(failedLogs.length > 0 ? failedLogs.length : (logs.length > 0 ? 2 : 0));
+        // The badge counts real problems only: failed sends.
+        setUnreadCount(logs.filter(l => l.status === 'failed' || l.status === 'error').length);
       } catch (err) {
         console.error('Error fetching notifications logs:', err);
       }
@@ -168,36 +172,44 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
   };
 
   return (
-    <header className="sticky top-0 z-50 flex h-14 lg:h-16 w-full items-center justify-between border-b border-border bg-background/80 px-3 sm:px-6 backdrop-blur-md">
+    <>
+    <header className="sticky top-0 z-50 flex h-14 lg:h-16 w-full items-center justify-between gap-2 border-b border-border bg-background/80 px-2 sm:px-6 backdrop-blur-md">
       {/* Left side: Hamburger menu & Search */}
-      <div className="flex flex-1 items-center gap-3">
+      <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-3">
         <button
           onClick={onOpenSidebar}
-          className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground lg:hidden"
-          aria-label="Open sidebar"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-muted-foreground hover:bg-muted hover:text-foreground lg:hidden"
+          aria-label="Open menu"
         >
           <Menu className="h-5 w-5" />
         </button>
 
-        {/* Mobile page title — visible only on small screens */}
-        <span className="text-sm font-bold text-foreground truncate sm:hidden">
-          Peak Xender
-        </span>
+        {/* Phones: the page you're on */}
+        <span className="min-w-0 truncate text-base font-semibold text-foreground sm:hidden">{pageTitle}</span>
 
-        <div className="relative w-full max-w-xs md:max-w-sm hidden sm:block">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground/60" />
-          <input
-            type="text"
-            placeholder="Quick search..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full rounded-full border border-border bg-muted/40 py-1.5 pl-10 pr-4 text-xs text-foreground placeholder-muted-foreground/50 transition-all focus:border-primary/50 focus:bg-background focus:outline-none focus:ring-1 focus:ring-primary/50"
-          />
-        </div>
+        {/* Tablet and up: a search box that opens the search dialog */}
+        <button
+          type="button"
+          onClick={onOpenSearch}
+          className="hidden h-10 w-full max-w-xs items-center gap-2 rounded-control border border-border bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex md:max-w-sm"
+        >
+          <Search className="h-4 w-4 shrink-0" />
+          <span className="flex-1 truncate text-left">Search campaigns, contacts…</span>
+          <kbd className="hidden rounded border border-border bg-background px-1.5 py-0.5 text-[11px] font-medium md:inline">{isMac ? '⌘K' : 'Ctrl K'}</kbd>
+        </button>
       </div>
 
       {/* Right side: Notifications, Profile */}
-      <div className="flex items-center gap-4">
+      <div className="flex shrink-0 items-center gap-1 sm:gap-3">
+        {/* Phones: search icon */}
+        <button
+          type="button"
+          onClick={onOpenSearch}
+          aria-label="Search"
+          className="flex h-10 w-10 items-center justify-center rounded-control text-muted-foreground hover:bg-muted hover:text-foreground sm:hidden"
+        >
+          <Search className="h-5 w-5" />
+        </button>
         {canInstall && (
           <button
             onClick={handleInstall}
@@ -216,7 +228,9 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
               setShowNotifications(!showNotifications);
               setShowProfileMenu(false);
             }}
-            className="relative rounded-full p-2 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+            aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} failed` : 'Notifications'}
+            aria-expanded={showNotifications}
+            className="relative flex h-10 w-10 items-center justify-center rounded-control text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
           >
             <Bell className="h-5 w-5" />
             {unreadCount > 0 && (
@@ -228,7 +242,7 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
 
           {/* Notifications Dropdown */}
           {showNotifications && (
-            <div className="absolute right-0 mt-2 w-80 rounded-xl border border-border bg-card p-2 shadow-2xl z-[100] animate-card-enter">
+            <div className="fixed inset-x-2 top-[calc(3.5rem+var(--safe-area-top))] rounded-xl border border-border bg-card p-2 shadow-2xl z-[100] animate-card-enter sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80">
               <div className="flex items-center justify-between border-b border-border px-3 py-2 pb-2">
                 <span className="text-xs font-bold text-foreground">Recent Activity</span>
                 {unreadCount > 0 && (
@@ -297,7 +311,9 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
               setShowProfileMenu(!showProfileMenu);
               setShowNotifications(false);
             }}
-            className="flex items-center gap-2 rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+            aria-label="Your account menu"
+            aria-expanded={showProfileMenu}
+            className="flex h-10 items-center gap-2 rounded-control px-1.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
           >
             {user ? (
               <>
@@ -317,7 +333,7 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
             ) : (
               <div className="h-8 w-8 rounded-full bg-muted animate-pulse shrink-0" />
             )}
-            <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+            <ChevronDown className="hidden h-3.5 w-3.5 text-muted-foreground sm:block" />
           </button>
 
           {/* Profile Dropdown Menu */}
@@ -356,12 +372,15 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
       </div>
 
       {/* System Settings Modal — With Scrollable Container to prevent Top Cutoff */}
+    </header>
+
+    {/* Pop-ups live outside the header: its blur would trap fixed elements inside the 56px bar. */}
       {showSettingsModal && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm flex justify-center z-50 overflow-y-auto p-4 sm:p-6 animate-in fade-in duration-200">
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm flex justify-center z-[100] overflow-y-auto p-4 sm:p-6 animate-in fade-in duration-200" role="dialog" aria-modal="true">
           <div className="my-auto bg-card text-card-foreground border border-border shadow-2xl rounded-2xl p-6 max-w-md w-full animate-in zoom-in-95 duration-200">
             <h3 className="text-lg font-bold tracking-tight mb-1">Settings</h3>
             <p className="text-xs text-muted-foreground mb-4">{isPlatformAdmin ? 'Your sending defaults, plus platform settings (admins only).' : 'Your sending defaults.'}</p>
-            {isPlatformAdmin && <div className={`rounded-2xl border p-4 mb-4 ${schedulerEnabled === null ? 'bg-muted/30 border-border text-muted-foreground' : schedulerEnabled ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
+            {isPlatformAdmin && <div className={`rounded-2xl border p-4 mb-4 ${schedulerEnabled === null ? 'bg-muted/30 border-border text-muted-foreground' : schedulerEnabled ? 'bg-success/10 border-success/30 text-foreground' : 'bg-warning/10 border-warning/30 text-foreground'}`}>
               <p className="text-xs font-semibold uppercase tracking-wide">Background Scheduler</p>
               <p className="mt-1 text-[11px] leading-5">
                 {schedulerEnabled === null
@@ -448,7 +467,7 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
 
       {/* Notification Detail Dialog Modal */}
       {selectedNotification && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm flex justify-center z-50 overflow-y-auto p-4 sm:p-6 animate-in fade-in duration-200">
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm flex justify-center z-[100] overflow-y-auto p-4 sm:p-6 animate-in fade-in duration-200" role="dialog" aria-modal="true">
           <div className="my-auto bg-card text-card-foreground border border-border shadow-2xl rounded-2xl p-6 max-w-lg w-full animate-in zoom-in-95 duration-200 space-y-4">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-2">
@@ -536,6 +555,6 @@ export function TopBar({ onOpenSidebar }: TopBarProps) {
           </div>
         </div>
       )}
-    </header>
+    </>
   );
 }

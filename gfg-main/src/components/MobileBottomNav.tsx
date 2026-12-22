@@ -4,6 +4,8 @@ import { MoreHorizontal, X } from 'lucide-react';
 import { ADMIN_ITEM, ALL_APP_ITEMS, MOBILE_TABS, NAV_GROUPS, PUBLIC_LINKS, type NavItem } from '@/lib/navigation';
 import { useCurrentUser } from '@/lib/currentUser';
 
+const isUnder = (path: string, base: string) => path === base || path.startsWith(base + '/');
+
 const tabs = MOBILE_TABS.map(path => ALL_APP_ITEMS.find(i => i.path === path)).filter(Boolean) as NavItem[];
 
 const tabClass = (active: boolean) =>
@@ -24,7 +26,7 @@ export const MobileBottomNav = memo(function MobileBottomNav() {
   const currentPath = location.pathname;
   const [showMore, setShowMore] = useState(false);
   const me = useCurrentUser();
-  const isMoreActive = !MOBILE_TABS.includes(currentPath);
+  const isMoreActive = !MOBILE_TABS.some(t => isUnder(currentPath, t));
 
   const tile = (item: NavItem) => {
     const Icon = item.icon;
@@ -99,7 +101,7 @@ export const MobileBottomNav = memo(function MobileBottomNav() {
         <div className="bg-card/95 backdrop-blur-md border-t border-border shadow-[0_-4px_20px_rgba(0,0,0,0.1)]">
           <div className="flex items-stretch justify-around px-1">
             {tabs.map(tab => {
-              const isActive = currentPath === tab.path;
+              const isActive = isUnder(currentPath, tab.path);
               return (
                 <Link key={tab.path} to={tab.path} className={tabClass(isActive)} aria-current={isActive ? 'page' : undefined}>
                   <TabInner icon={tab.icon} label={tab.short || tab.label} active={isActive} />

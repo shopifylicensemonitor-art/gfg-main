@@ -195,6 +195,12 @@ const App = () => {
             <Route path="/account" element={<ProtectedRoute><Account /></ProtectedRoute>} />
             <Route path="/admin" element={<ProtectedRoute><Admin /></ProtectedRoute>} />
             <Route path="/profile" element={<Navigate to="/account" replace />} />
+            {/* Other names for pages that already exist */}
+            <Route path="/home" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/quick-send" element={<Navigate to="/send" replace />} />
+            <Route path="/direct-send" element={<Navigate to="/send" replace />} />
+            <Route path="/campaigns/new" element={<Navigate to="/campaigns?new=1" replace />} />
+            <Route path="/contacts/import" element={<Navigate to="/contacts?import=1" replace />} />
             {/* Hidden: the design system's building blocks */}
             <Route path="/ui" element={<ProtectedRoute><UiPreview /></ProtectedRoute>} />
 

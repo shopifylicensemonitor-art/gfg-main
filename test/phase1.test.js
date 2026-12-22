@@ -212,3 +212,23 @@ test('inbox filters and the dashboard extras', async () => {
   assert.equal(dash.stats.unread_replies, 1);
   assert.deepEqual((await call(ben, 'GET', '/api/dashboard')).body.senders, []);
 });
+
+test('search finds only your own campaigns, lists, contacts and templates', async () => {
+  const db = await getDb();
+  await db.prepare("INSERT INTO contacts (list_name, email, fields, user_id) VALUES ('zebra list', 'zed@example.com', ?, ?)").run(JSON.stringify({ name: 'Zelda Zebra' }), ann.id);
+  await db.prepare("INSERT INTO contacts (list_name, email, user_id) VALUES ('zebra secret', 'zz@example.com', ?)").run(ben.id);
+
+  const mine = await call(ann, 'GET', '/api/search?q=zebra');
+  assert.equal(mine.status, 200);
+  assert.deepEqual(mine.body.lists.map((l) => l.list_name), ['zebra list']);
+  assert.equal(mine.body.contacts.length, 1, 'finds the contact by a name in its fields');
+  assert.equal(mine.body.contacts[0].email, 'zed@example.com');
+
+  const theirs = await call(ben, 'GET', '/api/search?q=zebra');
+  assert.deepEqual(theirs.body.lists.map((l) => l.list_name), ['zebra secret']);
+  assert.ok(!theirs.body.contacts.some((c) => c.email === 'zed@example.com'));
+
+  // One letter returns nothing; % and _ are plain characters, not wildcards.
+  assert.equal((await call(ann, 'GET', '/api/search?q=z')).body.lists.length, 0);
+  assert.equal((await call(ann, 'GET', '/api/search?q=%25%25')).body.contacts.length, 0);
+});

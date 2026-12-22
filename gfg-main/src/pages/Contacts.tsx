@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api, type ContactListInfo, type Contact, type VerifyResult, type VerifyResponse } from '../api';
 import { parseEmailsText } from '@/lib/emailParser';
 import { AppShell } from '@/components/AppShell';
@@ -123,6 +124,21 @@ export default function Contacts({ requirePin }: ContactsProps) {
       setLoadingHistory(false);
     }
   };
+
+  // The + menu links here with ?import=1: bring the import form into view.
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Search links here with ?list=<name>: open that list.
+  useEffect(() => {
+    const list = searchParams.get('list');
+    if (!list) return;
+    setSelectedList(list);
+    setSearchParams({}, { replace: true });
+  }, [searchParams, setSearchParams]);
+  useEffect(() => {
+    if (searchParams.get('import') !== '1') return;
+    setSearchParams({}, { replace: true });
+    setTimeout(() => document.getElementById('import')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     loadLists();
@@ -405,7 +421,7 @@ export default function Contacts({ requirePin }: ContactsProps) {
           <div className="md:col-span-1 space-y-6">
             
             {/* CSV Upload Card */}
-            <Card className="glass-card border-border/10 shadow-lg">
+            <Card id="import" className="glass-card border-border/10 shadow-lg scroll-mt-20">
               <CardHeader className="pb-3 border-b border-border/5">
                 <CardTitle className="text-sm font-bold flex items-center gap-1.5">
                   <Upload className="h-4 w-4 text-primary" />
