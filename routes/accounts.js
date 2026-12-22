@@ -14,6 +14,13 @@ const router = express.Router();
 const { google } = require('googleapis');
 const nodemailer = require('nodemailer');
 const { getDb } = require('../db');
+const {
+  isGoogleConfigured,
+  NOT_CONFIGURED_MESSAGE,
+  redirectUriFor,
+  createOAuth2Client,
+} = require('../lib/googleOAuth');
+const { resolveSmtpSecurity, explainSmtpError } = require('../lib/smtpConfig');
 
 // Cache SMTP transports per account to reuse connections and enable pooling
 const transportCache = new Map();
@@ -21,13 +28,18 @@ const transportCache = new Map();
 // Helpers
 // ---------------------------------------------------------------------------
 
-function getOAuth2Client(customRedirectUri) {
-  const redirectUri = customRedirectUri || process.env.GOOGLE_REDIRECT_URI || 'http://localhost:3000/api/accounts/callback';
-  return new google.auth.OAuth2(
-    process.env.GOOGLE_CLIENT_ID,
-    process.env.GOOGLE_CLIENT_SECRET,
-    redirectUri
-  );
+const ACCOUNTS_CALLBACK_PATH = '/api/accounts/callback';
+
+/**
+ * OAuth client for connecting a Gmail sender. With a request, the redirect URI
+ * is GOOGLE_REDIRECT_URI or the request's own host, so the consent URL and the
+ * callback's code exchange always use the same address.
+ */
+function getOAuth2Client(req) {
+  const redirectUri = req
+    ? redirectUriFor(req, ACCOUNTS_CALLBACK_PATH, process.env.GOOGLE_REDIRECT_URI)
+    : process.env.GOOGLE_REDIRECT_URI || 'http://localhost:3000' + ACCOUNTS_CALLBACK_PATH;
+  return createOAuth2Client(redirectUri);
 }
 
 /**
@@ -98,10 +110,11 @@ function createSmtpTransport(account) {
     const key = account && account.id ? String(account.id) : null;
     if (key && transportCache.has(key)) return transportCache.get(key);
 
+    const security = resolveSmtpSecurity(account.smtp_port, account.smtp_secure);
     const transport = nodemailer.createTransport({
       host: account.smtp_host,
-      port: account.smtp_port || 587,
-      secure: !!account.smtp_secure, // true = SSL/TLS (465), false = STARTTLS
+      port: security.port,
+      secure: security.secure, // true = SSL/TLS (465), false = STARTTLS (587)
       auth: {
         user: account.smtp_user,
         pass: account.smtp_pass,
@@ -116,10 +129,11 @@ function createSmtpTransport(account) {
     return transport;
   } catch (err) {
     // Fallback to simple transport if something goes wrong
+    const security = resolveSmtpSecurity(account.smtp_port, account.smtp_secure);
     return nodemailer.createTransport({
       host: account.smtp_host,
-      port: account.smtp_port || 587,
-      secure: !!account.smtp_secure,
+      port: security.port,
+      secure: security.secure,
       auth: { user: account.smtp_user, pass: account.smtp_pass },
     });
   }
@@ -146,19 +160,18 @@ router.get('/', async (_req, res) => {
 
 /** Generate Google OAuth consent URL. */
 router.post('/auth-url', (req, res) => {
+  if (!isGoogleConfigured()) {
+    return res.status(503).json({ error: NOT_CONFIGURED_MESSAGE });
+  }
   try {
-    let customRedirectUri = req.body?.redirect_uri;
-    if (!customRedirectUri && req.headers.host && (req.headers.host.includes('localhost') || req.headers.host.includes('127.0.0.1'))) {
-      const protocol = req.headers['x-forwarded-proto'] || 'http';
-      customRedirectUri = `${protocol}://${req.headers.host}/api/accounts/callback`;
-    }
-
-    const oauth2 = getOAuth2Client(customRedirectUri);
+    const oauth2 = getOAuth2Client(req);
     const url = oauth2.generateAuthUrl({
       access_type: 'offline',
       prompt: 'consent',
       scope: [
         'https://www.googleapis.com/auth/gmail.send',
+        // Read access lets the Inbox page import prospect replies.
+        'https://www.googleapis.com/auth/gmail.readonly',
         'https://www.googleapis.com/auth/userinfo.email',
       ],
     });
@@ -174,7 +187,7 @@ router.get('/callback', async (req, res) => {
   if (!code) return res.status(400).json({ error: 'No code provided.' });
 
   try {
-    const oauth2 = getOAuth2Client();
+    const oauth2 = getOAuth2Client(req);
     const { tokens } = await oauth2.getToken(code);
     oauth2.setCredentials(tokens);
 
@@ -314,19 +327,22 @@ router.get('/callback', async (req, res) => {
           <div class="countdown" style="margin-top: 20px;">Closing automatically in <span id="secs">4</span>s...</div>
         </div>
         <script>
+          var hasOpener = false;
           try {
-            if (window.opener) {
-              window.opener.postMessage({ type: 'GOOGLE_AUTH_SUCCESS', email: '${email}' }, '*');
+            if (window.opener && !window.opener.closed) {
+              window.opener.postMessage({ type: 'GOOGLE_AUTH_SUCCESS', email: ${safeJson(email)} }, ${safeJson(process.env.FRONTEND_ORIGIN || '')} || window.location.origin);
+              hasOpener = true;
             }
           } catch (e) {}
 
-          let secs = 4;
-          const interval = setInterval(() => {
+          var secs = 4;
+          var interval = setInterval(function () {
             secs--;
             document.getElementById('secs').textContent = secs;
             if (secs <= 0) {
               clearInterval(interval);
-              window.close();
+              // Opened in the same window (no pop-up): go back to the app instead.
+              if (hasOpener) window.close(); else window.location.replace('/accounts');
             }
           }, 1000);
         </script>
@@ -447,8 +463,8 @@ router.get('/callback', async (req, res) => {
         </div>
         <script>
           try {
-            if (window.opener) {
-              window.opener.postMessage({ type: 'GOOGLE_AUTH_ERROR', error: '${err.message.replace(/'/g, "\\'")}' }, '*');
+            if (window.opener && !window.opener.closed) {
+              window.opener.postMessage({ type: 'GOOGLE_AUTH_ERROR', error: ${safeJson(String(err.message || 'OAuth authorization failed.'))} }, ${safeJson(process.env.FRONTEND_ORIGIN || '')} || window.location.origin);
             }
           } catch (e) {}
         </script>
@@ -467,12 +483,18 @@ router.post('/smtp', async (req, res) => {
   }
 
   try {
-    // Verify the connection before saving
+    // Verify the connection before saving. The SSL setting follows the port,
+    // so a ticked SSL box on port 587 no longer breaks the handshake.
+    const security = resolveSmtpSecurity(smtp_port, smtp_secure);
+    const host = String(smtp_host).trim();
+    const user = String(smtp_user).trim();
+    // Gmail shows app passwords in groups of four; the spaces are not part of it.
+    const pass = /gmail\.com$|googlemail\.com$/i.test(host) ? String(smtp_pass).replace(/\s+/g, '') : smtp_pass;
     const transport = nodemailer.createTransport({
-      host: smtp_host,
-      port: smtp_port || 587,
-      secure: !!smtp_secure,
-      auth: { user: smtp_user, pass: smtp_pass },
+      host,
+      port: security.port,
+      secure: security.secure,
+      auth: { user, pass },
     });
 
     await transport.verify();
@@ -486,17 +508,17 @@ router.post('/smtp', async (req, res) => {
         SET type = 'smtp', smtp_host = ?, smtp_port = ?, smtp_user = ?, smtp_pass = ?,
             smtp_secure = ?, display_name = COALESCE(?, display_name), status = 'active'
         WHERE email = ?
-      `).run(smtp_host, smtp_port || 587, smtp_user, smtp_pass, smtp_secure ? 1 : 0, display_name || '', email);
+      `).run(host, security.port, user, pass, security.secure ? 1 : 0, display_name || '', email);
     } else {
       await db.prepare(`
         INSERT INTO accounts (email, type, smtp_host, smtp_port, smtp_user, smtp_pass, smtp_secure, display_name)
         VALUES (?, 'smtp', ?, ?, ?, ?, ?, ?)
-      `).run(email, smtp_host, smtp_port || 587, smtp_user, smtp_pass, smtp_secure ? 1 : 0, display_name || '');
+      `).run(email, host, security.port, user, pass, security.secure ? 1 : 0, display_name || '');
     }
 
     res.json({ success: true, message: `SMTP account ${email} connected and verified.` });
   } catch (err) {
-    res.status(400).json({ error: `SMTP verification failed: ${err.message}` });
+    res.status(400).json({ error: `SMTP verification failed: ${explainSmtpError(err)}` });
   }
 });
 
@@ -616,25 +638,7 @@ router.post('/send-direct', async (req, res) => {
 
     const emailSubject = subject || 'Direct Outreach';
     const emailBody = html_body || `<p>${(text_body || '').replace(/\n/g, '<br/>')}</p>`;
-    const fromAddr = account.display_name ? `"${account.display_name}" <${account.email}>` : account.email;
-
-    if (account.type === 'smtp') {
-      const transport = createSmtpTransport(account);
-      await transport.sendMail({
-        from: fromAddr,
-        to,
-        subject: emailSubject,
-        html: emailBody,
-      });
-    } else {
-      const accessToken = await ensureFreshToken(account);
-      const oauth2 = getOAuth2Client();
-      oauth2.setCredentials({ access_token: accessToken });
-
-      const gmail = google.gmail({ version: 'v1', auth: oauth2 });
-      const raw = makeRawEmail(account.email, to, emailSubject, emailBody);
-      await gmail.users.messages.send({ userId: 'me', requestBody: { raw } });
-    }
+    await sendViaAccount(account, { to, subject: emailSubject, html: emailBody });
 
     // Update account daily count & write to logs table
     await db.prepare('UPDATE accounts SET daily_sent = daily_sent + 1 WHERE id = ?').run(account.id);
@@ -648,6 +652,38 @@ router.post('/send-direct', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+/** JSON for embedding inside an inline <script>: no </script> break-outs. */
+function safeJson(value) {
+  return JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
+}
+
+/** "Name" <email> when the account has a display name. */
+function formatFrom(account) {
+  const name = String(account.display_name || '').replace(/["\r\n]/g, '').trim();
+  return name ? `"${name}" <${account.email}>` : account.email;
+}
+
+/**
+ * Send one email from an account, over SMTP or the Gmail API.
+ * headers: extra headers such as In-Reply-To / References.
+ * threadId: Gmail thread to file the message in (Gmail API only).
+ */
+async function sendViaAccount(account, { to, subject, html, headers = {}, threadId } = {}) {
+  const from = formatFrom(account);
+  if (account.type === 'smtp') {
+    const transport = createSmtpTransport(account);
+    await transport.sendMail({ from, to, subject, html, headers });
+    return;
+  }
+  const accessToken = await ensureFreshToken(account);
+  const oauth2 = getOAuth2Client();
+  oauth2.setCredentials({ access_token: accessToken });
+  const gmail = google.gmail({ version: 'v1', auth: oauth2 });
+  const raw = makeRawEmail(from, to, subject, html, headers);
+  const requestBody = threadId ? { raw, threadId } : { raw };
+  await gmail.users.messages.send({ userId: 'me', requestBody });
+}
 
 /** Build a base64url-encoded RFC 2822 message with optional extra headers. */
 function makeRawEmail(from, to, subject, body, extraHeaders = {}) {
@@ -679,5 +715,6 @@ router.ensureFreshToken = ensureFreshToken;
 router.makeRawEmail = makeRawEmail;
 router.getOAuth2Client = getOAuth2Client;
 router.createSmtpTransport = createSmtpTransport;
+router.sendViaAccount = sendViaAccount;
 
 module.exports = router;

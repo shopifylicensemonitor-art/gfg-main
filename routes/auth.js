@@ -15,6 +15,12 @@ const jwt = require('jsonwebtoken');
 const { google } = require('googleapis');
 const { getDb } = require('../db');
 const logger = require('../logger');
+const {
+  isGoogleConfigured,
+  NOT_CONFIGURED_MESSAGE,
+  redirectUriFor,
+  createOAuth2Client,
+} = require('../lib/googleOAuth');
 
 const JWT_SECRET = process.env.JWT_SECRET || null;
 const JWT_EXPIRY = '7d';
@@ -27,19 +33,52 @@ function getJwtSecret() {
   return JWT_SECRET;
 }
 
-function getLoginOAuth2Client() {
-  return new google.auth.OAuth2(
-    process.env.GOOGLE_CLIENT_ID,
-    process.env.GOOGLE_CLIENT_SECRET,
-    // Login callback is a DIFFERENT redirect URI from the accounts one
-    process.env.GOOGLE_LOGIN_REDIRECT_URI || 'http://localhost:3000/api/auth/callback'
+function getLoginOAuth2Client(req) {
+  // Login callback is a DIFFERENT redirect URI from the accounts one
+  return createOAuth2Client(
+    redirectUriFor(req, '/api/auth/callback', process.env.GOOGLE_LOGIN_REDIRECT_URI)
   );
 }
 
-/** Generate Google OAuth consent URL for admin login. */
-router.get('/google-url', (_req, res) => {
+/** Verify the Bearer JWT. Returns the decoded payload, or sends 401 and returns null. */
+function verifyRequest(req, res) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'No token provided.' });
+    return null;
+  }
   try {
-    const oauth2 = getLoginOAuth2Client();
+    return jwt.verify(authHeader.split(' ')[1], getJwtSecret());
+  } catch {
+    res.status(401).json({ error: 'Invalid or expired token.' });
+    return null;
+  }
+}
+
+/** Admin email allowed to sign in: env wins, then the saved setting. Empty = anyone. */
+async function getAdminEmail() {
+  if (ADMIN_EMAIL) return ADMIN_EMAIL;
+  try {
+    const db = await getDb();
+    const row = await db.prepare("SELECT value FROM settings WHERE key = 'ADMIN_EMAIL'").get();
+    return (row && row.value) || '';
+  } catch {
+    return '';
+  }
+}
+
+function loginErrorRedirect(res, code) {
+  const frontendUrl = process.env.FRONTEND_ORIGIN || '';
+  return res.redirect(frontendUrl + '/login?auth_error=' + encodeURIComponent(code));
+}
+
+/** Generate Google OAuth consent URL for admin login. */
+router.get('/google-url', (req, res) => {
+  if (!isGoogleConfigured()) {
+    return res.status(503).json({ error: NOT_CONFIGURED_MESSAGE });
+  }
+  try {
+    const oauth2 = getLoginOAuth2Client(req);
     const url = oauth2.generateAuthUrl({
       access_type: 'offline',
       prompt: 'consent',
@@ -57,10 +96,11 @@ router.get('/google-url', (_req, res) => {
 /** OAuth callback — exchange code, verify admin email, issue JWT. */
 router.get('/callback', async (req, res) => {
   const { code } = req.query;
-  if (!code) return res.status(400).json({ error: 'No code provided.' });
+  if (req.query.error) return loginErrorRedirect(res, 'cancelled');
+  if (!code) return loginErrorRedirect(res, 'failed');
 
   try {
-    const oauth2 = getLoginOAuth2Client();
+    const oauth2 = getLoginOAuth2Client(req);
     const { tokens } = await oauth2.getToken(code);
     oauth2.setCredentials(tokens);
 
@@ -72,10 +112,9 @@ router.get('/callback', async (req, res) => {
     const picture = data.picture || '';
 
     // Check admin restriction
-    if (ADMIN_EMAIL && email.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
-      // Redirect to frontend with error
-      const frontendUrl = process.env.FRONTEND_ORIGIN || '';
-      return res.redirect(frontendUrl + '/?auth_error=unauthorized');
+    const adminEmail = await getAdminEmail();
+    if (adminEmail && email.toLowerCase() !== adminEmail.toLowerCase()) {
+      return loginErrorRedirect(res, 'unauthorized');
     }
 
     // Upsert user in database
@@ -104,45 +143,32 @@ router.get('/callback', async (req, res) => {
 
     // Redirect to frontend with token in query
     const frontendUrl = process.env.FRONTEND_ORIGIN || '';
-    res.redirect(frontendUrl + `/?token=${encodeURIComponent(token)}`);
+    res.redirect(frontendUrl + `/send?token=${encodeURIComponent(token)}`);
   } catch (err) {
     logger.error({ err }, 'Auth callback error');
-    res.status(500).json({ error: err.message });
+    return loginErrorRedirect(res, 'failed');
   }
 });
 
 /** Return current user info from JWT. */
 router.get('/me', async (req, res) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'No token provided.' });
-  }
-
-  try {
-    const token = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, getJwtSecret());
-    res.json({
-      id: decoded.id,
-      email: decoded.email,
-      name: decoded.name,
-      role: decoded.role,
-    });
-  } catch (err) {
-    res.status(401).json({ error: 'Invalid or expired token.' });
-  }
+  const decoded = verifyRequest(req, res);
+  if (!decoded) return;
+  res.json({
+    id: decoded.id,
+    email: decoded.email,
+    name: decoded.name,
+    role: decoded.role,
+  });
 });
 
 /** Update current user's profile details. */
 router.post('/profile', async (req, res) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'No token provided.' });
-  }
+  const decoded = verifyRequest(req, res);
+  if (!decoded) return;
 
   try {
-    const token = authHeader.split(' ')[1];
-    const decoded = jwt.verify(token, getJwtSecret());
-    const { name, picture } = req.body;
+    const { name, picture } = req.body || {};
 
     if (!name) {
       return res.status(400).json({ error: 'Name is required.' });
@@ -161,10 +187,7 @@ router.post('/profile', async (req, res) => {
 
 /** Get system settings. */
 router.get('/settings', async (req, res) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'No token provided.' });
-  }
+  if (!verifyRequest(req, res)) return;
 
   try {
     const db = await getDb();
@@ -182,6 +205,8 @@ router.get('/settings', async (req, res) => {
       DAILY_LIMIT_DEFAULT: settingsMap['DAILY_LIMIT_DEFAULT'] || '450',
       // Expose whether the background scheduler is enabled on the server.
       SCHEDULER_ENABLED: isSchedulerEnabled() ? 'true' : 'false',
+      // Whether Google OAuth keys are set, so the UI can explain instead of failing.
+      GOOGLE_OAUTH_CONFIGURED: isGoogleConfigured() ? 'true' : 'false',
     };
 
     res.json(responseSettings);
@@ -192,13 +217,10 @@ router.get('/settings', async (req, res) => {
 
 /** Update system settings. */
 router.post('/settings', async (req, res) => {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'No token provided.' });
-  }
+  if (!verifyRequest(req, res)) return;
 
   try {
-    const settings = req.body;
+    const settings = req.body || {};
     const db = await getDb();
 
     const keys = ['ADMIN_EMAIL', 'TRACKING_BASE_URL', 'SCHEDULER_BATCH_SIZE', 'DAILY_LIMIT_DEFAULT'];

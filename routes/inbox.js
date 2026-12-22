@@ -12,7 +12,26 @@ const express = require('express');
 const router = express.Router();
 const { google } = require('googleapis');
 const { getDb } = require('../db');
-const { ensureFreshToken, getOAuth2Client } = require('./accounts');
+const { ensureFreshToken, getOAuth2Client, sendViaAccount } = require('./accounts');
+
+const READ_SCOPE_MISSING =
+  'Gmail did not allow reading this mailbox. Reconnect it on Sender Accounts (Connect Gmail) and allow reading email.';
+
+function isScopeError(err) {
+  const msg = String((err && err.message) || '');
+  return /insufficient authentication scopes|insufficientPermissions|ACCESS_TOKEN_SCOPE_INSUFFICIENT/i.test(msg)
+    || (err && (err.code === 403 || err.status === 403));
+}
+
+/** Lower-cased addresses the app knows: imported contacts and anyone it has emailed. */
+async function knownAddresses(db) {
+  const rows = [
+    ...(await db.prepare('SELECT DISTINCT LOWER(email) AS e FROM contacts').all()),
+    ...(await db.prepare('SELECT DISTINCT LOWER(recipient_email) AS e FROM logs').all()),
+    ...(await db.prepare('SELECT DISTINCT LOWER(recipient_email) AS e FROM queue').all()),
+  ];
+  return new Set(rows.map((r) => r.e).filter(Boolean));
+}
 const logger = require('../logger');
 
 /**
@@ -183,6 +202,9 @@ router.post('/sync', async (_req, res) => {
 
     let syncedAccounts = 0;
     let newMessages = 0;
+    let skippedUnknown = 0;
+    const failures = [];
+    const known = await knownAddresses(db);
 
     for (const account of accounts) {
       try {
@@ -191,10 +213,12 @@ router.post('/sync', async (_req, res) => {
         oauth2.setCredentials({ access_token: accessToken });
         const gmail = google.gmail({ version: 'v1', auth: oauth2 });
 
+        // Prospect replies sometimes land in Spam; look there too (only known
+        // contacts are imported below, so other spam is still ignored).
         const listResponse = await gmail.users.messages.list({
           userId: 'me',
-          labelIds: ['INBOX'],
-          q: 'is:unread',
+          q: 'is:unread (in:inbox OR in:spam)',
+          includeSpamTrash: true,
           maxResults: 50,
         });
 
@@ -223,32 +247,65 @@ router.post('/sync', async (_req, res) => {
           const recipient_email = parseEmailAddress(to) || account.email;
           const messageId = String(messageResponse.data.id || item.id);
 
+          // Only import mail from prospects: imported contacts or people we have emailed.
+          // Everything else in the mailbox stays private.
+          // A mailbox's own sent mail is not a prospect reply.
+          if (sender_email === String(account.email || '').toLowerCase()) continue;
+          if (!known.has(sender_email)) {
+            skippedUnknown += 1;
+            continue;
+          }
+          const threadId = messageResponse.data.threadId || null;
+          const rfcMessageId = findHeaderValue(headers, 'Message-ID') || findHeaderValue(headers, 'Message-Id') || null;
+
           const { body_text, body_html } = extractMessageBody(payload);
           const sentiment = classifySentiment(body_text || body_html, subject);
 
           const insertResult = await db.prepare(`
             INSERT INTO inbox_messages
-              (account_id, sender_email, recipient_email, subject, body_text, body_html, sentiment, message_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+              (account_id, sender_email, recipient_email, subject, body_text, body_html, sentiment, message_id, thread_id, rfc_message_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(message_id) DO NOTHING
-          `).run(account.id, sender_email, recipient_email, subject, body_text, body_html, sentiment, messageId);
+          `).run(account.id, sender_email, recipient_email, subject, body_text, body_html, sentiment, messageId, threadId, rfcMessageId);
 
           if (insertResult && insertResult.changes > 0) {
             newMessages += 1;
+            // A reply stops that prospect's follow-ups in every active campaign.
+            const activeRows = await db.prepare(
+              "SELECT campaign_id FROM campaign_recipients WHERE LOWER(recipient_email) = ? AND status = 'active'"
+            ).all(sender_email);
+            for (const row of activeRows) {
+              await db.prepare(
+                "UPDATE campaign_recipients SET status = 'replied' WHERE campaign_id = ? AND LOWER(recipient_email) = ?"
+              ).run(row.campaign_id, sender_email);
+              await db.prepare(
+                "DELETE FROM queue WHERE campaign_id = ? AND LOWER(recipient_email) = ? AND status = 'pending'"
+              ).run(row.campaign_id, sender_email);
+            }
           }
         }
 
         syncedAccounts += 1;
       } catch (accountErr) {
         logger.warn({ err: accountErr, account: account.email }, 'Inbox sync failed for one account');
+        failures.push({
+          account: account.email,
+          error: isScopeError(accountErr) ? READ_SCOPE_MISSING : String(accountErr.message || accountErr),
+        });
       }
     }
 
-    res.json({
-      success: true,
-      message: `Inbox sync completed for ${syncedAccounts} OAuth account(s). ${newMessages} new message(s) imported.`,
+    const parts = [`Synced ${syncedAccounts} of ${accounts.length} Gmail account(s). ${newMessages} new message(s) imported.`];
+    if (skippedUnknown) parts.push(`${skippedUnknown} unread email(s) from senders who are not your contacts were left in Gmail.`);
+    if (failures.length) parts.push(failures.map((f) => `${f.account}: ${f.error}`).join(' '));
+
+    res.status(syncedAccounts === 0 && failures.length ? 502 : 200).json({
+      success: failures.length === 0,
+      message: parts.join(' '),
       syncedAccounts,
       newMessages,
+      skippedUnknown,
+      failures,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -280,16 +337,43 @@ router.post('/:id/reply', async (req, res) => {
     const msg = await db.prepare('SELECT * FROM inbox_messages WHERE id = ?').get(req.params.id);
     if (!msg) return res.status(404).json({ error: 'Message not found.' });
 
-    // Log the reply action
+    // Reply from the mailbox that received the message (or the first active one).
+    let account = msg.account_id
+      ? await db.prepare("SELECT * FROM accounts WHERE id = ? AND status = 'active'").get(msg.account_id)
+      : null;
+    if (!account) {
+      account = await db.prepare("SELECT * FROM accounts WHERE status = 'active' ORDER BY id ASC LIMIT 1").get();
+    }
+    if (!account) return res.status(400).json({ error: 'No active sender account to reply from.' });
+
+    const baseSubject = String(msg.subject || '').trim();
+    const subject = /^re:/i.test(baseSubject) ? baseSubject : `Re: ${baseSubject || '(no subject)'}`;
+    const escaped = String(replyBody)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/\r?\n/g, '<br/>');
+    const headers = msg.rfc_message_id
+      ? { 'In-Reply-To': msg.rfc_message_id, References: msg.rfc_message_id }
+      : {};
+    const sameGmailAccount = account.type !== 'smtp' && account.id === msg.account_id;
+
+    await sendViaAccount(account, {
+      to: msg.sender_email,
+      subject,
+      html: `<p>${escaped}</p>`,
+      headers,
+      threadId: sameGmailAccount ? msg.thread_id : undefined,
+    });
+
+    await db.prepare('UPDATE accounts SET daily_sent = daily_sent + 1 WHERE id = ?').run(account.id);
     await db.prepare(`
       INSERT INTO logs (account_id, recipient_email, status, message)
       VALUES (?, ?, 'replied', ?)
-    `).run(msg.account_id || null, msg.sender_email, `Sent reply to ${msg.sender_email}`);
+    `).run(account.id, msg.sender_email, `Reply sent to ${msg.sender_email}`);
 
     // Mark as read
     await db.prepare('UPDATE inbox_messages SET is_read = 1 WHERE id = ?').run(req.params.id);
 
-    res.json({ success: true, message: `Reply queued successfully to ${msg.sender_email}.` });
+    res.json({ success: true, message: `Reply sent to ${msg.sender_email} from ${account.email}.` });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

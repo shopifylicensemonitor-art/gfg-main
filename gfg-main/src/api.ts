@@ -477,6 +477,7 @@ export const api = {
     SCHEDULER_BATCH_SIZE: string;
     DAILY_LIMIT_DEFAULT: string;
     SCHEDULER_ENABLED: string;
+    GOOGLE_OAUTH_CONFIGURED?: string;
   }>('/api/auth/settings'),
   updateSettings: (settings: {
     ADMIN_EMAIL?: string;

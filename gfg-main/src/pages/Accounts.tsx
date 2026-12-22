@@ -13,6 +13,14 @@ interface AccountsProps {
   requirePin?: (label: string, action: () => void) => void;
 }
 
+function apiOrigin(): string {
+  try {
+    return new URL(String(import.meta.env.VITE_API_URL || window.location.origin), window.location.href).origin;
+  } catch {
+    return window.location.origin;
+  }
+}
+
 export default function Accounts({ requirePin }: AccountsProps) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
@@ -29,6 +37,8 @@ export default function Accounts({ requirePin }: AccountsProps) {
   const [smtpSecure, setSmtpSecure] = useState<boolean>(false);
   const [smtpDisplayName, setSmtpDisplayName] = useState<string>('');
   const [smtpTesting, setSmtpTesting] = useState<boolean>(false);
+  // null = unknown yet; false = server has no Google OAuth keys
+  const [googleConfigured, setGoogleConfigured] = useState<boolean | null>(null);
 
   const loadAccounts = async () => {
     try {
@@ -50,8 +60,17 @@ export default function Accounts({ requirePin }: AccountsProps) {
 
   useEffect(() => {
     loadAccounts();
+    api.getSettings()
+      .then(s => {
+        if (s.GOOGLE_OAUTH_CONFIGURED !== undefined) {
+          setGoogleConfigured(s.GOOGLE_OAUTH_CONFIGURED === 'true');
+        }
+      })
+      .catch(() => { /* leave unknown; the click will report the error */ });
 
     const handleMessage = (event: MessageEvent) => {
+      // The result page is served by our API; ignore messages from other sites.
+      if (event.origin !== window.location.origin && event.origin !== apiOrigin()) return;
       if (event.data?.type === 'GOOGLE_AUTH_SUCCESS') {
         toast({
           title: 'Gmail Connected!',
@@ -73,6 +92,17 @@ export default function Accounts({ requirePin }: AccountsProps) {
 
   const handleConnect = () => {
     const action = async () => {
+      if (googleConfigured === false) {
+        toast({
+          variant: 'destructive',
+          title: 'Gmail sign-in is not set up on this server',
+          description: 'Use Connect SMTP with a Gmail app password instead (smtp.gmail.com, port 587). To enable this button, the server admin must add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.',
+        });
+        return;
+      }
+      // Open the window right away, while the click still counts as a user
+      // action, so popup blockers allow it; point it at Google once we have the URL.
+      const popup = window.open('', '_blank');
       try {
         setLoading(true);
         toast({
@@ -80,7 +110,11 @@ export default function Accounts({ requirePin }: AccountsProps) {
           description: 'Please complete the login in the new window.'
         });
         const res = await api.getAuthUrl();
-        window.open(res.url, '_blank');
+        if (popup && !popup.closed) {
+          popup.location.href = res.url;
+        } else {
+          window.location.href = res.url;
+        }
         
         // Poll for updates every 3 seconds for 30 seconds
         let attempts = 0;
@@ -91,10 +125,14 @@ export default function Accounts({ requirePin }: AccountsProps) {
         }, 3000);
         
       } catch (e: any) {
+        if (popup && !popup.closed) popup.close();
+        const notConfigured = /not configured/i.test(e?.message || '');
         toast({
           variant: 'destructive',
-          title: 'Connection failed',
-          description: e.message || 'Could not retrieve authentication link.'
+          title: notConfigured ? 'Gmail sign-in is not set up on this server' : 'Connection failed',
+          description: notConfigured
+            ? 'Use Connect SMTP with a Gmail app password instead (smtp.gmail.com, port 587). To enable this button, the server admin must add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.'
+            : e.message || 'Could not retrieve authentication link.'
         });
       } finally {
         setLoading(false);
@@ -534,7 +572,12 @@ export default function Accounts({ requirePin }: AccountsProps) {
                 <Input
                   placeholder="e.g. 587"
                   value={smtpPort}
-                  onChange={e => setSmtpPort(e.target.value)}
+                  onChange={e => {
+                    const port = e.target.value.trim();
+                    setSmtpPort(port);
+                    if (port === '465') setSmtpSecure(true);
+                    if (port === '587' || port === '25') setSmtpSecure(false);
+                  }}
                   className="rounded-xl border-border/40 focus-visible:ring-primary h-10"
                 />
               </div>
@@ -567,7 +610,12 @@ export default function Accounts({ requirePin }: AccountsProps) {
                 type="checkbox"
                 id="smtp-secure"
                 checked={smtpSecure}
-                onChange={e => setSmtpSecure(e.target.checked)}
+                onChange={e => {
+                  setSmtpSecure(e.target.checked);
+                  // Keep the port in step: SSL/TLS means 465, STARTTLS means 587
+                  if (e.target.checked && smtpPort === '587') setSmtpPort('465');
+                  if (!e.target.checked && smtpPort === '465') setSmtpPort('587');
+                }}
                 className="h-4 w-4 rounded border-border/40 text-primary focus:ring-primary bg-background"
               />
               <label htmlFor="smtp-secure" className="text-xs font-semibold text-foreground select-none cursor-pointer">

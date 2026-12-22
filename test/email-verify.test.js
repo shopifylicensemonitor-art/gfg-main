@@ -43,3 +43,19 @@ test('normalises case and whitespace and counts duplicates', async () => {
   assert.equal(map[' jane@acme.com '].duplicate, true);
   assert.equal(summary.duplicates, 1);
 });
+
+const { resolveSmtpSecurity, explainSmtpError } = require('../lib/smtpConfig');
+
+test('SMTP SSL setting follows the port', () => {
+  assert.deepEqual(resolveSmtpSecurity(587, true), { port: 587, secure: false });
+  assert.deepEqual(resolveSmtpSecurity('465', false), { port: 465, secure: true });
+  assert.deepEqual(resolveSmtpSecurity(undefined, false), { port: 587, secure: false });
+  assert.deepEqual(resolveSmtpSecurity(2525, 'false'), { port: 2525, secure: false });
+  assert.deepEqual(resolveSmtpSecurity(2525, true), { port: 2525, secure: true });
+});
+
+test('common SMTP errors get plain advice', () => {
+  assert.match(explainSmtpError(new Error('ssl3_get_record:wrong version number')), /port 587 with SSL off/);
+  assert.match(explainSmtpError(new Error('Invalid login: 535-5.7.8 Username and Password not accepted')), /app password/);
+  assert.match(explainSmtpError(new Error('getaddrinfo ENOTFOUND smtp.gmial.com')), /host not found/);
+});

@@ -101,7 +101,9 @@ const corsOptions = {
 app.use(cors(corsOptions));
 
 app.use((req, res, next) => {
-  logger.info({ method: req.method, url: req.url }, 'Incoming request');
+  // Login tokens arrive as ?token=...; keep them out of the logs.
+  const safeUrl = req.url.replace(/([?&](?:token|code|t)=)[^&#]*/gi, '$1[redacted]');
+  logger.info({ method: req.method, url: safeUrl }, 'Incoming request');
   next();
 });
 
@@ -191,6 +193,11 @@ app.get('/api/dashboard', generalLimiter, requireAuth, async (_req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// Unknown API paths get a JSON 404 instead of falling through to the web page.
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: `Not found: ${req.method} ${req.originalUrl}` });
 });
 
 module.exports = app;
