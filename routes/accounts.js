@@ -14,6 +14,7 @@ const router = express.Router();
 const { google } = require('googleapis');
 const nodemailer = require('nodemailer');
 const { getDb } = require('../db');
+const { pacingFor, gapBounds, validatePacing } = require('../lib/sendPacing');
 const {
   isGoogleConfigured,
   NOT_CONFIGURED_MESSAGE,
@@ -149,10 +150,24 @@ router.get('/', async (_req, res) => {
     const db = await getDb();
     const accounts = await db.prepare(`
       SELECT id, email, status, daily_sent, daily_limit, last_reset, display_name,
-             type, smtp_host, smtp_port, smtp_secure, created_at
+             type, smtp_host, smtp_port, smtp_secure, created_at,
+             ramp_enabled, ramp_start, ramp_days, ramp_started_at,
+             min_gap_seconds, max_gap_seconds, next_send_at
       FROM accounts
     `).all();
-    res.json(accounts);
+    res.json(accounts.map((a) => {
+      const p = pacingFor(a);
+      const gap = gapBounds(a);
+      return {
+        ...a,
+        today_limit: p.todayLimit,
+        ramp_day: p.rampDay,
+        ramp_days: p.rampDays,
+        ramping: p.ramping,
+        min_gap_seconds: gap.min,
+        max_gap_seconds: gap.max,
+      };
+    }));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -561,6 +576,29 @@ router.post('/:id/reset', async (req, res) => {
     const db = await getDb();
     await db.prepare("UPDATE accounts SET daily_sent = 0, last_reset = datetime('now') WHERE id = ?").run(req.params.id);
     res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/** Update a mailbox's sending pace: daily limit, ramp-up and gaps between sends. */
+router.put('/:id/pacing', async (req, res) => {
+  const { values, error } = validatePacing(req.body);
+  if (error) return res.status(400).json({ error });
+  const keys = Object.keys(values);
+  if (!keys.length) return res.status(400).json({ error: 'Nothing to update.' });
+  try {
+    const db = await getDb();
+    const account = await db.prepare('SELECT * FROM accounts WHERE id = ?').get(req.params.id);
+    if (!account) return res.status(404).json({ error: 'Account not found.' });
+    const merged = { ...account, ...values };
+    if (Number(merged.min_gap_seconds) > Number(merged.max_gap_seconds)) {
+      return res.status(400).json({ error: 'The shortest gap cannot be longer than the longest gap.' });
+    }
+    await db.prepare(`UPDATE accounts SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`)
+      .run(...keys.map((k) => values[k]), req.params.id);
+    const p = pacingFor(merged);
+    res.json({ success: true, today_limit: p.todayLimit, ramp_day: p.rampDay, ramp_days: p.rampDays, ramping: p.ramping });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

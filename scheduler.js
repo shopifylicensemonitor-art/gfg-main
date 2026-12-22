@@ -13,6 +13,7 @@ const cron = require('node-cron');
 const { unsubscribeHeaders } = require('./lib/unsubscribe');
 const crypto = require('crypto');
 const { followUpSubject, threadHeaders } = require('./lib/followUps');
+const { pacingFor, nextSendAt, isWaiting } = require('./lib/sendPacing');
 const { google } = require('googleapis');
 const { getDb } = require('./db');
 const logger = require('./logger');
@@ -263,12 +264,14 @@ async function processNextItem() {
            c.content_variations, c.content_mode
     FROM queue q
     JOIN campaigns c ON q.campaign_id = c.id
+    LEFT JOIN accounts a ON q.account_id = a.id
     WHERE q.status = 'pending'
       AND c.status = 'sending'
       AND q.scheduled_at <= ?
+      AND (a.next_send_at IS NULL OR a.next_send_at <= ?)
     ORDER BY q.scheduled_at ASC
     LIMIT ?
-  `).all(nowIso, BATCH_SIZE);
+  `).all(nowIso, nowIso, BATCH_SIZE);
 
   if (!items || items.length === 0) {
     await completeEmptySendingCampaigns(db);
@@ -306,8 +309,14 @@ async function processNextItem() {
         continue;
       }
 
-      // Check daily send limit (default limit is 450)
-      const dailyLimit = account.daily_limit !== null && account.daily_limit !== undefined ? account.daily_limit : 450;
+      // This mailbox is still waiting out its random gap since its last send:
+      // leave the email queued; it goes out on a later run.
+      if (isWaiting(account)) {
+        continue;
+      }
+
+      // Today's limit: the full daily limit, or less while a new mailbox ramps up
+      const dailyLimit = pacingFor(account).todayLimit;
       const currentSent = account.daily_sent + (accountSentInBatch[account.id] || 0);
       if (currentSent >= dailyLimit) {
         logger.info({ email: account.email, dailyLimit, itemId: item.id }, 'Account daily limit hit. Rescheduling queue item to tomorrow');
@@ -334,14 +343,16 @@ async function processNextItem() {
       let reserved = false;
       try {
         reserved = await db.transaction(async (tx) => {
-          const accRow = await tx.prepare('SELECT daily_sent, daily_limit FROM accounts WHERE id = ?').get(account.id);
+          const accRow = await tx.prepare('SELECT * FROM accounts WHERE id = ?').get(account.id);
           if (!accRow) return false;
-          const limit = accRow.daily_limit !== null && accRow.daily_limit !== undefined ? accRow.daily_limit : 450;
+          const limit = pacingFor(accRow).todayLimit;
           if ((accRow.daily_sent || 0) >= limit) {
             return false;
           }
           // Increment the counter and mark queue item as sending atomically
-          await tx.prepare('UPDATE accounts SET daily_sent = daily_sent + 1 WHERE id = ?').run(account.id);
+          // Count the send and start this mailbox's next random gap
+          await tx.prepare('UPDATE accounts SET daily_sent = daily_sent + 1, next_send_at = ? WHERE id = ?')
+            .run(nextSendAt(accRow), account.id);
           await tx.prepare("UPDATE queue SET status = 'sending' WHERE id = ?").run(item.id);
           return true;
         })();

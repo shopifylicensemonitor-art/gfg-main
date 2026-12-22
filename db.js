@@ -766,6 +766,10 @@ ready = (async () => {
       try {
         // Follow-up threading: our Message-ID for each send, the Gmail thread, and what it replies to
         await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS sent_message_id TEXT;");
+        // Sending pace per mailbox: ramp-up and random gaps between sends
+        for (const [col, type] of [['ramp_enabled', 'INTEGER DEFAULT 1'], ['ramp_start', 'INTEGER DEFAULT 20'], ['ramp_days', 'INTEGER DEFAULT 21'], ['ramp_started_at', 'TEXT'], ['min_gap_seconds', 'INTEGER DEFAULT 60'], ['max_gap_seconds', 'INTEGER DEFAULT 180'], ['next_send_at', 'TEXT']]) {
+          await adapter.exec(`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS ${col} ${type};`);
+        }
         await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS thread_id TEXT;");
         await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS in_reply_to TEXT;");
       } catch (_) {}
@@ -833,6 +837,12 @@ ready = (async () => {
     try {
       await wrapped.exec("ALTER TABLE inbox_messages ADD COLUMN thread_id TEXT;");
     } catch (_) {}
+    // Sending pace per mailbox: ramp-up and random gaps between sends
+    for (const [col, type] of [['ramp_enabled', 'INTEGER DEFAULT 1'], ['ramp_start', 'INTEGER DEFAULT 20'], ['ramp_days', 'INTEGER DEFAULT 21'], ['ramp_started_at', 'TEXT'], ['min_gap_seconds', 'INTEGER DEFAULT 60'], ['max_gap_seconds', 'INTEGER DEFAULT 180'], ['next_send_at', 'TEXT']]) {
+      try {
+        await wrapped.exec(`ALTER TABLE accounts ADD COLUMN ${col} ${type};`);
+      } catch (_) {}
+    }
     for (const col of ['sent_message_id', 'thread_id', 'in_reply_to']) {
       try {
         await wrapped.exec(`ALTER TABLE queue ADD COLUMN ${col} TEXT;`);

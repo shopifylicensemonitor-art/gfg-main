@@ -32,6 +32,17 @@ export interface Account {
   smtp_port: number | null;
   smtp_secure: number | null;
   created_at: string;
+  /** Sending pace (server fills defaults) */
+  daily_limit?: number;
+  today_limit?: number;
+  ramp_enabled?: number;
+  ramp_start?: number;
+  ramp_days?: number;
+  ramp_day?: number | null;
+  ramping?: boolean;
+  min_gap_seconds?: number;
+  max_gap_seconds?: number;
+  next_send_at?: string | null;
 }
 
 export interface Contact {
@@ -292,6 +303,18 @@ export const api = {
   resetAccount: (id: number) => apiFetch<{ success: boolean }>(`/api/accounts/${id}/reset`, { method: 'POST' }),
   pauseAccount: (id: number) => apiFetch<{ success: boolean }>(`/api/accounts/${id}/pause`, { method: 'POST' }),
   resumeAccount: (id: number) => apiFetch<{ success: boolean }>(`/api/accounts/${id}/resume`, { method: 'POST' }),
+  updatePacing: (id: number, data: {
+    daily_limit?: number;
+    ramp_enabled?: boolean;
+    ramp_start?: number;
+    ramp_days?: number;
+    min_gap_seconds?: number;
+    max_gap_seconds?: number;
+    restart_ramp?: boolean;
+  }) => apiFetch<{ success: boolean; today_limit: number; ramp_day: number | null; ramp_days: number; ramping: boolean }>(`/api/accounts/${id}/pacing`, {
+    method: 'PUT',
+    body: JSON.stringify(data)
+  }),
   updateDisplayName: (id: number, displayName: string) => apiFetch<{ success: boolean }>(`/api/accounts/${id}/display-name`, {
     method: 'PUT',
     body: JSON.stringify({ display_name: displayName })

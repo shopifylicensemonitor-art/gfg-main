@@ -5,7 +5,8 @@ import { SEO } from '@/components/SEO';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from '@/hooks/use-toast';
-import { Mail, Plus, Trash2, RefreshCw, Play, Pause, User, Sparkles, CheckCircle2, AlertTriangle, Info, Server } from 'lucide-react';
+import { Mail, Plus, Trash2, RefreshCw, Play, Pause, User, Sparkles, CheckCircle2, AlertTriangle, Info, Server, Gauge } from 'lucide-react';
+import { SendingPaceDialog } from '@/components/SendingPaceDialog';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 
@@ -21,10 +22,17 @@ function apiOrigin(): string {
   }
 }
 
+/** 90 -> "1.5 min", 45 -> "45 s" */
+function formatGap(seconds?: number): string {
+  const s = seconds ?? 0;
+  return s >= 60 ? `${Math.round((s / 60) * 10) / 10} min` : `${s} s`;
+}
+
 export default function Accounts({ requirePin }: AccountsProps) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [editingName, setEditingName] = useState<Record<number, string>>({});
+  const [pacingAccount, setPacingAccount] = useState<Account | null>(null);
   const [savingNameId, setSavingNameId] = useState<number | null>(null);
 
   // SMTP Form State
@@ -440,6 +448,14 @@ export default function Accounts({ requirePin }: AccountsProps) {
                           {acct.last_reset ? ` · Reset: ${new Date(acct.last_reset).toLocaleDateString()}` : ''}
                           {acct.type === 'smtp' && ` · SMTP: ${acct.smtp_host}:${acct.smtp_port}`}
                         </p>
+                        <p className="text-[10px] text-muted-foreground flex items-center gap-1">
+                          <Gauge className="h-3 w-3" />
+                          Today's limit {acct.today_limit ?? acct.daily_limit ?? 450}
+                          {acct.ramping && acct.ramp_day
+                            ? ` of ${acct.daily_limit} · ramp day ${acct.ramp_day} of ${acct.ramp_days}`
+                            : ''}
+                          {` · ${acct.min_gap_seconds === acct.max_gap_seconds ? formatGap(acct.min_gap_seconds) : `${formatGap(acct.min_gap_seconds)}–${formatGap(acct.max_gap_seconds)}`} between emails`}
+                        </p>
                         
                         {/* Display Name Input */}
                         <div className="flex items-center gap-1.5">
@@ -473,6 +489,15 @@ export default function Accounts({ requirePin }: AccountsProps) {
 
                     {/* Right: Actions */}
                     <div className="flex flex-wrap items-center gap-2 self-end md:self-center">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setPacingAccount(acct)}
+                        className="h-8 gap-1 rounded-lg text-xs font-semibold"
+                      >
+                        <Gauge className="h-3.5 w-3.5" />
+                        <span>Pace</span>
+                      </Button>
                       <Button
                         size="sm"
                         variant="outline"
@@ -521,6 +546,8 @@ export default function Accounts({ requirePin }: AccountsProps) {
             </CardContent>
           </Card>
       </div>
+
+      <SendingPaceDialog account={pacingAccount} onClose={() => setPacingAccount(null)} onSaved={loadAccounts} />
 
       {/* SMTP Configuration Dialog */}
       <Dialog open={showSmtpModal} onOpenChange={setShowSmtpModal}>
