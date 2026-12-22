@@ -99,10 +99,13 @@ export default function Accounts({ requirePin }: AccountsProps) {
         
       } catch (e: any) {
         if (popup && !popup.closed) popup.close();
+        const notConfigured = /not configured/i.test(e?.message || '');
         toast({
           variant: 'destructive',
-          title: 'Connection failed',
-          description: e.message || 'Could not retrieve authentication link.'
+          title: notConfigured ? 'Gmail sign-in is not set up on this server' : 'Connection failed',
+          description: notConfigured
+            ? 'Use Connect SMTP with a Gmail app password instead (smtp.gmail.com, port 587). To enable this button, the server admin must add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.'
+            : e.message || 'Could not retrieve authentication link.'
         });
       } finally {
         setLoading(false);
