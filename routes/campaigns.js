@@ -19,6 +19,7 @@ const logger = require('../logger');
 const { processNextItem, personalise, completeCampaignIfNoActiveQueue } = require('../scheduler');
 const { ownerId, requireOwned } = require('../lib/ownership');
 const { recordEvent } = require('../lib/events');
+const { explainSmtpError } = require('../lib/smtpConfig');
 
 // Every /:id route below works only on a campaign the signed-in user owns.
 router.param('id', requireOwned('campaigns', { notFound: 'Campaign not found.' }));
@@ -794,7 +795,7 @@ router.post('/:id/resume', async (req, res) => {
   }
 });
 
-/** Retry immediate processing for a campaign's queued items. */
+/** Send what this campaign has due right now, and say how it went. */
 router.post('/:id/retry-processing', async (req, res) => {
   try {
     const db = await getDb();
@@ -808,15 +809,23 @@ router.post('/:id/retry-processing', async (req, res) => {
 
     let processingStarted = true;
     let processingError = null;
+    let result = { sent: 0, failed: 0, error: null };
     try {
-      await processNextItem({ userId: ownerId(req) });
+      result = await processNextItem({ userId: ownerId(req), campaignId: campaign.id });
     } catch (err) {
       processingStarted = false;
       processingError = err && err.message ? err.message : String(err);
       logger.warn({ err, campaignId: req.params.id }, 'Retry processing failed');
     }
 
-    res.json({ success: true, processing_started: processingStarted, processing_error: processingError });
+    res.json({
+      success: true,
+      processing_started: processingStarted,
+      processing_error: processingError,
+      sent: result.sent,
+      failed: result.failed,
+      send_error: result.error ? explainSmtpError(result.error) : null,
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

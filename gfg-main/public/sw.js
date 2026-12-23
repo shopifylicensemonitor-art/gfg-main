@@ -10,7 +10,8 @@ const SHELL_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/logo-sm.webp',
+  '/logo-mark-dark.webp',
+  '/logo-mark-light.webp',
   '/favicon.ico'
 ];
 

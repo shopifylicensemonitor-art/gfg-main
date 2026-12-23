@@ -23,6 +23,8 @@ export interface Preferences {
   density?: Density;
   theme?: ThemePref;
   start_page?: string;
+  chart_type?: 'bar' | 'line';
+  setup_hidden?: boolean;
   [key: string]: unknown;
 }
 

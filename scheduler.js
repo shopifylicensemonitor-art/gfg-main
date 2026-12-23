@@ -32,13 +32,12 @@ const { parseSpintax } = require('./execution/spintax');
 // ---------------------------------------------------------------------------
 
 /**
- * Check if the current time is within the campaign's allowed sending window.
+ * Check if a time (now by default) is within the campaign's allowed sending window.
  */
-function isWithinSendingWindow(campaign) {
+function isWithinSendingWindow(campaign, now = new Date()) {
   if (campaign.ignore_window || campaign.start_time === '00:00' && (campaign.end_time === '23:59' || campaign.end_time === '24:00')) {
     return true;
   }
-  const now = new Date();
   const hours = now.getHours();
   const minutes = now.getMinutes();
   const currentTime = hours * 60 + minutes;
@@ -246,15 +245,18 @@ async function sendEmail(account, to, subject, bodyHtml, queueItemId, thread = {
 
 /**
  * Send what is due. { userId } limits the run to one account's emails (used
- * by Launch and Retry clicks, so one customer's click never sends another's).
+ * by Launch and Retry clicks, so one customer's click never sends another's),
+ * { campaignId } to one campaign. Returns how it went: { sent, failed, error },
+ * where error is the newest reason an email could not go out.
  */
-async function processNextItem({ userId = null } = {}) {
+async function processNextItem({ userId = null, campaignId = null } = {}) {
+  const result = { sent: 0, failed: 0, error: null };
   let db;
   try {
     db = await getDb();
   } catch (err) {
     logger.error({ err }, 'DB not ready');
-    return;
+    return result;
   }
 
   const BATCH_SIZE = parseInt(process.env.SCHEDULER_BATCH_SIZE, 10) || 10;
@@ -278,15 +280,16 @@ async function processNextItem({ userId = null } = {}) {
       AND q.scheduled_at <= ?
       AND (a.next_send_at IS NULL OR a.next_send_at <= ?)
       ${userId ? 'AND c.user_id = ?' : ''}
+      ${campaignId ? 'AND c.id = ?' : ''}
     ORDER BY q.scheduled_at ASC
     LIMIT ?
-  `).all(...(userId ? [nowIso, nowIso, userId, BATCH_SIZE] : [nowIso, nowIso, BATCH_SIZE]));
+  `).all(nowIso, nowIso, ...(userId ? [userId] : []), ...(campaignId ? [campaignId] : []), BATCH_SIZE);
   // Older rows may lack the owner on the queue row; the campaign has it.
   for (const it of items) it.user_id = it.user_id || it.campaign_user_id;
 
   if (!items || items.length === 0) {
     await completeEmptySendingCampaigns(db);
-    return;
+    return result;
   }
 
   const accountSentInBatch = {};
@@ -319,6 +322,8 @@ async function processNextItem({ userId = null } = {}) {
         await db.prepare("UPDATE queue SET status = 'failed', error = 'Account inactive or missing' WHERE id = ?").run(item.id);
         await db.prepare('UPDATE campaigns SET failed_count = failed_count + 1 WHERE id = ?').run(item.campaign_id);
         await logEvent(db, item.campaign_id, item.account_id, item.recipient_email, 'failed', 'Account inactive or missing', item.id, item.user_id);
+        result.failed += 1;
+        result.error = 'The mailbox was paused or removed.';
         continue;
       }
 
@@ -453,6 +458,7 @@ async function processNextItem({ userId = null } = {}) {
 
         await logEvent(db, item.campaign_id, account.id, item.recipient_email, 'sent', 'OK', item.id, item.user_id);
         logger.info({ recipient: item.recipient_email, sender: account.email }, 'Email sent successfully');
+        result.sent += 1;
 
         // Update recipient step status & queue follow-ups
         const currentStepNum = item.step_number || 1;
@@ -490,6 +496,8 @@ async function processNextItem({ userId = null } = {}) {
 
         await completeCampaignIfNoActiveQueue(db, item.campaign_id);
       } catch (err) {
+        result.failed += 1;
+        result.error = err.message;
         // Decrement the batch count for this account since it failed to send
         if (accountSentInBatch[account.id] > 0) {
           accountSentInBatch[account.id]--;
@@ -556,6 +564,7 @@ async function processNextItem({ userId = null } = {}) {
   });
 
   await Promise.all(workers);
+  return result;
 }
 
 async function completeCampaignIfNoActiveQueue(db, campaignId) {
@@ -808,5 +817,5 @@ function stopScheduler() {
   logger.info('Email worker stopped');
 }
 
-module.exports = { processNextItem, runTick, resetDailyCountersIfNewDay, recoverStuckSends, pauseOnFailureSpike, personalise, completeCampaignIfNoActiveQueue, stopScheduler };
+module.exports = { processNextItem, runTick, isWithinSendingWindow, resetDailyCountersIfNewDay, recoverStuckSends, pauseOnFailureSpike, personalise, completeCampaignIfNoActiveQueue, stopScheduler };
 

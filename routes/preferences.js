@@ -25,6 +25,7 @@ const KEYS = new Set([
   'quick_send',         // Quick Send defaults
   'mobile_tabs',        // the 4 bottom tabs on phones
   'start_page',         // the page that opens after sign-in
+  'setup_hidden',       // you closed the first-run checklist on Home
 ]);
 const PREFIX = 'pref:';
 const MAX_BYTES = 20 * 1024;

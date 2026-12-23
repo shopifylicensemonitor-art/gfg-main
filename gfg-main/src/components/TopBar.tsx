@@ -7,6 +7,7 @@ import { navigateToRoute } from '@/lib/router';
 import { useLocation } from 'react-router-dom';
 import { findNavItem } from '@/lib/navigation';
 import { loadCurrentUser, type CurrentUser } from '@/lib/currentUser';
+import { UserPhoto } from '@/components/UserPhoto';
 
 interface TopBarProps {
   onOpenSidebar: () => void;
@@ -83,11 +84,6 @@ export function TopBar({ onOpenSidebar, onOpenSearch }: TopBarProps) {
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
-
-  const getInitials = (name: string) => {
-    if (!name) return 'A';
-    return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
-  };
 
   const handleOpenProfile = () => {
     setShowProfileMenu(false);
@@ -262,15 +258,7 @@ export function TopBar({ onOpenSidebar, onOpenSearch }: TopBarProps) {
           >
             {user ? (
               <>
-                <div className="h-8 w-8 rounded-full overflow-hidden shadow-sm ring-1 ring-border shrink-0">
-                  {user.picture ? (
-                    <img src={user.picture} alt={user.name} className="h-full w-full object-cover" />
-                  ) : (
-                    <div className="h-full w-full bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center text-[11px] font-bold text-white">
-                      {getInitials(user.name)}
-                    </div>
-                  )}
-                </div>
+                <UserPhoto name={user.name} src={user.picture} />
                 <span className="hidden text-xs font-semibold text-foreground md:block truncate max-w-[100px]">
                   {user.name}
                 </span>

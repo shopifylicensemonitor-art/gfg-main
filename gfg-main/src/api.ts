@@ -70,6 +70,71 @@ export interface VerifyResponse {
   summary: { total: number; valid: number; risky: number; invalid: number; duplicates: number };
 }
 
+export interface DashboardSender {
+  id: number;
+  email: string;
+  display_name: string;
+  type: string;
+  status: string;
+  daily_sent: number;
+  daily_limit: number;
+  /** Today's limit: lower than daily_limit while the mailbox warms up. */
+  today_limit: number;
+  ramp_day: number | null;
+  ramp_days: number;
+  next_send_at: string | null;
+  /** Emails queued on this mailbox in campaigns that are sending. */
+  waiting: number;
+  /** What stops it from sending, from its latest attempt. */
+  problem: 'signin' | 'limit' | 'connection' | null;
+}
+
+export interface DashboardCampaign {
+  id: number;
+  name: string;
+  status: string;
+  total_contacts: number;
+  sent: number;
+  waiting: number;
+  failed: number;
+  replied: number;
+  /** People who got the first email. */
+  reached: number;
+  followups_waiting: number;
+  /** Something has been due for half an hour and nothing explains the wait. */
+  stuck: boolean;
+}
+
+export interface DashboardSend {
+  id: number;
+  recipient_email: string;
+  status: string;
+  error: string | null;
+  campaign_name: string | null;
+  account_email: string | null;
+  at: string | null;
+}
+
+export interface DashboardData {
+  stats: {
+    pending: number;
+    unread_replies: number;
+    /** Emails you can still send today across all mailboxes. */
+    room_today: number;
+    opens: number;
+    clicks: number;
+  };
+  time_zone: string;
+  /** The last 7 days in your time zone, oldest first; the last one is today. */
+  daily: { date: string; sent: number; failed: number }[];
+  last_failure: string | null;
+  senders: DashboardSender[];
+  progress: DashboardCampaign[];
+  latest: DashboardSend[];
+  auto_paused: { detail: string; at: string | null } | null;
+  setup: { mailbox: boolean; contacts: boolean; campaign: boolean };
+}
+
 export interface SearchResults {
   campaigns: { id: number; name: string; status: string }[];
   lists: { list_name: string; count: number }[];
@@ -396,23 +461,8 @@ async function apiFetch<T>(endpoint: string, options: RequestInit = {}): Promise
 
 export const api = {
   // Accounts
-  getDashboardData: () => apiFetch<{
-    stats: {
-      today_sent: number;
-      active_accounts: number;
-      pending: number;
-      active_campaigns: number;
-      failed: number;
-    };
-    campaigns: Campaign[];
-    queue: {
-      id: number;
-      recipient_email: string;
-      campaign_name: string | null;
-      account_email: string | null;
-      status: string;
-    }[];
-  }>('/api/dashboard'),
+  /** Days are counted in the time zone saved in Settings, or this device's if none is saved. */
+  getDashboardData: () => apiFetch<DashboardData>(`/api/dashboard?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone || '')}`),
   getAccounts: () => apiFetch<Account[]>('/api/accounts'),
   getAuthUrl: () => apiFetch<{ url: string }>('/api/accounts/auth-url', { method: 'POST' }),
   deleteAccount: (id: number) => apiFetch<{ success: boolean }>(`/api/accounts/${id}`, { method: 'DELETE' }),
@@ -517,7 +567,7 @@ export const api = {
   addManualSends: (items: { client_id?: string; method: string; recipient_count: number; subject?: string; detail?: string; sent_at?: string }[]) =>
     apiFetch<{ success: boolean; added: number }>('/api/manual-sends', { method: 'POST', body: JSON.stringify({ items }) }),
   deleteManualSend: (id: number) => apiFetch<{ success: boolean }>(`/api/manual-sends/${id}`, { method: 'DELETE' }),
-  retryProcessing: (id: number) => apiFetch<{ success: boolean; processing_started?: boolean; processing_error?: string }>(`/api/campaigns/${id}/retry-processing`, { method: 'POST' }),
+  retryProcessing: (id: number) => apiFetch<{ success: boolean; processing_started?: boolean; processing_error?: string; sent?: number; failed?: number; send_error?: string | null }>(`/api/campaigns/${id}/retry-processing`, { method: 'POST' }),
   retryAll: (id: number, opts?: { max_iterations?: number; max_seconds?: number }) => apiFetch<{ success: boolean; processed_count?: number; remaining_pending?: number; iterations?: number; processing_error?: string }>(`/api/campaigns/${id}/retry-all`, { method: 'POST', body: JSON.stringify(opts || {}) }),
   pauseCampaign: (id: number) => apiFetch<{ success: boolean }>(`/api/campaigns/${id}/pause`, { method: 'POST' }),
   resumeCampaign: (id: number) => apiFetch<{ success: boolean }>(`/api/campaigns/${id}/resume`, { method: 'POST' }),

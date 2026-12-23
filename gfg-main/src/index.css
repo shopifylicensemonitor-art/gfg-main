@@ -31,7 +31,12 @@ html, body {
 
 @layer base {
   :root {
+    /* Chart series: checked for colour-blind separation and 3:1 contrast in both themes. */
+    --chart-sent: 239 84% 57%;
+    --chart-failed: 350 89% 60%;
     /* Warm parchment light mode */
+    /* Indigo for words and small icons (links, the active menu item). */
+    --link: 239 84% 57%;
     --background: 220 14% 96%;
     --foreground: 222 47% 11%;
 
@@ -86,6 +91,9 @@ html, body {
   }
 
   .dark {
+    --chart-sent: 239 84% 67%;
+    --chart-failed: 350 89% 60%;
+    --link: 239 84% 74%;
     --background: 222 47% 3%;
     --foreground: 210 40% 96%;
 

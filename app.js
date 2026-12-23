@@ -26,6 +26,7 @@ const path = require('path');
 const { getDb } = require('./db');
 const { requireAuth, requireAdmin } = require('./middleware/session');
 const { ownerId } = require('./lib/ownership');
+const { homeData } = require('./lib/dashboard');
 const logger = require('./logger');
 const rateLimit = require('express-rate-limit');
 
@@ -164,13 +165,13 @@ app.get('/api/dashboard', generalLimiter, requireAuth, async (req, res) => {
     const trackingRow = await one('SELECT COALESCE(SUM(opens_count), 0) as opens, COALESCE(SUM(clicks_count), 0) as clicks FROM queue WHERE user_id = ?', { opens: 0, clicks: 0 });
 
     const stats = {
-      today_sent: totalSentRow.today_sent || 0,
-      active_accounts: activeAccountsRow.active_accounts || 0,
-      pending: queueRow.pending || 0,
-      active_campaigns: campaignsRow.active || 0,
-      failed: failedRow.failed || 0,
-      opens: trackingRow.opens || 0,
-      clicks: trackingRow.clicks || 0,
+      today_sent: Number(totalSentRow.today_sent) || 0,
+      active_accounts: Number(activeAccountsRow.active_accounts) || 0,
+      pending: Number(queueRow.pending) || 0,
+      active_campaigns: Number(campaignsRow.active) || 0,
+      failed: Number(failedRow.failed) || 0,
+      opens: Number(trackingRow.opens) || 0,
+      clicks: Number(trackingRow.clicks) || 0,
     };
 
     const campaigns = await db.prepare(`
@@ -195,30 +196,13 @@ app.get('/api/dashboard', generalLimiter, requireAuth, async (req, res) => {
       LIMIT 10
     `).all(uid);
 
-    // Progress of campaigns that are sending or paused, per campaign.
-    const progress = await db.prepare(`
-      SELECT c.id, c.name, c.status, c.total_contacts,
-             SUM(CASE WHEN q.status = 'sent' THEN 1 ELSE 0 END) AS sent,
-             SUM(CASE WHEN q.status IN ('pending', 'sending') THEN 1 ELSE 0 END) AS waiting,
-             SUM(CASE WHEN q.status = 'failed' THEN 1 ELSE 0 END) AS failed,
-             (SELECT COUNT(*) FROM campaign_recipients r WHERE r.campaign_id = c.id AND r.status = 'replied') AS replied
-      FROM campaigns c
-      LEFT JOIN queue q ON q.campaign_id = c.id
-      WHERE c.user_id = ? AND c.status IN ('sending', 'paused')
-      GROUP BY c.id
-      ORDER BY c.id DESC
-      LIMIT 10
-    `).all(uid);
-
-    const senders = await db.prepare(`
-      SELECT id, email, display_name, type, status, daily_sent, daily_limit, next_send_at
-      FROM accounts WHERE user_id = ? ORDER BY id
-    `).all(uid);
-
     const unread = await one('SELECT COUNT(*) AS n FROM inbox_messages WHERE user_id = ? AND COALESCE(is_read, 0) = 0', { n: 0 });
     stats.unread_replies = Number(unread.n) || 0;
 
-    res.json({ stats, campaigns, queue, progress, senders });
+    const { room_today, ...home } = await homeData(db, uid, { browserZone: req.query.tz });
+    stats.room_today = room_today;
+
+    res.json({ stats, campaigns, queue, ...home });
   } catch (err) {
     res.status(err.status || 500).json({ error: err.message });
   }

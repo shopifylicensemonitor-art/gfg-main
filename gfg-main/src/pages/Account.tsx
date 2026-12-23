@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { SEO } from '@/components/SEO';
+import { UserPhoto } from '@/components/UserPhoto';
 import { UsageBar } from '@/components/ui/usage-bar';
 import { PageHeading } from '@/components/PageHeader';
 import { Button } from '@/components/ui/button';
@@ -152,9 +153,7 @@ export default function Account() {
 
         <Section title="Profile">
           <form onSubmit={saveProfile} className="grid gap-4 sm:grid-cols-[auto_1fr] sm:items-start">
-            <div className="h-16 w-16 rounded-full overflow-hidden ring-1 ring-border bg-muted flex items-center justify-center text-lg font-bold text-muted-foreground">
-              {picture ? <img src={picture} alt="" className="h-full w-full object-cover" /> : (name || '?').slice(0, 1).toUpperCase()}
-            </div>
+            <UserPhoto name={name} src={picture} className="h-16 w-16 text-lg" />
             <div className="space-y-3">
               <label className="block text-xs font-semibold text-muted-foreground">
                 Name

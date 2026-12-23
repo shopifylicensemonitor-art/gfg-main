@@ -9,12 +9,12 @@ const isUnder = (path: string, base: string) => path === base || path.startsWith
 
 
 const tabClass = (active: boolean) =>
-  `flex flex-col items-center justify-center gap-0.5 py-2 px-3 min-w-[64px] relative transition-all active:scale-95 ${active ? 'text-primary' : 'text-muted-foreground'}`;
+  `flex flex-col items-center justify-center gap-0.5 py-2 px-3 min-w-[64px] relative transition-all active:scale-95 ${active ? 'text-link' : 'text-muted-foreground'}`;
 
 function TabInner({ icon: Icon, label, active }: { icon: NavItem['icon']; label: string; active: boolean }) {
   return (
     <>
-      {active && <span className="absolute top-1 left-1/2 -translate-x-1/2 w-5 h-0.5 bg-primary rounded-full" />}
+      {active && <span className="absolute top-1 left-1/2 -translate-x-1/2 w-5 h-0.5 bg-link rounded-full" />}
       <Icon className={`h-5 w-5 ${active ? 'scale-110' : ''}`} />
       <span className={`text-[10px] leading-tight ${active ? 'font-bold' : 'font-medium'}`}>{label}</span>
     </>
@@ -41,7 +41,7 @@ export const MobileBottomNav = memo(function MobileBottomNav() {
         to={item.path}
         onClick={() => setShowMore(false)}
         className={`flex flex-col items-center gap-1.5 py-3 px-2 rounded-xl transition-all active:scale-95 ${
-          isActive ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
+          isActive ? 'bg-primary/10 text-link' : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
         }`}
       >
         <Icon className="h-5 w-5" />

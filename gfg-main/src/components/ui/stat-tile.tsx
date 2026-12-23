@@ -35,7 +35,7 @@ export function StatTile({ label, value, hint, icon: Icon, tone = "default", onC
       type={onClick ? "button" : undefined}
       onClick={onClick}
       className={cn(
-        "rounded-xl border border-border bg-card p-3 sm:p-4 text-left",
+        "flex flex-col rounded-xl border border-border bg-card p-3 sm:p-4 text-left",
         onClick && "transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         className,
       )}

@@ -1,5 +1,6 @@
 import { memo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { LogoMark } from '@/components/LogoMark';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { ChevronLeft, ChevronRight, ChevronDown, X, Plus } from 'lucide-react';
 import { ADMIN_ITEM, PUBLIC_LINKS, visibleGroups, type NavItem } from '@/lib/navigation';
@@ -33,12 +34,12 @@ export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onTog
         aria-current={isActive ? 'page' : undefined}
         className={`group flex items-center gap-3 rounded-lg px-3 ${small ? 'py-1.5 text-[12px]' : 'py-2 text-[13px]'} font-medium transition-colors relative ${
           isActive
-            ? 'bg-primary/10 text-primary font-semibold'
+            ? 'bg-primary/10 text-link font-semibold'
             : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground'
         } ${collapsed ? 'justify-center' : ''}`}
       >
-        {isActive && <span className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 bg-primary rounded-r-full" />}
-        <Icon className={`${small ? 'h-4 w-4' : 'h-[18px] w-[18px]'} shrink-0 ${isActive ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground'}`} />
+        {isActive && <span className="absolute left-0 top-1/2 -translate-y-1/2 w-[3px] h-5 bg-link rounded-r-full" />}
+        <Icon className={`${small ? 'h-4 w-4' : 'h-[18px] w-[18px]'} shrink-0 ${isActive ? 'text-link' : 'text-muted-foreground group-hover:text-foreground'}`} />
         {!collapsed && <span className="truncate">{item.label}</span>}
       </Link>
     );
@@ -48,10 +49,7 @@ export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onTog
     <div className="flex flex-col h-full">
       {/* Brand */}
       <div className={`flex items-center ${collapsed ? 'justify-center' : 'gap-3'} px-4 py-4 border-b border-sidebar-border`}>
-        <div className="h-9 w-9 rounded-lg overflow-hidden bg-card shrink-0 flex items-center justify-center">
-          <img src="/logo-light.jpg" alt="Peak Xender" className="h-full w-full object-contain dark:hidden" />
-          <img src="/logo-dark.jpg" alt="Peak Xender" className="h-full w-full object-contain hidden dark:block" />
-        </div>
+        <LogoMark alt="Peak Xender" />
         {!collapsed && (
           <div className="flex flex-col -space-y-0.5 min-w-0">
             <span className="text-base font-extrabold tracking-tight text-foreground">Peak Xender</span>

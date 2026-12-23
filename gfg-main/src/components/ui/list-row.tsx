@@ -15,6 +15,8 @@ export interface RowAction {
 export interface ListRowProps {
   title: React.ReactNode;
   subtitle?: React.ReactNode;
+  /** Under the text, e.g. a progress bar. */
+  below?: React.ReactNode;
   /** Something on the left: an icon, avatar or status dot. */
   leading?: React.ReactNode;
   /** Shown on the right on every screen (e.g. a status pill). */
@@ -31,7 +33,7 @@ export interface ListRowProps {
  * List row: main text, small second line, a status on the right, a "⋯" menu.
  * From tablet up, extra columns (meta) appear between the text and the status.
  */
-export function ListRow({ title, subtitle, leading, trailing, meta, actions, onClick, className }: ListRowProps) {
+export function ListRow({ title, subtitle, below, leading, trailing, meta, actions, onClick, className }: ListRowProps) {
   const clickable = Boolean(onClick);
   return (
     <div
@@ -48,7 +50,7 @@ export function ListRow({ title, subtitle, leading, trailing, meta, actions, onC
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); onClick?.(); }}
-            className="block max-w-full truncate text-left text-sm font-medium text-foreground focus-visible:outline-none focus-visible:underline"
+            className="block min-h-0 max-w-full truncate text-left text-sm font-medium text-foreground focus-visible:outline-none focus-visible:underline"
           >
             {title}
           </button>
@@ -56,6 +58,7 @@ export function ListRow({ title, subtitle, leading, trailing, meta, actions, onC
           <p className="truncate text-sm font-medium text-foreground">{title}</p>
         )}
         {subtitle && <p className="truncate text-xs text-muted-foreground mt-0.5">{subtitle}</p>}
+        {below}
       </div>
       {meta && meta.length > 0 && (
         <div className="hidden md:flex items-center gap-6 text-sm text-muted-foreground tabular-nums">
