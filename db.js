@@ -375,8 +375,15 @@ function createSqliteAdapter() {
       },
     };
 
+    /** Save now, and make that the last good copy too. */
+    async function saveWithBackup() {
+      scheduleSave();
+      await flushSave();
+      try { fs.copyFileSync(DB_PATH, backupPath); } catch (err) { console.warn('SQLite backup skipped:', err.message); }
+    }
+
     // Expose flushSave as `save` for compatibility (returns a Promise)
-    return { rawDb, wrapped, save: flushSave };
+    return { rawDb, wrapped, save: flushSave, saveWithBackup };
   })();
 }
 
@@ -739,6 +746,7 @@ const PG_DDL = `
 // ============================================================================
 
 const { applyOwnershipSchema, claimLegacyData } = require('./lib/ownership');
+const { encryptSavedSecrets } = require('./lib/secrets');
 
 /** Give data from before accounts existed to the first admin (runs once). */
 async function runLegacyClaim(db) {
@@ -747,6 +755,16 @@ async function runLegacyClaim(db) {
     if (result.migrated) console.log('Existing data moved into the admin account', JSON.stringify(result.moved));
   } catch (err) {
     console.error('Moving existing data into the admin account failed:', err.message);
+  }
+}
+
+/** Encrypt passwords and keys that aren't yet. Returns how many changed. */
+async function runEncryption(db) {
+  try {
+    return await encryptSavedSecrets(db);
+  } catch (err) {
+    console.error('Encrypting saved passwords and keys failed:', err.message);
+    return 0; // they still work as they are; the next start tries again
   }
 }
 
@@ -815,6 +833,7 @@ ready = (async () => {
       } catch (_) {}
       await applyOwnershipSchema(adapter, true);
       await runLegacyClaim(adapter);
+      await runEncryption(adapter);
       console.log('PostgreSQL database initialised successfully.');
       return adapter;
     } catch (err) {
@@ -834,7 +853,7 @@ ready = (async () => {
   // Fallback to SQLite if Postgres is disabled, unavailable, or misconfigured.
   {
     console.log('Using local SQLite database...');
-    const { wrapped } = await createSqliteAdapter();
+    const { wrapped, saveWithBackup } = await createSqliteAdapter();
     await wrapped.exec(SQLITE_DDL);
     try {
       await wrapped.exec("ALTER TABLE accounts ADD COLUMN daily_limit INTEGER DEFAULT 450;");
@@ -927,6 +946,11 @@ ready = (async () => {
     } catch (_) {}
     await applyOwnershipSchema(wrapped, false);
     await runLegacyClaim(wrapped);
+    if (await runEncryption(wrapped)) {
+      // A SQLite file keeps overwritten text until it is rebuilt.
+      await wrapped.exec('VACUUM');
+      await saveWithBackup();
+    }
     console.log('SQLite database initialised successfully.');
     return wrapped;
   }

@@ -26,6 +26,7 @@ const jwt = require('jsonwebtoken');
 const { ownerId, requireOwned } = require('../lib/ownership');
 const { loadLimits } = require('../lib/limits');
 const { recordEvent } = require('../lib/events');
+const { encrypt, decrypt } = require('../lib/secrets');
 
 // Every /:id route below works only on a mailbox the signed-in user owns.
 router.param('id', requireOwned('accounts', { notFound: 'Account not found.' }));
@@ -89,29 +90,40 @@ function getOAuth2Client(req) {
   return createOAuth2Client(redirectUri);
 }
 
+/** A mailbox's password or Google key, unlocked. They are saved encrypted. */
+function mailboxSecret(account, column) {
+  try {
+    return decrypt(account[column]);
+  } catch (_) {
+    throw new Error(`The saved sign-in for ${account.email} can't be read any more. Connect this mailbox again.`);
+  }
+}
+
 /**
  * Refresh the access token for an account if it has expired.
- * Returns the (possibly refreshed) access_token.
+ * Returns the (possibly refreshed) access token, ready to use.
  */
 async function ensureFreshToken(account) {
   if (!account) throw new Error('No account provided to ensureFreshToken');
   const now = Date.now();
   const expiry = account.token_expiry ? Number(account.token_expiry) : 0;
-  
+  const accessToken = mailboxSecret(account, 'access_token');
+  const refreshToken = mailboxSecret(account, 'refresh_token');
+
   // If access_token exists and token_expiry is valid in the future (with 1-min buffer), reuse access_token
-  if (account.access_token && expiry && now < expiry - 60000) {
-    return account.access_token;
+  if (accessToken && expiry && now < expiry - 60000) {
+    return accessToken;
   }
 
   // If no refresh_token is saved, fallback to access_token if present
-  if (!account.refresh_token) {
-    if (account.access_token) return account.access_token;
+  if (!refreshToken) {
+    if (accessToken) return accessToken;
     throw new Error(`Account ${account.email} has no refresh token. Please reconnect this account via Google OAuth.`);
   }
 
   try {
     const oauth2 = getOAuth2Client();
-    oauth2.setCredentials({ refresh_token: account.refresh_token });
+    oauth2.setCredentials({ refresh_token: refreshToken });
 
     let tokenResult;
     if (typeof oauth2.refreshAccessToken === 'function') {
@@ -123,7 +135,7 @@ async function ensureFreshToken(account) {
 
     const newAccessToken = typeof tokenResult === 'string'
       ? tokenResult
-      : tokenResult?.token || tokenResult?.access_token || account.access_token;
+      : tokenResult?.token || tokenResult?.access_token || accessToken;
     const newExpiry = tokenResult?.res?.data?.expiry_date || tokenResult?.expiry_date || account.token_expiry || (Date.now() + 3600 * 1000);
 
     if (!newAccessToken) {
@@ -136,12 +148,12 @@ async function ensureFreshToken(account) {
       SET access_token  = ?,
           token_expiry  = ?
       WHERE id = ?
-    `).run(newAccessToken, newExpiry, account.id);
+    `).run(encrypt(newAccessToken), newExpiry, account.id);
 
     return newAccessToken;
   } catch (err) {
-    if (account.access_token) {
-      return account.access_token;
+    if (accessToken) {
+      return accessToken;
     }
     throw err;
   }
@@ -164,7 +176,7 @@ function createSmtpTransport(account) {
       secure: security.secure, // true = SSL/TLS (465), false = STARTTLS (587)
       auth: {
         user: account.smtp_user,
-        pass: account.smtp_pass,
+        pass: mailboxSecret(account, 'smtp_pass'),
       },
       // Enable pooling to avoid reconnect on every send
       pool: true,
@@ -181,7 +193,7 @@ function createSmtpTransport(account) {
       host: account.smtp_host,
       port: security.port,
       secure: security.secure,
-      auth: { user: account.smtp_user, pass: account.smtp_pass },
+      auth: { user: account.smtp_user, pass: mailboxSecret(account, 'smtp_pass') },
     });
   }
 }
@@ -276,12 +288,12 @@ router.get('/callback', async (req, res) => {
             status        = 'active',
             type          = 'oauth'
         WHERE id = ? AND user_id = ?
-      `).run(tokens.access_token, tokens.refresh_token, tokens.expiry_date, existing.id, userId);
+      `).run(encrypt(tokens.access_token), encrypt(tokens.refresh_token), tokens.expiry_date, existing.id, userId);
     } else {
       await db.prepare(`
         INSERT INTO accounts (email, access_token, refresh_token, token_expiry, type, user_id)
         VALUES (?, ?, ?, ?, 'oauth', ?)
-      `).run(email, tokens.access_token, tokens.refresh_token, tokens.expiry_date, userId);
+      `).run(email, encrypt(tokens.access_token), encrypt(tokens.refresh_token), tokens.expiry_date, userId);
     }
     await recordEvent(db, userId, existing ? 'mailbox.reconnected' : 'mailbox.connected', email);
 
@@ -580,12 +592,12 @@ router.post('/smtp', async (req, res) => {
         SET type = 'smtp', smtp_host = ?, smtp_port = ?, smtp_user = ?, smtp_pass = ?,
             smtp_secure = ?, display_name = COALESCE(?, display_name), status = 'active'
         WHERE id = ? AND user_id = ?
-      `).run(host, security.port, user, pass, security.secure ? 1 : 0, display_name || '', existing.id, userId);
+      `).run(host, security.port, user, encrypt(pass), security.secure ? 1 : 0, display_name || '', existing.id, userId);
     } else {
       await db.prepare(`
         INSERT INTO accounts (email, type, smtp_host, smtp_port, smtp_user, smtp_pass, smtp_secure, display_name, user_id)
         VALUES (?, 'smtp', ?, ?, ?, ?, ?, ?, ?)
-      `).run(email, host, security.port, user, pass, security.secure ? 1 : 0, display_name || '', userId);
+      `).run(email, host, security.port, user, encrypt(pass), security.secure ? 1 : 0, display_name || '', userId);
     }
     transportCache.delete(String(existing ? existing.id : ''));
     await recordEvent(db, userId, existing ? 'mailbox.reconnected' : 'mailbox.connected', email);
@@ -596,13 +608,20 @@ router.post('/smtp', async (req, res) => {
   }
 });
 
-/** Delete an account. */
+/**
+ * Remove a mailbox, and its password or Google keys with it. Its emails stay in
+ * the history without a mailbox (Postgres won't delete one they still point
+ * to); the worker marks the ones still waiting as failed.
+ */
 router.delete('/:id', async (req, res) => {
   try {
     const db = await getDb();
     const userId = ownerId(req);
     const acct = await db.prepare('SELECT email FROM accounts WHERE id = ? AND user_id = ?').get(req.params.id, userId);
-    await db.prepare('DELETE FROM accounts WHERE id = ? AND user_id = ?').run(req.params.id, userId);
+    await db.transaction(async (tx) => {
+      await tx.prepare('UPDATE queue SET account_id = NULL WHERE account_id = ?').run(req.params.id);
+      await tx.prepare('DELETE FROM accounts WHERE id = ? AND user_id = ?').run(req.params.id, userId);
+    })();
     transportCache.delete(String(req.params.id));
     await recordEvent(db, userId, 'mailbox.removed', acct ? acct.email : '');
     res.json({ success: true });

@@ -348,7 +348,7 @@ export default function Tracker() {
                   <p className="text-[10px] text-muted-foreground/60 max-w-xs mt-1 leading-normal">
                     {searchQuery.trim() || typeFilter !== 'all'
                       ? "Try tweaking your search terms or filters."
-                      : "Outreach history logs appear here automatically as soon as you trigger client-side sending from the Home page."}
+                      : "Emails you open in your own mail app from Quick Send appear here."}
                   </p>
                 </div>
               )}
@@ -358,7 +358,7 @@ export default function Tracker() {
             <div className="flex items-center gap-2 text-[10px] text-muted-foreground/80 bg-muted/20 border border-border/10 p-2.5 rounded-lg select-none shrink-0 leading-normal">
               <AlertCircle className="h-4 w-4 text-primary shrink-0" />
               <span>
-                <strong>Note</strong>: Sent history tracking relies entirely on local storage in your browser for absolute data privacy. It registers a log whenever you click a mailto link or trigger a BCC batch.
+                <strong>Note</strong>: This list is kept only in this browser, so clearing browser data removes it. An email is added when you open it in your mail app, on its own or in a BCC batch.
               </span>
             </div>
           </div>

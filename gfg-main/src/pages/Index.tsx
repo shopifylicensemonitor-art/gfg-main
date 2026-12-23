@@ -1207,15 +1207,12 @@ const Index = () => {
     <AppShell>
       <SEO
         title="Dashboard - Cold Email Personalization & Bulk Sender"
-        description="Lightning-fast bulk email outreach and personalization tool. Paste lists, set custom placeholders (name, store, sname), and generate mailto links inside your browser. 100% private, client-side execution."
+        description="Paste a list, write one email with placeholders (name, store, sname), and send it from your own mail app or a connected mailbox."
         noindex={true}
         keywords={[
           'free bulk email generator',
-          'client-side bulk email sender',
-          'local browser email outreach tool',
           'cold email personalization generator',
           'mailto bulk generator',
-          'private cold outreach builder',
           'Peak Xender dashboard'
         ]}
         schema={{
@@ -1223,7 +1220,7 @@ const Index = () => {
           '@type': 'WebApplication',
           'name': 'Peak Xender',
           'alternateName': 'Peak Xender Bulk Email Outreach Tool',
-          'description': 'Lightning-fast bulk email outreach and personalization tool designed for speed and simplicity. 100% client-side and privacy-focused, running entirely in your browser.',
+          'description': 'Bulk email outreach and personalization tool designed for speed and simplicity.',
           'applicationCategory': 'BusinessApplication, CommunicationApplication',
           'operatingSystem': 'All (Web, Windows, macOS, Linux, iOS, Android)',
           'browserRequirements': 'Requires HTML5, LocalStorage, Web Workers, and JavaScript support.',
@@ -1235,7 +1232,6 @@ const Index = () => {
           'featureList': [
             'Bulk email parser and validation',
             'Dynamic variable replacement ({name}, {store}, {sname})',
-            '100% Client-side processing and strict privacy focus',
             'Live activity dashboard tracking sent emails',
             'Fast CSV and TXT email list upload support',
             'Save and reuse personalized email outreach templates'

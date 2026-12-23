@@ -9,47 +9,7 @@ const express = require('express');
 const router = express.Router();
 const { getDb } = require('../db');
 const logger = require('../logger');
-
-// Secure AES-256-GCM encryption helpers for API keys stored in DB
-const crypto = require('crypto');
-// Use an explicit env var for the encryption key if provided, otherwise fall back to JWT_SECRET for compatibility.
-// In production, set AI_ENCRYPTION_KEY (a strong secret) to avoid relying on JWT_SECRET.
-const KEY_SOURCE = process.env.AI_ENCRYPTION_KEY || process.env.JWT_SECRET || 'dev-fallback-ai-encryption-key';
-const MASTER_KEY = crypto.createHash('sha256').update(String(KEY_SOURCE)).digest(); // 32 bytes
-
-function encryptKey(key) {
-  if (!key) return '';
-  try {
-    const iv = crypto.randomBytes(12); // 96-bit nonce for GCM
-    const cipher = crypto.createCipheriv('aes-256-gcm', MASTER_KEY, iv);
-    const encrypted = Buffer.concat([cipher.update(Buffer.from(key, 'utf-8')), cipher.final()]);
-    const tag = cipher.getAuthTag();
-    // Store as: ENC:<ivHex>:<tagHex>:<cipherHex>
-    return `ENC:${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
-  } catch (err) {
-    logger.error({ err }, 'encryptKey failed');
-    return '';
-  }
-}
-
-function decryptKey(encKey) {
-  if (!encKey) return '';
-  if (!encKey.startsWith('ENC:')) return encKey; // legacy plain text
-  try {
-    const parts = encKey.split(':');
-    if (parts.length !== 4) return '';
-    const iv = Buffer.from(parts[1], 'hex');
-    const tag = Buffer.from(parts[2], 'hex');
-    const cipherText = Buffer.from(parts[3], 'hex');
-    const decipher = crypto.createDecipheriv('aes-256-gcm', MASTER_KEY, iv);
-    decipher.setAuthTag(tag);
-    const decrypted = Buffer.concat([decipher.update(cipherText), decipher.final()]);
-    return decrypted.toString('utf-8');
-  } catch (err) {
-    logger.error({ err }, 'decryptKey failed');
-    return '';
-  }
-}
+const { encrypt, decrypt } = require('../lib/secrets');
 
 function maskKey(key) {
   if (!key) return '';
@@ -59,6 +19,16 @@ function maskKey(key) {
 
 const { ownerId } = require('../lib/ownership');
 const { assertPublicUrl } = require('../lib/safeUrl');
+
+/** The saved AI key, or '' when it can't be read any more (AI Settings then asks for it again). */
+function savedKey(row) {
+  try {
+    return decrypt(row.api_key_encrypted) || '';
+  } catch (err) {
+    logger.error({ err, userId: row.user_id }, 'The saved AI key could not be read');
+    return '';
+  }
+}
 
 /** Helper: this account's AI configuration (each account brings its own key). */
 async function getActiveAIConfig(userId) {
@@ -70,7 +40,7 @@ async function getActiveAIConfig(userId) {
   return {
     id: row.id,
     provider: row.provider,
-    apiKey: decryptKey(row.api_key_encrypted),
+    apiKey: savedKey(row),
     baseUrl: row.base_url.replace(/\/+$/, ''), // strip trailing slash
     model: row.model,
   };
@@ -171,7 +141,8 @@ router.get('/config', async (req, res) => {
 
 /** POST /api/ai/config â€” Save/update AI provider config */
 router.post('/config', async (req, res) => {
-  const { provider, apiKey, baseUrl, model } = req.body;
+  const { provider, baseUrl, model } = req.body;
+  const apiKey = String(req.body.apiKey || '').trim();
   if (!apiKey) {
     return res.status(400).json({ error: 'API Key is required.' });
   }
@@ -186,7 +157,7 @@ router.post('/config', async (req, res) => {
     } catch (urlErr) {
       return res.status(400).json({ error: urlErr.message });
     }
-    const encKey = encryptKey(apiKey.trim());
+    const encKey = encrypt(apiKey);
 
     const existing = await db.prepare('SELECT id FROM ai_config WHERE user_id = ? ORDER BY id DESC LIMIT 1').get(userId);
     if (existing) {

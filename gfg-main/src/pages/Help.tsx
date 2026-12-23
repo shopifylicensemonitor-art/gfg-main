@@ -32,7 +32,7 @@ export default function Help() {
                       'name': 'Is my data uploaded to any server?',
                       'acceptedAnswer': {
                         '@type': 'Answer',
-                        'text': 'No. All processing happens 100% client-side. No data ever leaves your machine.'
+                        'text': 'Yes. Your contacts, campaigns and mailboxes are kept in your account on our server, so a campaign carries on while your computer is off. The list you are working on in Quick Send is saved there too. The Privacy Policy says what we keep and how to delete it.'
                       }
                     },
                     {
@@ -72,7 +72,7 @@ export default function Help() {
                       'name': 'How long is analytics data stored?',
                       'acceptedAnswer': {
                         '@type': 'Answer',
-                        'text': 'Daily activity is stored for 37 days (30 days for the monthly view + 7-day buffer). Older data is automatically pruned.'
+                        'text': 'Quick Send keeps its daily counts in your browser for about two months, and the list of emails you opened until you clear it. Campaign results are kept in your account until you delete them.'
                       }
                     },
                     {
@@ -337,7 +337,7 @@ export default function Help() {
                                     <p>Donut chart with your top active days and percentage breakdown over 30 days.</p>
                                 </div>
                             </div>
-                            <p className="text-xs text-muted-foreground/70">Analytics data is stored locally for 37 days and automatically pruned.</p>
+                            <p className="text-xs text-muted-foreground/70">These counts are kept in this browser for about two months.</p>
                         </CardContent>
                     </Card>
                 </section>
@@ -460,7 +460,7 @@ export default function Help() {
                                 </div>
                                 <div>
                                     <h4 className="font-bold">Sent status resets</h4>
-                                    <p className="text-muted-foreground">Clearing browser data or using incognito resets all data. Peak Xender stores everything locally.</p>
+                                    <p className="text-muted-foreground">Quick Send keeps its sent marks in this browser, so clearing browser data or using a private window resets them. Campaigns aren't affected.</p>
                                 </div>
                             </div>
                         </CardContent>
@@ -479,7 +479,7 @@ export default function Help() {
                         <CardContent className="pt-4 space-y-4 text-sm">
                             <div>
                                 <h4 className="font-bold">Is my data uploaded to any server?</h4>
-                                <p className="text-muted-foreground">No. All processing happens 100% client-side. No data ever leaves your machine.</p>
+                                <p className="text-muted-foreground">Yes. Your contacts, campaigns and mailboxes are kept in your account on our server, so a campaign carries on while your computer is off. The list you are working on in Quick Send is saved there too. The <Link to="/privacy" className="font-medium text-link hover:underline">Privacy Policy</Link> says what we keep and how to delete it.</p>
                             </div>
                             <div>
                                 <h4 className="font-bold">How is "Sent" status tracked?</h4>
@@ -499,7 +499,7 @@ export default function Help() {
                             </div>
                             <div>
                                 <h4 className="font-bold">How long is analytics data stored?</h4>
-                                <p className="text-muted-foreground">Daily activity is stored for 37 days (30 days for the monthly view + 7-day buffer). Older data is automatically pruned.</p>
+                                <p className="text-muted-foreground">Quick Send keeps its daily counts in your browser for about two months, and the list of emails you opened until you clear it. Campaign results are kept in your account until you delete them.</p>
                             </div>
                             <div>
                                 <h4 className="font-bold">Why were spaces showing as "+" in my emails?</h4>

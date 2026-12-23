@@ -6,7 +6,7 @@
 
 require('dotenv').config();
 
-// Ensure AI_ENCRYPTION_KEY is set in production to protect stored API keys.
+// AI_ENCRYPTION_KEY locks saved mailbox passwords, Google keys and AI keys (lib/secrets.js).
 if (process.env.NODE_ENV === 'production' && !process.env.AI_ENCRYPTION_KEY) {
   console.error('FATAL: AI_ENCRYPTION_KEY environment variable is required in production. Set AI_ENCRYPTION_KEY to a strong secret (use a KMS or env secret).');
   process.exit(1);
@@ -14,9 +14,9 @@ if (process.env.NODE_ENV === 'production' && !process.env.AI_ENCRYPTION_KEY) {
 
 if (!process.env.AI_ENCRYPTION_KEY) {
   if (!process.env.JWT_SECRET) {
-    console.warn('Warning: AI_ENCRYPTION_KEY and JWT_SECRET are both missing. Using dev fallbacks which are insecure.');
+    console.warn('Warning: AI_ENCRYPTION_KEY and JWT_SECRET are both missing. Nobody can sign in, and passwords and keys can\'t be saved.');
   } else {
-    console.warn('Warning: AI_ENCRYPTION_KEY not set; falling back to JWT_SECRET for key material. This is not recommended in production.');
+    console.warn('Warning: AI_ENCRYPTION_KEY not set; saved mailbox passwords and keys are locked with JWT_SECRET instead. Not recommended in production.');
   }
 }
 

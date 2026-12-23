@@ -9,7 +9,7 @@ export function Footer() {
         <div className="space-y-3 text-center md:text-left">
           <p className="text-sm font-semibold tracking-tight text-foreground/90">Peak Xender</p>
           <p className="text-xs text-muted-foreground max-w-xs mx-auto md:mx-0 leading-relaxed">
-            Lightning-fast bulk email outreach tool designed for speed and simplicity. 100% client-side and privacy-focused.
+            Bulk email outreach tool designed for speed and simplicity.
           </p>
           <p className="text-[10px] text-muted-foreground/60 pt-2">
             Accelerated email outreach v3.4.0

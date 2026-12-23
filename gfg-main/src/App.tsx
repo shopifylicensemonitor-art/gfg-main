@@ -89,7 +89,8 @@ const App = () => {
   useEffect(() => {
     initCapacitor();
     
-    // Initialize Microsoft Clarity tracking in production environments
+    // Microsoft Clarity shows how people use the pages. index.html hides the text on
+    // signed-in pages from it, as the Privacy Policy says.
     if (import.meta.env.PROD) {
       clarity.init(CLARITY_PROJECT_ID);
     }

@@ -10,8 +10,8 @@ const LINKS = [
   { label: 'Blog', to: '/blog' },
 ];
 
-/** Top of the public pages. On phones it is only the logo: the page's own button sits within thumb reach. */
-export function PublicHeader({ signedIn }: { signedIn: boolean }) {
+/** Top of the public pages. The home page has its own button on phones, within thumb reach, so there this is only the logo. */
+export function PublicHeader({ signedIn, buttonOnPhones = false }: { signedIn: boolean; buttonOnPhones?: boolean }) {
   return (
     <header className="z-40 bg-background lg:sticky lg:top-0 lg:border-b lg:border-border">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-6 px-4 sm:px-6">
@@ -24,7 +24,7 @@ export function PublicHeader({ signedIn }: { signedIn: boolean }) {
             <Link key={l.to} to={l.to} className="py-2 transition-colors hover:text-foreground">{l.label}</Link>
           ))}
         </nav>
-        <Button asChild variant="outline" className="hidden sm:inline-flex">
+        <Button asChild variant="outline" className={buttonOnPhones ? undefined : 'hidden sm:inline-flex'}>
           <Link to={signedIn ? '/dashboard' : '/login'}>{signedIn ? 'Open your dashboard' : 'Sign in'}</Link>
         </Button>
       </div>

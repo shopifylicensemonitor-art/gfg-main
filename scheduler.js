@@ -337,7 +337,7 @@ function reserveSend(db, item, planLimit) {
  * neither, so no follow-up gets lost. An email can't be taken back, so if the
  * database drops out for a moment this is tried again, never the sending.
  */
-async function recordSent(db, item, accountId, sent) {
+async function recordSent(db, item, sent) {
   const stepNumber = item.step_number || 1;
   const record = db.transaction(async (tx) => {
     const now = new Date().toISOString();
@@ -362,10 +362,11 @@ async function recordSent(db, item, accountId, sent) {
     const recipient = await tx.prepare('SELECT status FROM campaign_recipients WHERE campaign_id = ? AND recipient_email = ?').get(item.campaign_id, item.recipient_email);
     if (!recipient || recipient.status !== 'active') return;
     const dueAt = new Date(Date.now() + (nextStep.delay_seconds || 86400) * 1000).toISOString();
+    // From the same mailbox, unless it was removed while this email was on its way
     await tx.prepare(`
       INSERT INTO queue (campaign_id, recipient_email, account_id, status, scheduled_at, fields, step_number, campaign_step_id, in_reply_to, thread_id, user_id)
-      VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)
-    `).run(item.campaign_id, item.recipient_email, accountId, dueAt, item.fields, nextStep.step_number, nextStep.id, sent.messageId, sent.threadId, item.user_id);
+      VALUES (?, ?, (SELECT account_id FROM queue WHERE id = ?), 'pending', ?, ?, ?, ?, ?, ?, ?)
+    `).run(item.campaign_id, item.recipient_email, item.id, dueAt, item.fields, nextStep.step_number, nextStep.id, sent.messageId, sent.threadId, item.user_id);
   });
 
   for (let attempt = 1; ; attempt += 1) {
@@ -562,7 +563,7 @@ async function processNextItem({ userId = null, campaignId = null } = {}) {
 
       if (sent) {
         result.sent += 1;
-        await recordSent(db, item, account.id, sent);
+        await recordSent(db, item, sent);
         await logEvent(db, item.campaign_id, account.id, item.recipient_email, 'sent', 'OK', item.id, item.user_id);
         logger.info({ recipient: item.recipient_email, sender: account.email }, 'Email sent successfully');
         await completeCampaignIfNoActiveQueue(db, item.campaign_id);
