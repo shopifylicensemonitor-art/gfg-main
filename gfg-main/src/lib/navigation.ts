@@ -1,6 +1,6 @@
 import {
   LayoutDashboard, Send, Users, Layout, Inbox, BarChart3, HelpCircle,
-  Shield, Scale, Building2, Mail, Home, RefreshCw, Upload, Sparkles, AtSign, ScrollText, UserCircle, ShieldCheck,
+  Shield, Scale, Building2, Mail, Home, RefreshCw, Upload, Settings, AtSign, ScrollText, UserCircle, ShieldCheck,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -61,7 +61,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { path: '/tracker', label: 'Send Tracker', short: 'Tracker', icon: BarChart3, description: 'Emails sent through mailto links and BCC batches' },
       { path: '/logs', label: 'Send Logs', short: 'Logs', icon: ScrollText, description: 'Every send, attempt and error' },
-      { path: '/ai-settings', label: 'AI & SOP Rules', short: 'AI rules', icon: Sparkles, description: 'Writing rules and AI keys' },
+      { path: '/settings', label: 'Settings', icon: Settings, description: 'Business, sending, AI and layout' },
       { path: '/account', label: 'Your account', short: 'Account', icon: UserCircle, description: 'Profile, usage, devices and your data' },
     ],
   },
@@ -87,6 +87,12 @@ export const ALL_APP_ITEMS: NavItem[] = NAV_GROUPS.flatMap(g => g.items);
 
 export function findNavItem(path: string): NavItem | undefined {
   return ALL_APP_ITEMS.find(i => i.path === path) ?? (path === ADMIN_ITEM.path ? ADMIN_ITEM : undefined) ?? PUBLIC_LINKS.find(i => i.path === path);
+}
+
+/** The menu without the pages you hid in Settings → Layout (empty groups drop out). */
+export function visibleGroups(hidden: string[] = []): NavGroup[] {
+  const off = new Set(hidden.filter((p) => p !== '/dashboard' && p !== '/settings' && p !== '/account'));
+  return NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => !off.has(i.path)) })).filter((g) => g.items.length > 0);
 }
 
 export function groupOf(path: string): NavGroup | undefined {

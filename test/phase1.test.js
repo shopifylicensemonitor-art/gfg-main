@@ -232,3 +232,35 @@ test('search finds only your own campaigns, lists, contacts and templates', asyn
   assert.equal((await call(ann, 'GET', '/api/search?q=z')).body.lists.length, 0);
   assert.equal((await call(ann, 'GET', '/api/search?q=%25%25')).body.contacts.length, 0);
 });
+
+test('settings: company name and time zone are checked, saved per account, and shown on unsubscribe', async () => {
+  assert.equal((await call(ann, 'POST', '/api/auth/settings', { TIME_ZONE: 'Mars/Olympus' })).status, 400);
+  assert.equal((await call(ann, 'POST', '/api/auth/settings', { COMPANY_NAME: 'x'.repeat(81) })).status, 400);
+  assert.equal((await call(ann, 'POST', '/api/auth/settings', { DAILY_LIMIT_DEFAULT: '0' })).status, 400);
+
+  const ok = await call(ann, 'POST', '/api/auth/settings', { COMPANY_NAME: '  Ann <Co>  ', TIME_ZONE: 'Africa/Lagos' });
+  assert.equal(ok.status, 200);
+  const mine = (await call(ann, 'GET', '/api/auth/settings')).body;
+  assert.equal(mine.COMPANY_NAME, 'Ann <Co>');
+  assert.equal(mine.TIME_ZONE, 'Africa/Lagos');
+  assert.equal((await call(ben, 'GET', '/api/auth/settings')).body.COMPANY_NAME, '', "Ben doesn't see Ann's name");
+
+  // The unsubscribe page names the sender's company, safely escaped.
+  const db = await getDb();
+  const { unsubscribeToken } = require('../lib/unsubscribe');
+  const camp = await db.prepare("INSERT INTO campaigns (name, subject, body_html, contact_list, status, user_id) VALUES ('Unsub page', 's', 'b', 'leads', 'completed', ?)").run(ann.id);
+  const q = await db.prepare("INSERT INTO queue (campaign_id, recipient_email, status, user_id) VALUES (?, 'reader@example.com', 'sent', ?)").run(camp.lastInsertRowid, ann.id);
+  const id = q.lastInsertRowid;
+  const page = await (await fetch(`${base}/api/track/unsubscribe/${id}?t=${unsubscribeToken(id)}`)).text();
+  assert.match(page, /Stop receiving emails from Ann &lt;Co&gt;\?/);
+});
+
+test('layout preferences: phone tabs and start page can be saved; unknown keys cannot', async () => {
+  assert.equal((await call(ann, 'PUT', '/api/preferences/mobile_tabs', { value: ['/dashboard', '/inbox', '/contacts', '/send'] })).status, 200);
+  assert.equal((await call(ann, 'PUT', '/api/preferences/start_page', { value: '/inbox' })).status, 200);
+  assert.equal((await call(ann, 'PUT', '/api/preferences/not_a_thing', { value: 1 })).status, 400);
+  const prefs = (await call(ann, 'GET', '/api/preferences')).body;
+  assert.deepEqual(prefs.mobile_tabs, ['/dashboard', '/inbox', '/contacts', '/send']);
+  assert.equal(prefs.start_page, '/inbox');
+  assert.equal((await call(ben, 'GET', '/api/preferences')).body.start_page, undefined);
+});

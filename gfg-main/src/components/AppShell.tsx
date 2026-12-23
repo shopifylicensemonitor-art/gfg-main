@@ -1,4 +1,6 @@
 import { useState, useEffect, ReactNode } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { loadPreferences, startPage, usePreferences, getPreferences } from '@/lib/preferences';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import { MobileBottomNav } from './MobileBottomNav';
@@ -23,6 +25,25 @@ export function AppShell({ children }: AppShellProps) {
     try { return localStorage.getItem(COLLAPSE_KEY) === '1'; } catch { return false; }
   });
   const [searchOpen, setSearchOpen] = useState(false);
+  const prefs = usePreferences();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+
+  // Density (Settings → Layout).
+  useEffect(() => {
+    document.documentElement.dataset.density = prefs.density === 'compact' ? 'compact' : 'comfortable';
+  }, [prefs.density]);
+
+  // Right after signing in, open the chosen start page (once the account's layout has loaded).
+  useEffect(() => {
+    if (sessionStorage.getItem('peak:just-signed-in') !== '1') return;
+    sessionStorage.removeItem('peak:just-signed-in');
+    loadPreferences().then(() => {
+      const target = startPage(getPreferences());
+      if (pathname === '/dashboard' && target !== '/dashboard') navigate(target, { replace: true });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     try { localStorage.setItem(COLLAPSE_KEY, isSidebarCollapsed ? '1' : '0'); } catch { /* private mode */ }

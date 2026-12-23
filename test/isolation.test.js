@@ -184,7 +184,7 @@ test("the worker never sends one customer's email through another customer's mai
   const { processNextItem } = require('../scheduler');
   await db.prepare("INSERT INTO accounts (email, type, status, user_id, smtp_host) VALUES ('ben-sender@example.com', 'smtp', 'active', ?, '127.0.0.1')").run(people.ben.id);
   const benAccount = (await db.prepare("SELECT id FROM accounts WHERE email = 'ben-sender@example.com'").get()).id;
-  const camp = await db.prepare("INSERT INTO campaigns (name, subject, body_html, contact_list, status, user_id) VALUES ('Ann live', 'Hi', '<p>Hi</p>', 'ann-leads', 'sending', ?)").run(people.ann.id);
+  const camp = await db.prepare("INSERT INTO campaigns (name, subject, body_html, contact_list, status, start_time, end_time, user_id) VALUES ('Ann live', 'Hi', '<p>Hi</p>', 'ann-leads', 'sending', '00:00', '23:59', ?)").run(people.ann.id);
   const campaignId = camp.lastInsertRowid;
   await db.prepare("INSERT INTO queue (campaign_id, recipient_email, account_id, status, scheduled_at, user_id) VALUES (?, 'x@example.com', ?, 'pending', ?, ?)")
     .run(campaignId, benAccount, new Date(Date.now() - 1000).toISOString(), people.ann.id);

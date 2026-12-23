@@ -649,6 +649,8 @@ export const api = {
     TRACKING_BASE_URL?: string;
     SCHEDULER_BATCH_SIZE?: string;
     DAILY_LIMIT_DEFAULT: string;
+    COMPANY_NAME?: string;
+    TIME_ZONE?: string;
     SCHEDULER_ENABLED: string;
     GOOGLE_OAUTH_CONFIGURED?: string;
   }>('/api/auth/settings'),
@@ -657,6 +659,8 @@ export const api = {
     TRACKING_BASE_URL?: string;
     SCHEDULER_BATCH_SIZE?: string;
     DAILY_LIMIT_DEFAULT?: string;
+    COMPANY_NAME?: string;
+    TIME_ZONE?: string;
   }) => apiFetch<{ success: boolean; message: string }>('/api/auth/settings', {
     method: 'POST',
     body: JSON.stringify(settings),
@@ -672,6 +676,7 @@ export const api = {
     }
     localStorage.removeItem('auth_token');
     sessionStorage.removeItem('access_pin');
+    localStorage.removeItem('peak:prefs'); // layout choices belong to the account, not the device
     return { success: true };
   },
 

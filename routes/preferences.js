@@ -23,6 +23,8 @@ const KEYS = new Set([
   'chart_type',         // chart style on the Dashboard
   'csv_mappings',       // remembered CSV column mappings
   'quick_send',         // Quick Send defaults
+  'mobile_tabs',        // the 4 bottom tabs on phones
+  'start_page',         // the page that opens after sign-in
 ]);
 const PREFIX = 'pref:';
 const MAX_BYTES = 20 * 1024;

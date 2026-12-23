@@ -25,7 +25,7 @@ const Campaigns = lazy(() => import("./pages/Campaigns"));
 const Templates = lazy(() => import("./pages/Templates"));
 const Contacts = lazy(() => import("./pages/Contacts"));
 const Logs = lazy(() => import("./pages/Logs"));
-const AISettings = lazy(() => import("./pages/AISettings"));
+const Settings = lazy(() => import("./pages/Settings"));
 const Inbox = lazy(() => import("./pages/Inbox"));
 const Account = lazy(() => import("./pages/Account"));
 const Admin = lazy(() => import("./pages/Admin"));
@@ -70,6 +70,8 @@ function captureLoginToken() {
   const token = params.get("token");
   if (!token) return;
   localStorage.setItem("auth_token", token);
+  // Lets the app open your chosen start page once your layout has loaded.
+  sessionStorage.setItem("peak:just-signed-in", "1");
   params.delete("token");
   const query = params.toString();
   const path = window.location.pathname === "/" || window.location.pathname === "/login"
@@ -175,14 +177,9 @@ const App = () => {
                 </ProtectedRoute>
               } 
             />
-            <Route 
-              path="/ai-settings" 
-              element={
-                <ProtectedRoute>
-                  <AISettings />
-                </ProtectedRoute>
-              } 
-            />
+            <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
+            <Route path="/settings/:section" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
+            <Route path="/ai-settings" element={<Navigate to="/settings/ai" replace />} />
             <Route 
               path="/inbox" 
               element={

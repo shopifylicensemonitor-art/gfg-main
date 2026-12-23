@@ -191,7 +191,16 @@ router.post('/profile', requireAuth, async (req, res) => {
 });
 
 // Settings that belong to each account, and ones only platform admins set.
-const USER_KEYS = ['DAILY_LIMIT_DEFAULT'];
+// Per-account settings (Settings → General and Sending).
+const USER_KEYS = ['DAILY_LIMIT_DEFAULT', 'COMPANY_NAME', 'TIME_ZONE'];
+const USER_KEY_CHECKS = {
+  DAILY_LIMIT_DEFAULT: (v) => /^\d{1,6}$/.test(v) && Number(v) >= 1,
+  COMPANY_NAME: (v) => v.length <= 80,
+  TIME_ZONE: (v) => v === '' || isTimeZone(v),
+};
+function isTimeZone(tz) {
+  try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch (_) { return false; }
+}
 const PLATFORM_KEYS = ['ADMIN_EMAIL', 'TRACKING_BASE_URL', 'SCHEDULER_BATCH_SIZE'];
 
 router.get('/settings', requireAuth, async (req, res) => {
@@ -201,6 +210,8 @@ router.get('/settings', requireAuth, async (req, res) => {
     const userMap = Object.fromEntries(mine.map((r) => [r.key, r.value]));
     const settings = {
       DAILY_LIMIT_DEFAULT: userMap.DAILY_LIMIT_DEFAULT || '450',
+      COMPANY_NAME: userMap.COMPANY_NAME || '',
+      TIME_ZONE: userMap.TIME_ZONE || '',
       SCHEDULER_ENABLED: isSchedulerEnabled() ? 'true' : 'false',
       GOOGLE_OAUTH_CONFIGURED: isGoogleConfigured() ? 'true' : 'false',
       IS_ADMIN: req.user.isAdmin ? 'true' : 'false',
@@ -226,11 +237,17 @@ router.post('/settings', requireAuth, async (req, res) => {
     if (platformChanges.length && !req.user.isAdmin) {
       return res.status(403).json({ error: 'Only platform admins can change these settings.' });
     }
+    for (const key of USER_KEYS) {
+      if (input[key] === undefined) continue;
+      if (!USER_KEY_CHECKS[key](String(input[key]).trim())) {
+        return res.status(400).json({ error: `That ${key === 'TIME_ZONE' ? 'time zone' : key === 'COMPANY_NAME' ? 'company name' : 'daily limit'} isn't valid.` });
+      }
+    }
     const db = await getDb();
     for (const key of USER_KEYS) {
       if (input[key] === undefined) continue;
       await db.prepare(`INSERT INTO user_settings (user_id, key, value) VALUES (?, ?, ?)
-        ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value`).run(req.user.id, key, String(input[key]));
+        ON CONFLICT (user_id, key) DO UPDATE SET value = excluded.value`).run(req.user.id, key, String(input[key]).trim());
     }
     for (const key of platformChanges) {
       await db.prepare(`INSERT INTO settings (key, value) VALUES (?, ?)

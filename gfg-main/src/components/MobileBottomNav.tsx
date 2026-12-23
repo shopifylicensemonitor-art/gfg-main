@@ -1,12 +1,12 @@
 import { memo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { MoreHorizontal, X } from 'lucide-react';
-import { ADMIN_ITEM, ALL_APP_ITEMS, MOBILE_TABS, NAV_GROUPS, PUBLIC_LINKS, type NavItem } from '@/lib/navigation';
+import { ADMIN_ITEM, ALL_APP_ITEMS, PUBLIC_LINKS, visibleGroups, type NavItem } from '@/lib/navigation';
+import { mobileTabs, usePreferences } from '@/lib/preferences';
 import { useCurrentUser } from '@/lib/currentUser';
 
 const isUnder = (path: string, base: string) => path === base || path.startsWith(base + '/');
 
-const tabs = MOBILE_TABS.map(path => ALL_APP_ITEMS.find(i => i.path === path)).filter(Boolean) as NavItem[];
 
 const tabClass = (active: boolean) =>
   `flex flex-col items-center justify-center gap-0.5 py-2 px-3 min-w-[64px] relative transition-all active:scale-95 ${active ? 'text-primary' : 'text-muted-foreground'}`;
@@ -26,11 +26,15 @@ export const MobileBottomNav = memo(function MobileBottomNav() {
   const currentPath = location.pathname;
   const [showMore, setShowMore] = useState(false);
   const me = useCurrentUser();
-  const isMoreActive = !MOBILE_TABS.some(t => isUnder(currentPath, t));
+  const prefs = usePreferences();
+  const tabPaths = mobileTabs(prefs);
+  const tabs = tabPaths.map(path => ALL_APP_ITEMS.find(i => i.path === path)).filter(Boolean) as NavItem[];
+  const groups = visibleGroups(prefs.hidden_nav);
+  const isMoreActive = !tabPaths.some(t => isUnder(currentPath, t));
 
   const tile = (item: NavItem) => {
     const Icon = item.icon;
-    const isActive = currentPath === item.path;
+    const isActive = isUnder(currentPath, item.path);
     return (
       <Link
         key={item.path}
@@ -68,7 +72,7 @@ export const MobileBottomNav = memo(function MobileBottomNav() {
               </div>
 
               <div className="p-4 space-y-4">
-                {NAV_GROUPS.map(group => (
+                {groups.map(group => (
                   <section key={group.id}>
                     <p className="text-[9px] font-bold text-muted-foreground/70 uppercase tracking-[0.2em] px-1 mb-1">{group.label}</p>
                     <div className="grid grid-cols-4 gap-1">{group.items.map(tile)}</div>

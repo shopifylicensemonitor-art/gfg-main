@@ -21,6 +21,20 @@ function page(title, text, extra = '') {
 <body><div class="c"><h2>${title}</h2><p>${text}</p>${extra}</div></body></html>`;
 }
 
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/** The sender's company name (Settings → General), if they set one. */
+async function companyFor(queueId) {
+  try {
+    const db = await getDb();
+    const row = await db.prepare(`SELECT s.value FROM queue q JOIN user_settings s ON s.user_id = q.user_id AND s.key = 'COMPANY_NAME' WHERE q.id = ?`).get(queueId);
+    const name = row && String(row.value || '').trim();
+    return name ? escapeHtml(name.slice(0, 80)) : '';
+  } catch (_) {
+    return '';
+  }
+}
+
 /**
  * Opt-outs are per sender: unsubscribing from one Peak Xender customer's
  * emails stops that customer's emails, not other customers'.
@@ -39,13 +53,14 @@ async function recordUnsubscribe(id, source) {
 }
 
 /** Unsubscribe page: GET only shows a button, so link scanners cannot unsubscribe people. */
-router.get('/unsubscribe/:id', (req, res) => {
+router.get('/unsubscribe/:id', async (req, res) => {
   const { id } = req.params;
   if (!verifyUnsubscribeToken(id, req.query.t)) {
     return res.status(400).send(page('Link not valid', 'This unsubscribe link is invalid or incomplete.'));
   }
   const action = `${req.baseUrl}/unsubscribe/${encodeURIComponent(id)}?t=${encodeURIComponent(req.query.t)}`;
-  res.send(page('Unsubscribe', 'Stop receiving these emails?',
+  const company = await companyFor(id);
+  res.send(page('Unsubscribe', company ? `Stop receiving emails from ${company}?` : 'Stop receiving these emails?',
     `<form method="POST" action="${action}"><button type="submit">Unsubscribe</button></form>`));
 });
 
@@ -58,7 +73,8 @@ router.post('/unsubscribe/:id', async (req, res) => {
   try {
     const email = await recordUnsubscribe(id, req.body && req.body['List-Unsubscribe'] ? 'one-click' : 'link');
     if (!email) return res.status(404).send(page('Not found', 'We could not find this email.'));
-    res.send(page('Unsubscribed', 'You will not receive further emails from this sender.'));
+    const company = await companyFor(id);
+    res.send(page('Unsubscribed', company ? `You will not receive further emails from ${company}.` : 'You will not receive further emails from this sender.'));
   } catch (err) {
     logger.error({ err, queueItemId: id }, 'Unsubscribe failed');
     res.status(500).send(page('Something went wrong', 'Please try again later.'));

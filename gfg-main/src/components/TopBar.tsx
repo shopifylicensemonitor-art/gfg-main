@@ -25,18 +25,6 @@ export function TopBar({ onOpenSidebar, onOpenSearch }: TopBarProps) {
   const [copiedLog, setCopiedLog] = useState(false);
 
   const [user, setUser] = useState<CurrentUser | null>(null);
-  const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [settingsForm, setSettingsForm] = useState({
-    ADMIN_EMAIL: '',
-    TRACKING_BASE_URL: '',
-    SCHEDULER_BATCH_SIZE: '',
-    DAILY_LIMIT_DEFAULT: '',
-  });
-  const [schedulerEnabled, setSchedulerEnabled] = useState<boolean | null>(null);
-  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
-  const [adminFromEnv, setAdminFromEnv] = useState(false);
-  const [savingSettings, setSavingSettings] = useState(false);
-
   const { canInstall, install } = usePWAInstall();
 
   const handleInstall = async () => {
@@ -106,52 +94,9 @@ export function TopBar({ onOpenSidebar, onOpenSearch }: TopBarProps) {
     navigateToRoute('/account');
   };
 
-  const handleOpenSettings = async () => {
+  const handleOpenSettings = () => {
     setShowProfileMenu(false);
-    setShowSettingsModal(true);
-    try {
-      const s = await api.getSettings();
-      setSchedulerEnabled(s.SCHEDULER_ENABLED === 'true');
-      setIsPlatformAdmin(s.IS_ADMIN === 'true');
-      setAdminFromEnv(s.ADMIN_EMAIL_FROM_ENV === 'true');
-      setSettingsForm({
-        ADMIN_EMAIL: s.ADMIN_EMAIL || '',
-        TRACKING_BASE_URL: s.TRACKING_BASE_URL || '',
-        SCHEDULER_BATCH_SIZE: String(s.SCHEDULER_BATCH_SIZE || ''),
-        DAILY_LIMIT_DEFAULT: String(s.DAILY_LIMIT_DEFAULT || ''),
-      });
-    } catch (err) {
-      console.error('Failed to load system configurations:', err);
-    }
-  };
-
-  const handleSaveSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSavingSettings(true);
-    try {
-      // Platform fields go only from admins; the server refuses them otherwise.
-      await api.updateSettings(isPlatformAdmin
-        ? {
-            ...(adminFromEnv ? {} : { ADMIN_EMAIL: settingsForm.ADMIN_EMAIL }),
-            TRACKING_BASE_URL: settingsForm.TRACKING_BASE_URL,
-            SCHEDULER_BATCH_SIZE: settingsForm.SCHEDULER_BATCH_SIZE,
-            DAILY_LIMIT_DEFAULT: settingsForm.DAILY_LIMIT_DEFAULT,
-          }
-        : { DAILY_LIMIT_DEFAULT: settingsForm.DAILY_LIMIT_DEFAULT });
-      toast({
-        title: 'Success',
-        description: 'Settings saved.'
-      });
-      setShowSettingsModal(false);
-    } catch (err: any) {
-      toast({
-        title: 'Error',
-        description: err.message || 'Failed to save settings.',
-        variant: 'destructive'
-      });
-    } finally {
-      setSavingSettings(false);
-    }
+    navigateToRoute('/settings');
   };
 
   const handleSignOut = async () => {
@@ -370,102 +315,9 @@ export function TopBar({ onOpenSidebar, onOpenSearch }: TopBarProps) {
           )}
         </div>
       </div>
-
-      {/* System Settings Modal — With Scrollable Container to prevent Top Cutoff */}
     </header>
 
-    {/* Pop-ups live outside the header: its blur would trap fixed elements inside the 56px bar. */}
-      {showSettingsModal && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm flex justify-center z-[100] overflow-y-auto p-4 sm:p-6 animate-in fade-in duration-200" role="dialog" aria-modal="true">
-          <div className="my-auto bg-card text-card-foreground border border-border shadow-2xl rounded-2xl p-6 max-w-md w-full animate-in zoom-in-95 duration-200">
-            <h3 className="text-lg font-bold tracking-tight mb-1">Settings</h3>
-            <p className="text-xs text-muted-foreground mb-4">{isPlatformAdmin ? 'Your sending defaults, plus platform settings (admins only).' : 'Your sending defaults.'}</p>
-            {isPlatformAdmin && <div className={`rounded-2xl border p-4 mb-4 ${schedulerEnabled === null ? 'bg-muted/30 border-border text-muted-foreground' : schedulerEnabled ? 'bg-success/10 border-success/30 text-foreground' : 'bg-warning/10 border-warning/30 text-foreground'}`}>
-              <p className="text-xs font-semibold uppercase tracking-wide">Background Scheduler</p>
-              <p className="mt-1 text-[11px] leading-5">
-                {schedulerEnabled === null
-                  ? 'Loading scheduler status…'
-                  : schedulerEnabled
-                    ? 'Scheduler is enabled on this server. Campaign launch actions may proceed.'
-                    : 'Scheduler is disabled on this server. Launch actions will still attempt immediate backend processing when used.'
-                }
-              </p>
-            </div>}
-            <form onSubmit={handleSaveSettings} className="space-y-4">
-              {isPlatformAdmin && (<>
-              <div>
-                <label className="block text-xs font-semibold text-muted-foreground mb-1">Platform admin emails</label>
-                <input
-                  type="text"
-                  placeholder="you@example.com, partner@example.com"
-                  disabled={adminFromEnv}
-                  value={settingsForm.ADMIN_EMAIL}
-                  onChange={e => setSettingsForm({ ...settingsForm, ADMIN_EMAIL: e.target.value })}
-                  className="w-full px-3.5 py-2 text-xs rounded-xl border border-input bg-muted focus:border-primary focus:ring-1 focus:ring-primary/50 focus:outline-none"
-                />
-                <span className="text-[10px] text-muted-foreground/60">{adminFromEnv ? 'Set by ADMIN_EMAIL on the server; change it there.' : 'These addresses can open the admin area and change platform settings. Anyone can still sign up.'}</span>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-muted-foreground mb-1">Tracking Base URL</label>
-                <input
-                  type="url"
-                  required
-                  placeholder="https://mailflow.onrender.com"
-                  value={settingsForm.TRACKING_BASE_URL}
-                  onChange={e => setSettingsForm({ ...settingsForm, TRACKING_BASE_URL: e.target.value })}
-                  className="w-full px-3.5 py-2 text-xs rounded-xl border border-input bg-muted focus:border-primary focus:ring-1 focus:ring-primary/50 focus:outline-none"
-                />
-                <span className="text-[10px] text-muted-foreground/60">External address used for link redirection and pixel open-tracking callbacks.</span>
-              </div>
-
-              <div>
-                  <label className="block text-xs font-semibold text-muted-foreground mb-1">Scheduler Batch Size</label>
-                  <input
-                    type="number"
-                    required
-                    min={1}
-                    max={100}
-                    value={settingsForm.SCHEDULER_BATCH_SIZE}
-                    onChange={e => setSettingsForm({ ...settingsForm, SCHEDULER_BATCH_SIZE: e.target.value })}
-                    className="w-full px-3.5 py-2 text-xs rounded-xl border border-input bg-muted focus:border-primary focus:ring-1 focus:ring-primary/50 focus:outline-none"
-                  />
-              </div>
-              </>)}
-                <div>
-                  <label className="block text-xs font-semibold text-muted-foreground mb-1">Default daily limit per new mailbox</label>
-                  <input
-                    type="number"
-                    required
-                    min={1}
-                    value={settingsForm.DAILY_LIMIT_DEFAULT}
-                    onChange={e => setSettingsForm({ ...settingsForm, DAILY_LIMIT_DEFAULT: e.target.value })}
-                    className="w-full px-3.5 py-2 text-xs rounded-xl border border-input bg-muted focus:border-primary focus:ring-1 focus:ring-primary/50 focus:outline-none"
-                  />
-                </div>
-
-              <div className="flex justify-end gap-2.5 pt-2 border-t border-border">
-                <button
-                  type="button"
-                  onClick={() => setShowSettingsModal(false)}
-                  className="px-4 py-2 text-xs font-medium rounded-xl border border-input hover:bg-muted text-foreground transition"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingSettings}
-                  className="px-4 py-2 text-xs font-semibold rounded-xl bg-primary text-primary-foreground hover:bg-primary/95 transition disabled:opacity-50"
-                >
-                  {savingSettings ? 'Saving…' : 'Save settings'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Notification Detail Dialog Modal */}
+      {/* Notification pop-up lives outside the header: its blur would trap fixed elements inside the 56px bar. */}
       {selectedNotification && (
         <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm flex justify-center z-[100] overflow-y-auto p-4 sm:p-6 animate-in fade-in duration-200" role="dialog" aria-modal="true">
           <div className="my-auto bg-card text-card-foreground border border-border shadow-2xl rounded-2xl p-6 max-w-lg w-full animate-in zoom-in-95 duration-200 space-y-4">

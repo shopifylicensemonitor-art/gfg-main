@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { getPreferences, startPage } from "@/lib/preferences";
 import { navigateToRoute } from "../lib/router";
 
 const getApiBaseUrl = () => {
@@ -22,7 +23,7 @@ const Login = () => {
   useEffect(() => {
     const token = localStorage.getItem("auth_token");
     if (token) {
-      navigate("/dashboard");
+      navigate(startPage(getPreferences()));
     }
 
     // Check for auth error in URL

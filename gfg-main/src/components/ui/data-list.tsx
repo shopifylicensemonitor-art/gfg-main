@@ -121,7 +121,7 @@ export function DataList<T>({
                 className={cn(onRowClick && "cursor-pointer hover:bg-muted/40")}
               >
                 {columns.map((c) => (
-                  <td key={c.key} className={cn("px-4 py-3 align-middle", c.align === "right" && "text-right tabular-nums", c.className)}>
+                  <td key={c.key} className={cn("density-cell px-4 py-3 align-middle", c.align === "right" && "text-right tabular-nums", c.className)}>
                     {c.cell(row)}
                   </td>
                 ))}

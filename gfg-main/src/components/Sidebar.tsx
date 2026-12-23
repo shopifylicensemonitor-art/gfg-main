@@ -2,7 +2,8 @@ import { memo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { ChevronLeft, ChevronRight, ChevronDown, X, Plus } from 'lucide-react';
-import { ADMIN_ITEM, NAV_GROUPS, PUBLIC_LINKS, type NavItem } from '@/lib/navigation';
+import { ADMIN_ITEM, PUBLIC_LINKS, visibleGroups, type NavItem } from '@/lib/navigation';
+import { usePreferences } from '@/lib/preferences';
 import { useCurrentUser } from '@/lib/currentUser';
 
 interface SidebarProps {
@@ -17,10 +18,12 @@ export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onTog
   const currentPath = location.pathname;
   const [showPublic, setShowPublic] = useState(false);
   const me = useCurrentUser();
+  const prefs = usePreferences();
+  const groups = visibleGroups(prefs.hidden_nav);
 
   const renderNavItem = (item: NavItem, small = false) => {
     const Icon = item.icon;
-    const isActive = currentPath === item.path;
+    const isActive = currentPath === item.path || (item.path !== '/' && currentPath.startsWith(item.path + '/'));
     return (
       <Link
         key={item.path}
@@ -72,7 +75,7 @@ export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onTog
 
       {/* Grouped navigation */}
       <nav aria-label="Main" className="flex-1 px-3 py-3 overflow-y-auto space-y-4">
-        {NAV_GROUPS.map(group => (
+        {groups.map(group => (
           <div key={group.id} className="space-y-0.5">
             {collapsed ? (
               <div className="mx-3 mb-1 border-t border-sidebar-border first:hidden" />

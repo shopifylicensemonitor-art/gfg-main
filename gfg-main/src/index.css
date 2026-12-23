@@ -531,3 +531,7 @@ html, body {
 }
 /* The floating + button hides while a page shows its pinned action bar. */
 body[data-action-bars] .quick-create-fab { display: none; }
+
+/* Settings → Layout → Density: Compact tightens list rows and table cells (tap targets stay 44px). */
+html[data-density="compact"] .density-row { min-height: 44px; padding-top: 0.375rem; padding-bottom: 0.375rem; }
+html[data-density="compact"] .density-cell { padding-top: 0.5rem; padding-bottom: 0.5rem; }

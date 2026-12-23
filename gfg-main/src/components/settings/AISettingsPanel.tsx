@@ -1,14 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { api, type AIConfig, type AIRules } from '../api';
-import { AppShell } from '@/components/AppShell';
-import { SEO } from '@/components/SEO';
+import { api, type AIConfig, type AIRules } from '@/api';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Badge } from '@/components/ui/badge';
 import { toast } from '@/hooks/use-toast';
-import { PageHeading } from '@/components/PageHeader';
 import { 
   Sparkles, Key, Globe, Cpu, CheckCircle2, AlertTriangle, 
   RefreshCw, Save, BookOpen, Layers, Bot, ExternalLink, HelpCircle
@@ -79,7 +75,8 @@ const PROVIDERS: AIProviderPreset[] = [
   }
 ];
 
-export default function AISettings() {
+/** Settings → AI & rules: the AI service you bring, and the rules it writes by. */
+export function AISettingsPanel() {
   const [activeTab, setActiveTab] = useState<'connection' | 'rules'>('connection');
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
@@ -210,32 +207,28 @@ export default function AISettings() {
   };
 
   return (
-    <AppShell>
-      <SEO title="AI Settings & Rules | Peak Xender" description="Configure AI providers and automated outreach stage rules." />
-      
-      <div className="max-w-6xl mx-auto space-y-6 pb-12">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-border pb-5">
-          <PageHeading description="Connect an OpenAI-compatible AI service and set the rules it writes by." />
-
-          <div className="flex items-center gap-2 bg-muted p-1 rounded-xl">
-            <button
-              onClick={() => setActiveTab('connection')}
-              className={`px-4 py-2 text-xs font-semibold rounded-lg transition-all ${
-                activeTab === 'connection' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              API Connections
-            </button>
-            <button
-              onClick={() => setActiveTab('rules')}
-              className={`px-4 py-2 text-xs font-semibold rounded-lg transition-all ${
-                activeTab === 'rules' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              Outreach Rules & SOPs
-            </button>
-          </div>
+    <div className="space-y-5">
+        <div role="tablist" aria-label="AI settings" className="inline-flex items-center gap-1 rounded-control bg-muted p-1">
+          <button
+            role="tab"
+            aria-selected={activeTab === 'connection'}
+            onClick={() => setActiveTab('connection')}
+            className={`h-9 rounded-[calc(var(--radius-control)-2px)] px-4 text-sm font-medium transition-all ${
+              activeTab === 'connection' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            AI service
+          </button>
+          <button
+            role="tab"
+            aria-selected={activeTab === 'rules'}
+            onClick={() => setActiveTab('rules')}
+            className={`h-9 rounded-[calc(var(--radius-control)-2px)] px-4 text-sm font-medium transition-all ${
+              activeTab === 'rules' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            Writing rules
+          </button>
         </div>
 
         {loading ? (
@@ -245,53 +238,33 @@ export default function AISettings() {
           </div>
         ) : activeTab === 'connection' ? (
           /* TAB 1: API Connection & Provider Hub */
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Presets Column */}
-            <div className="space-y-4">
-              <Card className="border-border">
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-base font-bold flex items-center gap-2">
-                    <Bot className="h-4 w-4 text-primary" />
-                    Supported AI Providers
-                  </CardTitle>
-                  <CardDescription className="text-xs">
-                    Select a preset to auto-configure server URLs and default models.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-2">
-                  {PROVIDERS.map((preset) => {
-                    const isSelected = selectedProvider === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        onClick={() => handleSelectPreset(preset)}
-                        className={`w-full text-left p-3 rounded-xl border transition-all flex items-center justify-between ${
-                          isSelected
-                            ? 'border-primary bg-primary/10 font-semibold'
-                            : 'border-border hover:border-muted-foreground/40 bg-card'
-                        }`}
-                      >
-                        <div>
-                          <div className="text-xs font-bold text-foreground">{preset.name}</div>
-                          <div className="text-[10px] text-muted-foreground font-mono truncate max-w-[180px]">
-                            {preset.baseUrl}
-                          </div>
-                        </div>
-                        {preset.badge && (
-                          <Badge variant="outline" className="text-[9px] px-1.5 py-0.5 border-primary/40 text-primary">
-                            {preset.badge}
-                          </Badge>
-                        )}
-                      </button>
-                    );
-                  })}
-                </CardContent>
-              </Card>
+          <div className="space-y-4">
+            {/* Provider picker */}
+            <div>
+              <p id="provider-label" className="mb-2 text-sm font-medium text-foreground">Provider</p>
+              <div role="radiogroup" aria-labelledby="provider-label" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
+                {PROVIDERS.map((preset) => {
+                  const isSelected = selectedProvider === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={isSelected}
+                      onClick={() => handleSelectPreset(preset)}
+                      className={`inline-flex h-9 shrink-0 items-center rounded-full border px-3.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                        isSelected ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {preset.name.replace(' API', '').replace(' / Self-Hosted', '')}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Config Form Column */}
-            <div className="lg:col-span-2 space-y-6">
+            <div className="space-y-6">
               <Card className="border-border shadow-sm">
                 <CardHeader>
                   <CardTitle className="text-lg font-bold flex items-center gap-2">
@@ -506,7 +479,6 @@ export default function AISettings() {
             </Card>
           </div>
         )}
-      </div>
-    </AppShell>
+    </div>
   );
 }
