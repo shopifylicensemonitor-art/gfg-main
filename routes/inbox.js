@@ -13,6 +13,7 @@ const router = express.Router();
 const { google } = require('googleapis');
 const { getDb } = require('../db');
 const { stopFollowUpsForReply } = require('../lib/followUps');
+const { optOut } = require('../lib/unsubscribe');
 const { ensureFreshToken, getOAuth2Client, sendViaAccount } = require('./accounts');
 const { ownerId, requireOwned } = require('../lib/ownership');
 
@@ -322,6 +323,8 @@ async function syncInboxes({ userId = null } = {}) {
             newMessages += 1;
             // A reply stops that prospect's follow-ups in the owner's campaigns.
             await stopFollowUpsForReply(db, sender_email, account.user_id);
+            // A mail app's Unsubscribe button sends an email with just this subject when there is no one-click link.
+            if (/^\s*unsubscribe\s*$/i.test(subject)) await optOut(db, account.user_id, sender_email, 'email');
           }
         }
 

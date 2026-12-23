@@ -319,6 +319,57 @@ test('from the inbox, only messages from people you know are kept', async () => 
   assert.ok(!/bank@private\.example|your-private-balance/.test(everything), 'nothing of the other message is saved anywhere');
 });
 
+test('the Unsubscribe button of a mail app stops all emails from that customer, and only theirs', async () => {
+  const { syncInboxes } = require('../routes/inbox');
+  const lead = 'had-enough@lead.example';
+  const curious = 'curious@lead.example';
+  const [user, other] = [await makeUser(), await makeUser()];
+  const box = await makeMailbox(user.id, { email: `gmail${next++}@example.com`, type: 'oauth', access_token: encrypt('ya29.x'), token_expiry: Date.now() + HOUR });
+  const got = await dueEmail(user.id, box, { recipient_email: lead, status: 'sent' });
+  await insert('campaign_recipients', { campaign_id: got.campaignId, recipient_email: lead });
+  await dueEmail(user.id, box, { recipient_email: lead }); // waiting in another campaign
+  await dueEmail(user.id, box, { recipient_email: curious });
+  await dueEmail(other.id, await makeMailbox(other.id), { recipient_email: lead });
+
+  // Without a one-click link, mail apps send an email with this subject instead.
+  const message = (id, from, subject, text) => ({
+    id, threadId: id, payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: from }, { name: 'Subject', value: subject }], body: { data: Buffer.from(text).toString('base64url') } },
+  });
+  fakeGoogle.unread = [
+    message('u1', `Had Enough <${lead}>`, 'Unsubscribe', 'This message was automatically generated.'),
+    message('u2', curious, 'Re: Hello', 'Tell me more!\n> To unsubscribe, reply to this email.'),
+  ];
+  await syncInboxes({ userId: user.id });
+
+  assert.deepEqual(await db.prepare('SELECT user_id, email FROM suppressions WHERE email IN (?, ?)').all(lead, curious), [{ user_id: user.id, email: lead }]);
+  const waiting = async (who, email) => (await db.prepare("SELECT COUNT(*) AS n FROM queue WHERE user_id = ? AND recipient_email = ? AND status = 'pending'").get(who.id, email)).n;
+  assert.equal(await waiting(user, lead), 0, 'nothing more goes out to them, from any campaign');
+  assert.equal(await waiting(other, lead), 1, 'other customers\' emails are not affected');
+  assert.equal((await db.prepare('SELECT status FROM campaign_recipients WHERE campaign_id = ?').get(got.campaignId)).status, 'unsubscribed');
+});
+
+test('links pass through our server only if the reader can reach it', async (t) => {
+  const { processNextItem } = require('../scheduler');
+  const { TRACKING_BASE_URL } = process.env;
+  t.after(() => { if (TRACKING_BASE_URL === undefined) delete process.env.TRACKING_BASE_URL; else process.env.TRACKING_BASE_URL = TRACKING_BASE_URL; });
+  const user = await makeUser();
+  const sentWith = async (address) => {
+    process.env.TRACKING_BASE_URL = address;
+    const { id, campaignId } = await dueEmail(user.id, await makeMailbox(user.id));
+    await db.prepare('UPDATE campaigns SET body_html = ? WHERE id = ?').run('<p>See <a href="https://shop.example/offer">our offer</a></p>', campaignId);
+    const run = await processNextItem({ userId: user.id });
+    assert.deepEqual([run.sent, run.error], [1, null]);
+    return { id, body: (await db.prepare('SELECT final_body FROM queue WHERE id = ?').get(id)).final_body };
+  };
+
+  for (const address of ['', 'http://localhost:3123', 'http://127.0.0.1:3000', 'http://192.168.1.20:3000', 'not an address']) {
+    assert.equal((await sentWith(address)).body, '<p>See <a href="https://shop.example/offer">our offer</a></p>', address || 'no address');
+  }
+  const { id, body } = await sentWith('https://app.example.com/');
+  assert.ok(body.includes(`href="https://app.example.com/api/track/click/${id}?url=https%3A%2F%2Fshop.example%2Foffer"`), body);
+  assert.ok(body.includes(`src="https://app.example.com/api/track/open/${id}"`), body);
+});
+
 test('deleting your account leaves nothing of yours behind, in any table', async () => {
   const gone = await makeUser();
   // One row in every table that belongs to a customer, also ones added later.

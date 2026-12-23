@@ -11,6 +11,7 @@
 
 const cron = require('node-cron');
 const { unsubscribeHeaders } = require('./lib/unsubscribe');
+const { publicAddress } = require('./lib/publicAddress');
 const crypto = require('crypto');
 const { followUpSubject, threadHeaders } = require('./lib/followUps');
 const { pacingFor, nextSendAt, isWaiting, gapBounds, parseTime } = require('./lib/sendPacing');
@@ -162,11 +163,12 @@ function personalise(text, recipient, fieldsStr, accountDisplayName) {
 
 /**
  * Parses the HTML email body, wraps outbound links in redirect tracking URLs,
- * and appends a hidden 1x1 image tracking pixel.
+ * and appends a hidden 1x1 image tracking pixel. Leaves the body as it is
+ * when readers couldn't reach this server.
  */
 function injectTracking(bodyHtml, queueItemId) {
-  if (!bodyHtml) return bodyHtml;
-  const baseUrl = process.env.TRACKING_BASE_URL || 'http://localhost:3000';
+  const baseUrl = publicAddress();
+  if (!bodyHtml || !baseUrl) return bodyHtml;
 
   // Match href="url" or href='url'
   let trackedBody = bodyHtml.replace(/href=(["'])([^"'\s>]+)\1/gi, (match, quote, url) => {
@@ -208,7 +210,7 @@ async function sendEmail(account, to, subject, bodyHtml, queueItemId, thread = {
 
   // RFC 8058 List-Unsubscribe headers (required by Gmail for bulk senders).
   // Requests reach the sender's own mailbox, or the app's one-click link.
-  const unsubHeaders = unsubscribeHeaders(account.email, queueItemId, process.env.TRACKING_BASE_URL);
+  const unsubHeaders = unsubscribeHeaders(account.email, queueItemId, publicAddress());
   const extraHeaders = { ...unsubHeaders, ...threadHeaders(thread.inReplyTo) };
 
   if (account.type === 'smtp') {
@@ -671,10 +673,8 @@ async function logEvent(db, campaignId, accountId, recipient, status, message, q
     logger.error({ err }, 'Startup recovery failed');
   }
 
-  // Warn if TRACKING_BASE_URL is still localhost in non-dev environments
-  const trackingUrl = process.env.TRACKING_BASE_URL || 'http://localhost:3000';
-  if (trackingUrl.includes('localhost') && process.env.NODE_ENV === 'production') {
-    logger.warn('TRACKING_BASE_URL is set to localhost — tracking pixels will not work in production!');
+  if (!publicAddress() && process.env.NODE_ENV === 'production') {
+    logger.warn('TRACKING_BASE_URL is not a public address: opens and clicks are not counted, and people can only unsubscribe by email.');
   }
 })();
 

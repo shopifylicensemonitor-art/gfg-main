@@ -12,7 +12,7 @@ const express = require('express');
 const router = express.Router();
 const { getDb } = require('../db');
 const logger = require('../logger');
-const { verifyUnsubscribeToken } = require('../lib/unsubscribe');
+const { verifyUnsubscribeToken, optOut } = require('../lib/unsubscribe');
 
 function page(title, text, extra = '') {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -35,21 +35,12 @@ async function companyFor(queueId) {
   }
 }
 
-/**
- * Opt-outs are per sender: unsubscribing from one Peak Xender customer's
- * emails stops that customer's emails, not other customers'.
- */
+/** Opts out whoever got this email. Resolves to their address, or null if we don't know the email. */
 async function recordUnsubscribe(id, source) {
   const db = await getDb();
-  const item = await db.prepare('SELECT recipient_email, campaign_id, user_id FROM queue WHERE id = ?').get(id);
+  const item = await db.prepare('SELECT recipient_email, user_id FROM queue WHERE id = ?').get(id);
   if (!item || !item.recipient_email || !item.user_id) return null;
-  const email = String(item.recipient_email).toLowerCase();
-  await db.prepare(`INSERT INTO suppressions (user_id, email, source) VALUES (?, ?, ?)
-    ON CONFLICT (user_id, email) DO NOTHING`).run(item.user_id, email, source);
-  await db.prepare(`UPDATE campaign_recipients SET status = 'unsubscribed'
-    WHERE LOWER(recipient_email) = ? AND campaign_id IN (SELECT id FROM campaigns WHERE user_id = ?)`).run(email, item.user_id);
-  await db.prepare("DELETE FROM queue WHERE LOWER(recipient_email) = ? AND status = 'pending' AND user_id = ?").run(email, item.user_id);
-  return email;
+  return optOut(db, item.user_id, item.recipient_email, source);
 }
 
 /** Unsubscribe page: GET only shows a button, so link scanners cannot unsubscribe people. */
