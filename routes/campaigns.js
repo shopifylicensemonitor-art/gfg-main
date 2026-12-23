@@ -860,8 +860,9 @@ router.post('/:id/retry-all', async (req, res) => {
       if (!pendingRow || pendingRow.total === 0) break;
 
       const before = pendingRow.total;
+      let round;
       try {
-        await processNextItem({ userId: ownerId(req) });
+        round = await processNextItem({ userId: ownerId(req) });
       } catch (err) {
         lastError = err && err.message ? err.message : String(err);
         logger.warn({ err, campaignId: req.params.id }, 'retry-all: processNextItem failed');
@@ -872,6 +873,8 @@ router.post('/:id/retry-all', async (req, res) => {
       const after = afterRow ? afterRow.total : 0;
       processedCount += Math.max(0, before - after);
       iterations++;
+      // The rest is waiting for its mailbox or its sending hours.
+      if (round.sent + round.failed === 0) break;
     }
 
     const remainingRow = await db.prepare("SELECT COUNT(*) as total FROM queue WHERE campaign_id = ? AND status IN ('pending','sending')").get(req.params.id);

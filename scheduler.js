@@ -2,8 +2,8 @@
  * scheduler.js — Background email worker.
  *
  * Runs every 30 seconds via node-cron.
- * Picks the next pending queue item, checks the sending window,
- * sends the email via Gmail API, and updates the queue/campaign status.
+ * Gives every mailbox that can send right now one turn: picks its next due
+ * email, sends it (Gmail API or SMTP) and updates the queue and campaign.
  *
  * Round-robin account rotation is pre-assigned at campaign launch time,
  * so this worker just processes each item with its assigned account.
@@ -13,7 +13,8 @@ const cron = require('node-cron');
 const { unsubscribeHeaders } = require('./lib/unsubscribe');
 const crypto = require('crypto');
 const { followUpSubject, threadHeaders } = require('./lib/followUps');
-const { pacingFor, nextSendAt, isWaiting, parseTime } = require('./lib/sendPacing');
+const { pacingFor, nextSendAt, isWaiting, gapBounds, parseTime } = require('./lib/sendPacing');
+const { limitsFor } = require('./lib/limits');
 const { google } = require('googleapis');
 const { getDb } = require('./db');
 const logger = require('./logger');
@@ -240,7 +241,133 @@ async function sendEmail(account, to, subject, bodyHtml, queueItemId, thread = {
 }
 
 // ---------------------------------------------------------------------------
-// Process one queue item
+// Choosing which emails go out
+// ---------------------------------------------------------------------------
+
+/**
+ * Where emails are due: one row per campaign and mailbox. Only sending
+ * campaigns of active (not suspended) customers count.
+ */
+function dueGroups(db, nowIso, userId, campaignId) {
+  return db.prepare(`
+    SELECT due.campaign_id, due.account_id, c.user_id, c.start_time, c.end_time
+    FROM (SELECT DISTINCT campaign_id, account_id FROM queue WHERE status = 'pending' AND scheduled_at <= ?) due
+    JOIN campaigns c ON c.id = due.campaign_id
+    JOIN users u ON u.id = c.user_id
+    WHERE c.status = 'sending'
+      AND COALESCE(u.status, 'active') = 'active'
+      ${userId ? 'AND c.user_id = ?' : ''}
+      ${campaignId ? 'AND c.id = ?' : ''}
+  `).all(nowIso, ...(userId ? [userId] : []), ...(campaignId ? [campaignId] : []));
+}
+
+/** These mailboxes by id, each with its owner's plan limit and sends today. */
+async function loadMailboxes(db, ids) {
+  if (ids.length === 0) return new Map();
+  const rows = await db.prepare(`
+    SELECT a.*, u.max_daily_sends, today.sent AS owner_sent
+    FROM accounts a
+    JOIN users u ON u.id = a.user_id
+    JOIN (SELECT user_id, SUM(daily_sent) AS sent FROM accounts GROUP BY user_id) today ON today.user_id = a.user_id
+    WHERE a.id IN (${ids.map(() => '?').join(', ')})
+  `).all(...ids);
+  return new Map(rows.map((a) => [a.id, a]));
+}
+
+/** True if this mailbox may send an email right now. */
+function canSend(mailbox) {
+  return mailbox.status === 'active'
+    && !isWaiting(mailbox)
+    && (mailbox.daily_sent || 0) < pacingFor(mailbox).todayLimit
+    && Number(mailbox.owner_sent || 0) < limitsFor(mailbox).dailySends;
+}
+
+/** The email this mailbox should send next: the one that has been due longest. */
+async function nextDueEmail(db, mailboxId, campaignIds, nowIso) {
+  const item = await db.prepare(`
+    SELECT q.*, c.user_id as campaign_user_id,
+           c.subject as c_subject, c.body_html as c_body_html,
+           c.content_variations, c.content_mode
+    FROM queue q
+    JOIN campaigns c ON c.id = q.campaign_id
+    WHERE q.status = 'pending'
+      AND c.status = 'sending'
+      AND q.account_id = ?
+      AND q.scheduled_at <= ?
+      AND q.campaign_id IN (${campaignIds.map(() => '?').join(', ')})
+    ORDER BY q.scheduled_at, q.id
+    LIMIT 1
+  `).get(mailboxId, nowIso, ...campaignIds);
+  // Older rows may lack the owner on the queue row; the campaign has it.
+  if (item) item.user_id = item.user_id || item.campaign_user_id;
+  return item;
+}
+
+/**
+ * Claim an email and one of its mailbox's sends for today: both or neither.
+ * Returns the mailbox, or null if the email has to wait. Checked in the
+ * database, because another run (a Launch click, or the next minute's worker)
+ * may be using the same mailbox right now.
+ */
+function reserveSend(db, item, planLimit) {
+  return db.transaction(async (tx) => {
+    const mailbox = await tx.prepare('SELECT * FROM accounts WHERE id = ?').get(item.account_id);
+    const owner = await tx.prepare('SELECT SUM(daily_sent) AS sent FROM accounts WHERE user_id = ?').get(item.user_id);
+    if (!mailbox || Number(owner.sent || 0) >= planLimit) return null;
+
+    const now = new Date().toISOString();
+    const claimed = await tx.prepare("UPDATE queue SET status = 'sending', claimed_at = ? WHERE id = ? AND status = 'pending'").run(now, item.id);
+    if (!claimed.changes) return null;
+
+    // Count the send and start this mailbox's next random gap
+    const counted = await tx.prepare(`
+      UPDATE accounts SET daily_sent = COALESCE(daily_sent, 0) + 1, next_send_at = ?
+      WHERE id = ? AND status = 'active' AND COALESCE(daily_sent, 0) < ?
+        AND (next_send_at IS NULL OR next_send_at <= ?)
+    `).run(nextSendAt(mailbox), mailbox.id, pacingFor(mailbox).todayLimit, now);
+    if (counted.changes) return mailbox;
+
+    await tx.prepare("UPDATE queue SET status = 'pending', claimed_at = NULL WHERE id = ?").run(item.id);
+    return null;
+  })();
+}
+
+/** Due emails whose mailbox was removed can never go out, so say so. */
+async function failWithoutMailbox(db, group, nowIso, result) {
+  const reason = 'The mailbox was removed';
+  const rows = await db.prepare(`
+    SELECT id, recipient_email FROM queue
+    WHERE campaign_id = ? AND ${group.account_id ? 'account_id = ?' : 'account_id IS NULL'}
+      AND status = 'pending' AND scheduled_at <= ?
+    ORDER BY id LIMIT 100
+  `).all(group.campaign_id, ...(group.account_id ? [group.account_id] : []), nowIso);
+
+  for (const row of rows) {
+    const failed = await db.prepare("UPDATE queue SET status = 'failed', error = ? WHERE id = ? AND status = 'pending'").run(reason, row.id);
+    if (!failed.changes) continue; // another run was first
+    await db.prepare('UPDATE campaigns SET failed_count = failed_count + 1 WHERE id = ?').run(group.campaign_id);
+    await logEvent(db, group.campaign_id, group.account_id, row.recipient_email, 'failed', reason, row.id, group.user_id);
+    result.failed += 1;
+    result.error = reason;
+  }
+  await completeCampaignIfNoActiveQueue(db, group.campaign_id);
+}
+
+/** Run fn on every item, a few at a time. Results are in the items' order. */
+async function inParallel(items, limit, fn) {
+  const results = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: limit }, async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i]);
+    }
+  }));
+  return results;
+}
+
+// ---------------------------------------------------------------------------
+// Send what is due
 // ---------------------------------------------------------------------------
 
 /**
@@ -248,6 +375,10 @@ async function sendEmail(account, to, subject, bodyHtml, queueItemId, thread = {
  * by Launch and Retry clicks, so one customer's click never sends another's),
  * { campaignId } to one campaign. Returns how it went: { sent, failed, error },
  * where error is the newest reason an email could not go out.
+ *
+ * Every mailbox that can send now gets a turn. Emails that can't go out yet
+ * (outside their sending hours, or from a mailbox that is paused, between
+ * sends or at its limit) keep their place and never hold up the others.
  */
 async function processNextItem({ userId = null, campaignId = null } = {}) {
   const result = { sent: 0, failed: 0, error: null };
@@ -260,100 +391,35 @@ async function processNextItem({ userId = null, campaignId = null } = {}) {
   }
 
   const BATCH_SIZE = parseInt(process.env.SCHEDULER_BATCH_SIZE, 10) || 10;
+  const concurrency = parseInt(process.env.SENDER_CONCURRENCY || '3', 10) || 3;
   const nowIso = new Date().toISOString();
 
-  // Find the next pending items whose scheduled time has passed
-  // Only emails of active (not suspended) accounts, sent from a mailbox the
-  // same account owns.
-  const items = await db.prepare(`
-    SELECT q.*, c.status as campaign_status, c.user_id as campaign_user_id,
-           c.subject as c_subject, c.body_html as c_body_html,
-           c.start_time, c.end_time,
-           c.content_variations, c.content_mode
-    FROM queue q
-    JOIN campaigns c ON q.campaign_id = c.id
-    JOIN users u ON u.id = c.user_id
-    LEFT JOIN accounts a ON q.account_id = a.id
-    WHERE q.status = 'pending'
-      AND c.status = 'sending'
-      AND COALESCE(u.status, 'active') = 'active'
-      AND q.scheduled_at <= ?
-      AND (a.next_send_at IS NULL OR a.next_send_at <= ?)
-      ${userId ? 'AND c.user_id = ?' : ''}
-      ${campaignId ? 'AND c.id = ?' : ''}
-    ORDER BY q.scheduled_at ASC
-    LIMIT ?
-  `).all(nowIso, nowIso, ...(userId ? [userId] : []), ...(campaignId ? [campaignId] : []), BATCH_SIZE);
-  // Older rows may lack the owner on the queue row; the campaign has it.
-  for (const it of items) it.user_id = it.user_id || it.campaign_user_id;
+  const groups = (await dueGroups(db, nowIso, userId, campaignId)).filter((g) => isWithinSendingWindow(g));
+  const mailboxes = await loadMailboxes(db, [...new Set(groups.map((g) => g.account_id).filter(Boolean))]);
 
-  if (!items || items.length === 0) {
+  const campaignsOf = new Map(); // each mailbox that can send now -> its campaigns with emails due
+  const withoutMailbox = [];
+  for (const g of groups) {
+    const mailbox = mailboxes.get(g.account_id);
+    // An email only ever goes out from a mailbox of the same customer.
+    if (!mailbox || mailbox.user_id !== g.user_id) {
+      withoutMailbox.push(g);
+    } else if (canSend(mailbox)) {
+      if (!campaignsOf.has(mailbox)) campaignsOf.set(mailbox, []);
+      campaignsOf.get(mailbox).push(g.campaign_id);
+    }
+  }
+
+  if (campaignsOf.size === 0 && withoutMailbox.length === 0) {
     await completeEmptySendingCampaigns(db);
     return result;
   }
 
-  const accountSentInBatch = {};
-  const sentByUserInBatch = {};
-  const capCache = new Map();
-
-  // Process items grouped by account to avoid race conditions on account counters.
-  const concurrency = parseInt(process.env.SENDER_CONCURRENCY || '3', 10) || 3;
-  const groups = new Map();
-  for (const item of items) {
-    const key = String(item.account_id || 'null');
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(item);
-  }
-
-  const groupEntries = Array.from(groups.entries());
-  let idx = 0;
-
-  async function processGroup(_accountIdKey, groupItems) {
-    for (const item of groupItems) {
-      // Check sending window
-      if (!isWithinSendingWindow(item)) {
-        continue; // Outside allowed hours, skip this one
-      }
-
-      // Get the assigned sender account
-      const account = await db.prepare('SELECT * FROM accounts WHERE id = ?').get(item.account_id);
-      if (!account || account.status !== 'active' || account.user_id !== item.user_id) {
-        // Mark as failed — no valid account
-        await db.prepare("UPDATE queue SET status = 'failed', error = 'Account inactive or missing' WHERE id = ?").run(item.id);
-        await db.prepare('UPDATE campaigns SET failed_count = failed_count + 1 WHERE id = ?').run(item.campaign_id);
-        await logEvent(db, item.campaign_id, item.account_id, item.recipient_email, 'failed', 'Account inactive or missing', item.id, item.user_id);
-        result.failed += 1;
-        result.error = 'The mailbox was paused or removed.';
-        continue;
-      }
-
-      // This mailbox is still waiting out its random gap since its last send:
-      // leave the email queued; it goes out on a later run.
-      if (isWaiting(account)) {
-        continue;
-      }
-
-      // Today's limit: the full daily limit, or less while a new mailbox ramps up
-      const dailyLimit = pacingFor(account).todayLimit;
-      const currentSent = account.daily_sent + (accountSentInBatch[account.id] || 0);
-      if (currentSent >= dailyLimit) {
-        logger.info({ email: account.email, dailyLimit, itemId: item.id }, 'Account daily limit hit. Rescheduling queue item to tomorrow');
-        // Reschedule to tomorrow (add 1 day)
-        const tomorrow = new Date();
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        await db.prepare("UPDATE queue SET scheduled_at = ? WHERE id = ?").run(tomorrow.toISOString(), item.id);
-        continue;
-      }
-
-      // The account's own cap across all its mailboxes (plan limit).
-      const cap = await accountDailyCap(db, item.user_id, capCache);
-      if (cap.sent + (sentByUserInBatch[item.user_id] || 0) >= cap.limit) {
-        const tomorrow = new Date();
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        await db.prepare("UPDATE queue SET scheduled_at = ? WHERE id = ?").run(tomorrow.toISOString(), item.id);
-        logger.info({ userId: item.user_id, limit: cap.limit }, 'Account reached its daily sending limit; rescheduled to tomorrow');
-        continue;
-      }
+  /** Send this mailbox's next email. True if it may send another right away. */
+  async function sendNextFrom(mailbox) {
+    while (true) {
+      const item = await nextDueEmail(db, mailbox.id, campaignsOf.get(mailbox), nowIso);
+      if (!item) return false;
 
       // Check if recipient has replied or unsubscribed in this campaign
       const recipientTracker = await db.prepare('SELECT status FROM campaign_recipients WHERE campaign_id = ? AND recipient_email = ?').get(item.campaign_id, item.recipient_email);
@@ -367,48 +433,8 @@ async function processNextItem({ userId = null, campaignId = null } = {}) {
         continue;
       }
 
-      // Reserve a send slot atomically and mark as sending in the same DB transaction.
-      // This prevents race conditions under high concurrency.
-      let reserved = false;
-      try {
-        reserved = await db.transaction(async (tx) => {
-          const accRow = await tx.prepare('SELECT * FROM accounts WHERE id = ?').get(account.id);
-          if (!accRow) return false;
-          const limit = pacingFor(accRow).todayLimit;
-          if ((accRow.daily_sent || 0) >= limit) {
-            return false;
-          }
-          // Claim the email only if it is still pending: when two workers run at
-          // once (the scheduled worker and a Launch click), only one sends it.
-          const claim = await tx.prepare("UPDATE queue SET status = 'sending', claimed_at = ? WHERE id = ? AND status = 'pending'").run(new Date().toISOString(), item.id);
-          if (!claim || claim.changes === 0) return 'taken';
-          // Increment the counter and mark queue item as sending atomically
-          // Count the send and start this mailbox's next random gap
-          await tx.prepare('UPDATE accounts SET daily_sent = daily_sent + 1, next_send_at = ? WHERE id = ?')
-            .run(nextSendAt(accRow), account.id);
-          return true;
-        })();
-      } catch (txErr) {
-        logger.error({ err: txErr, account: account.id, item: item.id }, 'Error reserving send slot');
-        reserved = false;
-      }
-
-      if (reserved === 'taken') {
-        // Another worker already has this email; leave it to them.
-        continue;
-      }
-
-      if (!reserved) {
-        // Could not reserve a slot — reschedule or mark appropriately
-        logger.info({ accountId: account.id, itemId: item.id }, 'Account daily limit reached or reservation failed; rescheduling item');
-        const tomorrow = new Date();
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        await db.prepare("UPDATE queue SET scheduled_at = ? WHERE id = ?").run(tomorrow.toISOString(), item.id);
-        continue;
-      }
-      // Track in-memory as well for the current batch
-      accountSentInBatch[account.id] = (accountSentInBatch[account.id] || 0) + 1;
-      sentByUserInBatch[item.user_id] = (sentByUserInBatch[item.user_id] || 0) + 1;
+      const account = await reserveSend(db, item, limitsFor(mailbox).dailySends);
+      if (!account) return false;
 
       try {
         // Get content: load from step table if campaign_step_id is present, otherwise fallback to main campaign fields
@@ -498,19 +524,12 @@ async function processNextItem({ userId = null, campaignId = null } = {}) {
       } catch (err) {
         result.failed += 1;
         result.error = err.message;
-        // Decrement the batch count for this account since it failed to send
-        if (accountSentInBatch[account.id] > 0) {
-          accountSentInBatch[account.id]--;
-        }
-        if (sentByUserInBatch[item.user_id] > 0) sentByUserInBatch[item.user_id]--;
 
-        // If we reserved a DB slot earlier, release it so other items can use it
-        if (reserved) {
-          try {
-            await db.prepare('UPDATE accounts SET daily_sent = daily_sent - 1 WHERE id = ? AND daily_sent > 0').run(account.id);
-          } catch (decErr) {
-            logger.error({ err: decErr, account: account.id }, 'Failed to decrement daily_sent after send failure');
-          }
+        // This email didn't go out, so it doesn't count towards today's limit
+        try {
+          await db.prepare('UPDATE accounts SET daily_sent = daily_sent - 1 WHERE id = ? AND daily_sent > 0').run(account.id);
+        } catch (decErr) {
+          logger.error({ err: decErr, account: account.id }, 'Failed to decrement daily_sent after send failure');
         }
 
         // Check retry_count for exponential backoff
@@ -534,36 +553,33 @@ async function processNextItem({ userId = null, campaignId = null } = {}) {
           await pauseOnFailureSpike(db, item.user_id);
             logger.error({ err, recipient: item.recipient_email }, 'Permanent sending failure');
 
-          // Reservation was consumed for this permanent failure — decrement to free quota
-          if (reserved) {
-            try {
-              await db.prepare('UPDATE accounts SET daily_sent = daily_sent - 1 WHERE id = ? AND daily_sent > 0').run(account.id);
-            } catch (decErr) {
-              logger.error({ err: decErr, account: account.id }, 'Failed to decrement daily_sent after permanent failure');
-            }
-          }
-
           await completeCampaignIfNoActiveQueue(db, item.campaign_id);
         }
       }
+      return gapBounds(account).max === 0;
     }
   }
 
-  // Run groups with limited concurrency
-  const workers = new Array(concurrency).fill(null).map(async () => {
-    while (true) {
-      const i = idx++;
-      if (i >= groupEntries.length) break;
-      const [accountKey, groupItems] = groupEntries[i];
+  // The mailbox that has been free longest goes first. Everyone gets one email
+  // out; mailboxes without a gap between sends go again while there is room.
+  const freeSince = (mailbox) => parseTime(mailbox.next_send_at) || 0;
+  let line = [...campaignsOf.keys()].sort((a, b) => freeSince(a) - freeSince(b));
+  let room = BATCH_SIZE;
+  while (line.length > 0 && room > 0) {
+    const turn = line.slice(0, room);
+    room -= turn.length;
+    const again = await inParallel(turn, concurrency, async (mailbox) => {
       try {
-        await processGroup(accountKey, groupItems);
+        return await sendNextFrom(mailbox);
       } catch (err) {
-        logger.error({ err, accountKey }, 'Error processing account group');
+        logger.error({ err, mailboxId: mailbox.id }, 'Error sending from a mailbox');
+        return false;
       }
-    }
-  });
+    });
+    line = turn.filter((_, i) => again[i]);
+  }
 
-  await Promise.all(workers);
+  for (const g of withoutMailbox) await failWithoutMailbox(db, g, nowIso, result);
   return result;
 }
 
@@ -675,16 +691,6 @@ async function recoverStuckSends(db, now = Date.now()) {
   ).run(cutoff);
   if (stuck.changes > 0) logger.info({ count: stuck.changes }, 'Recovered stuck queue items');
   return stuck.changes || 0;
-}
-
-/** Today's sends and the plan limit for one account (cached per run). */
-async function accountDailyCap(db, userId, cache) {
-  if (!cache.has(userId)) {
-    const { loadLimits } = require('./lib/limits');
-    const row = await db.prepare('SELECT COALESCE(SUM(daily_sent), 0) AS n FROM accounts WHERE user_id = ?').get(userId);
-    cache.set(userId, { sent: Number(row && row.n) || 0, limit: (await loadLimits(db, userId)).dailySends });
-  }
-  return cache.get(userId);
 }
 
 /**

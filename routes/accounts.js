@@ -622,11 +622,15 @@ router.post('/:id/pause', async (req, res) => {
   }
 });
 
-/** Resume an account. */
+/** Resume an account. Free from now on, so what waited for it isn't reported as overdue. */
 router.post('/:id/resume', async (req, res) => {
   try {
     const db = await getDb();
-    await db.prepare("UPDATE accounts SET status = 'active' WHERE id = ? AND user_id = ?").run(req.params.id, ownerId(req));
+    const now = new Date().toISOString();
+    await db.prepare(`
+      UPDATE accounts SET status = 'active', next_send_at = CASE WHEN next_send_at > ? THEN next_send_at ELSE ? END
+      WHERE id = ? AND user_id = ?
+    `).run(now, now, req.params.id, ownerId(req));
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });

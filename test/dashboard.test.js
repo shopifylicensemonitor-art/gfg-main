@@ -196,6 +196,30 @@ test('a campaign is stuck only when nothing normal explains the wait', async () 
   assert.equal(await isStuck({ campaign: { start_time: at(-3), end_time: at(3) } }), true, 'inside its sending hours');
 });
 
+test('a mailbox you just resumed gets time to send before its campaign counts as stuck', async () => {
+  const user = await makeUser();
+  const box = await makeMailbox(user, { next_send_at: new Date(Date.now() - 2 * HOUR).toISOString() });
+  await queueEmail(user, await makeCampaign(user), box, { scheduled_at: new Date(Date.now() - HOUR).toISOString() });
+  const press = async (button) => {
+    const res = await fetch(`${base}/api/accounts/${box.id}/${button}`, { method: 'POST', headers: { Authorization: `Bearer ${user.token}` } });
+    assert.equal(res.status, 200);
+  };
+  assert.equal((await dashboard(user)).progress[0].stuck, true);
+
+  await press('pause');
+  const paused = await dashboard(user);
+  assert.deepEqual([paused.progress[0].stuck, paused.senders[0].status, paused.senders[0].waiting], [false, 'paused', 1]);
+  await press('resume');
+  const resumed = await dashboard(user);
+  assert.deepEqual([resumed.progress[0].stuck, resumed.senders[0].status], [false, 'active']);
+
+  // Resuming doesn't cut short the pause after an email it just sent.
+  const nextTurn = new Date(Date.now() + 2 * MIN).toISOString();
+  await db.prepare('UPDATE accounts SET next_send_at = ? WHERE id = ?').run(nextTurn, box.id);
+  await press('resume');
+  assert.equal((await dashboard(user)).senders[0].next_send_at, nextTurn);
+});
+
 test('home shows progress by person, latest sends and what is left to set up', async () => {
   const user = await makeUser();
   const other = await makeUser();

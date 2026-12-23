@@ -22,11 +22,10 @@ function mailboxItem(s: DashboardSender): AttentionItem | null {
     ({ id: `mailbox-${s.id}`, kind, tone, title, detail, fix });
 
   if (s.status === 'paused') {
-    // The server fails emails that come due on a paused mailbox, so say so.
     return item(
-      s.waiting ? 'bad' : 'warn',
+      'warn',
       `${s.email} is paused`,
-      s.waiting ? `${emails(s.waiting)} waiting on it will be marked failed if it stays paused.` : 'Nothing is sent from it until you resume it.',
+      s.waiting ? `${emails(s.waiting)} will go out when you resume it.` : 'Nothing is sent from it until you resume it.',
       { label: 'Resume', resumeMailbox: s.id },
       'paused',
     );
@@ -44,9 +43,6 @@ function mailboxItem(s: DashboardSender): AttentionItem | null {
       return null;
   }
 }
-
-/** The server's own wording for a mailbox that was paused or removed. */
-const readable = (reason: string) => (/^account inactive or missing$/i.test(reason) ? 'the mailbox was paused or removed' : reason);
 
 /** Everything that's wrong right now, worst first. Empty when all is well. */
 export function attentionItems(d: DashboardData): AttentionItem[] {
@@ -87,7 +83,7 @@ export function attentionItems(d: DashboardData): AttentionItem[] {
       kind: 'failed',
       tone: 'bad',
       title: `${emails(failed)} failed today`,
-      detail: d.last_failure ? `Latest: ${readable(d.last_failure)}` : 'Open the log to see why.',
+      detail: d.last_failure ? `Latest: ${d.last_failure}` : 'Open the log to see why.',
       fix: { label: 'See why', to: '/logs' },
     });
   }

@@ -41,13 +41,13 @@ describe('needs attention', () => {
     ]);
   });
 
-  it('warns that emails on a paused mailbox will fail, and offers to resume it', () => {
+  it('says how many emails wait for a paused mailbox, and offers to resume it', () => {
     const [waiting] = attentionItems(data({ senders: [sender({ id: 5, status: 'paused', waiting: 1, problem: 'signin' })] }));
-    expect(waiting.detail).toBe('1 email waiting on it will be marked failed if it stays paused.');
-    expect(waiting.tone).toBe('bad');
+    expect(waiting.detail).toBe('1 email will go out when you resume it.');
+    expect(waiting.tone).toBe('warn');
     expect(waiting.fix).toEqual({ label: 'Resume', resumeMailbox: 5 });
     const [idle] = attentionItems(data({ senders: [sender({ status: 'paused' })] }));
-    expect(idle.tone).toBe('warn');
+    expect(idle.detail).toBe('Nothing is sent from it until you resume it.');
   });
 
   it('puts the worst first and explains failures', () => {
@@ -55,12 +55,12 @@ describe('needs attention', () => {
       senders: [sender({ problem: 'limit' })],
       progress: [campaign({ stuck: true })],
       daily: [{ date: '2026-05-10', sent: 0, failed: 1 }],
-      last_failure: 'Account inactive or missing',
+      last_failure: 'The mailbox was removed',
     }));
     expect(items.map((i) => i.id)).toEqual(['stuck-7', 'failed', 'mailbox-1']);
     expect(items[0].fix).toEqual({ label: 'Try now', retryCampaign: 7 });
     expect(items[1].title).toBe('1 email failed today');
-    expect(items[1].detail).toBe('Latest: the mailbox was paused or removed');
+    expect(items[1].detail).toBe('Latest: The mailbox was removed');
   });
 
   it('mentions an automatic pause only while something is still paused', () => {

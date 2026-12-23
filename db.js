@@ -278,6 +278,8 @@ function createSqliteAdapter() {
       console.log('New SQLite database created.');
     }
 
+    let lastTransaction = Promise.resolve();
+
     const wrapped = {
       _isPg: false,
 
@@ -351,18 +353,24 @@ function createSqliteAdapter() {
         };
       },
 
+      // There is one connection, so transactions take turns (a second BEGIN is
+      // an error). Never start one inside another: it would wait for itself.
       transaction(fn) {
-        return async (...args) => {
-          rawDb.run('BEGIN TRANSACTION');
-          try {
-            const result = await fn(wrapped, ...args);
-            rawDb.run('COMMIT');
-            scheduleSave();
-            return result;
-          } catch (err) {
-            rawDb.run('ROLLBACK');
-            throw err;
-          }
+        return (...args) => {
+          const run = lastTransaction.then(async () => {
+            rawDb.run('BEGIN TRANSACTION');
+            try {
+              const result = await fn(wrapped, ...args);
+              rawDb.run('COMMIT');
+              scheduleSave();
+              return result;
+            } catch (err) {
+              rawDb.run('ROLLBACK');
+              throw err;
+            }
+          });
+          lastTransaction = run.catch(() => {});
+          return run;
         };
       },
     };
