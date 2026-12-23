@@ -332,6 +332,54 @@ function reserveSend(db, item, planLimit) {
   })();
 }
 
+/**
+ * Record that an email went out and queue this person's next step: both or
+ * neither, so no follow-up gets lost. An email can't be taken back, so if the
+ * database drops out for a moment this is tried again, never the sending.
+ */
+async function recordSent(db, item, accountId, sent) {
+  const stepNumber = item.step_number || 1;
+  const record = db.transaction(async (tx) => {
+    const now = new Date().toISOString();
+    const marked = await tx.prepare(`
+      UPDATE queue SET status = 'sent', sent_at = ?, final_subject = ?, final_body = ?, sent_message_id = ?, thread_id = ?
+      WHERE id = ? AND status <> 'sent'
+    `).run(now, sent.subject, sent.body, sent.messageId, sent.threadId, item.id);
+    if (!marked.changes) return; // an earlier try did get through
+
+    await tx.prepare('UPDATE campaigns SET sent_count = sent_count + 1 WHERE id = ?').run(item.campaign_id);
+    await tx.prepare('UPDATE campaign_recipients SET current_step = ?, last_sent_at = ? WHERE campaign_id = ? AND recipient_email = ?')
+      .run(stepNumber, now, item.campaign_id, item.recipient_email);
+
+    const nextStep = await tx.prepare('SELECT * FROM campaign_steps WHERE campaign_id = ? AND step_number = ?').get(item.campaign_id, stepNumber + 1);
+    if (!nextStep) {
+      await tx.prepare("UPDATE campaign_recipients SET status = 'completed' WHERE campaign_id = ? AND recipient_email = ? AND status = 'active'")
+        .run(item.campaign_id, item.recipient_email);
+      return;
+    }
+
+    // Follow up only with people who haven't replied or unsubscribed
+    const recipient = await tx.prepare('SELECT status FROM campaign_recipients WHERE campaign_id = ? AND recipient_email = ?').get(item.campaign_id, item.recipient_email);
+    if (!recipient || recipient.status !== 'active') return;
+    const dueAt = new Date(Date.now() + (nextStep.delay_seconds || 86400) * 1000).toISOString();
+    await tx.prepare(`
+      INSERT INTO queue (campaign_id, recipient_email, account_id, status, scheduled_at, fields, step_number, campaign_step_id, in_reply_to, thread_id, user_id)
+      VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)
+    `).run(item.campaign_id, item.recipient_email, accountId, dueAt, item.fields, nextStep.step_number, nextStep.id, sent.messageId, sent.threadId, item.user_id);
+  });
+
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await record();
+      return;
+    } catch (err) {
+      logger.error({ err, itemId: item.id, attempt }, 'An email went out but could not be recorded');
+      if (attempt === 3) throw err;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 1000));
+    }
+  }
+}
+
 /** Due emails whose mailbox was removed can never go out, so say so. */
 async function failWithoutMailbox(db, group, nowIso, result) {
   const reason = 'The mailbox was removed';
@@ -436,6 +484,7 @@ async function processNextItem({ userId = null, campaignId = null } = {}) {
       const account = await reserveSend(db, item, limitsFor(mailbox).dailySends);
       if (!account) return false;
 
+      let sent = null;
       try {
         // Get content: load from step table if campaign_step_id is present, otherwise fallback to main campaign fields
         let subject, body_html;
@@ -474,53 +523,7 @@ async function processNextItem({ userId = null, campaignId = null } = {}) {
           inReplyTo: item.in_reply_to,
           threadId: item.thread_id,
         });
-        await db.prepare('UPDATE queue SET sent_message_id = ?, thread_id = ? WHERE id = ?')
-          .run(sentInfo.messageId, sentInfo.threadId, item.id);
-
-        // Mark as sent
-        await db.prepare("UPDATE queue SET status = 'sent', sent_at = ?, final_subject = ?, final_body = ? WHERE id = ?")
-          .run(new Date().toISOString(), finalSubject, finalBody, item.id);
-        await db.prepare('UPDATE campaigns SET sent_count = sent_count + 1 WHERE id = ?').run(item.campaign_id);
-
-        await logEvent(db, item.campaign_id, account.id, item.recipient_email, 'sent', 'OK', item.id, item.user_id);
-        logger.info({ recipient: item.recipient_email, sender: account.email }, 'Email sent successfully');
-        result.sent += 1;
-
-        // Update recipient step status & queue follow-ups
-        const currentStepNum = item.step_number || 1;
-        await db.prepare(`
-          UPDATE campaign_recipients
-          SET current_step = ?, last_sent_at = ?
-          WHERE campaign_id = ? AND recipient_email = ?
-        `).run(currentStepNum, new Date().toISOString(), item.campaign_id, item.recipient_email);
-
-        // Check if there is a next step in the campaign
-        const nextStep = await db.prepare('SELECT * FROM campaign_steps WHERE campaign_id = ? AND step_number = ?').get(item.campaign_id, currentStepNum + 1);
-
-        if (nextStep) {
-          // Schedule next step if recipient status is active
-          const rec = await db.prepare('SELECT status FROM campaign_recipients WHERE campaign_id = ? AND recipient_email = ?').get(item.campaign_id, item.recipient_email);
-          if (rec && rec.status === 'active') {
-            const delayMs = (nextStep.delay_seconds || 86400) * 1000;
-            const scheduledTime = new Date(Date.now() + delayMs);
-
-            await db.prepare(`
-              INSERT INTO queue (campaign_id, recipient_email, account_id, status, scheduled_at, fields, step_number, campaign_step_id, in_reply_to, thread_id, user_id)
-              VALUES (?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)
-            `).run(item.campaign_id, item.recipient_email, account.id, scheduledTime.toISOString(), item.fields, nextStep.step_number, nextStep.id, sentInfo.messageId, sentInfo.threadId, item.user_id);
-
-            logger.info({ recipient: item.recipient_email, campaignId: item.campaign_id, nextStep: nextStep.step_number, scheduledAt: scheduledTime }, 'Scheduled follow-up email step');
-          }
-        } else {
-          // Mark recipient campaign run as completed
-          await db.prepare(`
-            UPDATE campaign_recipients
-            SET status = 'completed'
-            WHERE campaign_id = ? AND recipient_email = ? AND status = 'active'
-          `).run(item.campaign_id, item.recipient_email);
-        }
-
-        await completeCampaignIfNoActiveQueue(db, item.campaign_id);
+        sent = { ...sentInfo, subject: finalSubject, body: finalBody };
       } catch (err) {
         result.failed += 1;
         result.error = err.message;
@@ -556,6 +559,14 @@ async function processNextItem({ userId = null, campaignId = null } = {}) {
           await completeCampaignIfNoActiveQueue(db, item.campaign_id);
         }
       }
+
+      if (sent) {
+        result.sent += 1;
+        await recordSent(db, item, account.id, sent);
+        await logEvent(db, item.campaign_id, account.id, item.recipient_email, 'sent', 'OK', item.id, item.user_id);
+        logger.info({ recipient: item.recipient_email, sender: account.email }, 'Email sent successfully');
+        await completeCampaignIfNoActiveQueue(db, item.campaign_id);
+      }
       return gapBounds(account).max === 0;
     }
   }
@@ -586,12 +597,12 @@ async function processNextItem({ userId = null, campaignId = null } = {}) {
 async function completeCampaignIfNoActiveQueue(db, campaignId) {
   try {
     const row = await db.prepare(`
-      SELECT COUNT(*) as activeCount
+      SELECT COUNT(*) as n
       FROM queue
       WHERE campaign_id = ? AND status IN ('pending', 'sending')
     `).get(campaignId);
 
-    if (!row || row.activeCount === 0) {
+    if (!row || Number(row.n) === 0) {
       await db.prepare("UPDATE campaigns SET status = 'completed' WHERE id = ? AND status = 'sending'").run(campaignId);
       logger.info({ campaignId }, 'Campaign marked completed (no active queue items remain)');
     }

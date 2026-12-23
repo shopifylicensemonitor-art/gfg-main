@@ -1,8 +1,8 @@
 /**
  * Which emails go out in one run of the worker (scheduler.js): emails that
  * can't go out now wait without holding up anyone else, every mailbox gets its
- * turn, and the daily count only counts emails that went out. Emails go to a
- * pretend mail server on this computer.
+ * turn, the daily count only counts emails that went out, and none goes out
+ * twice. Emails go to a pretend mail server on this computer.
  */
 process.env.USE_SQLITE = 'true';
 process.env.DATABASE_URL = '';
@@ -13,7 +13,7 @@ delete process.env.SCHEDULER_BATCH_SIZE; // 10 emails a run, as on the live site
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { getDb } = require('../db');
-const { processNextItem } = require('../scheduler');
+const { processNextItem, completeCampaignIfNoActiveQueue } = require('../scheduler');
 const pretendMailServer = require('./helpers/pretendMailServer');
 
 const MIN = 60 * 1000;
@@ -193,6 +193,39 @@ test('an email that fails does not change the mailbox’s daily count', async ()
   await processNextItem();
   assert.deepEqual(await emailsOf(forGood.campaignId), { failed: 1 });
   assert.equal((await mailboxRow(forGood.mailboxId)).daily_sent, 5);
+});
+
+test('an email that went out is never sent again, even if the database drops out right after', async (t) => {
+  const c = await customerWith();
+  const { recipient_email: lead } = await db.prepare('SELECT recipient_email FROM queue WHERE campaign_id = ?').get(c.campaignId);
+  await insert('campaign_recipients', { campaign_id: c.campaignId, recipient_email: lead });
+  await insert('campaign_steps', { campaign_id: c.campaignId, step_number: 2, subject: '', body_html: '<p>Any thoughts?</p>', delay_seconds: 3600 });
+
+  await db.exec("CREATE TRIGGER outage BEFORE UPDATE OF sent_count ON campaigns BEGIN SELECT RAISE(ABORT, 'the database went away'); END");
+  const recover = () => db.exec('DROP TRIGGER IF EXISTS outage');
+  setTimeout(recover, 300);
+  t.after(recover);
+  const r = await processNextItem();
+
+  assert.deepEqual([r.sent, r.failed, r.error], [1, 0, null]);
+  assert.deepEqual(mail.received, [lead]);
+  assert.equal((await mailboxRow(c.mailboxId)).daily_sent, 1);
+  const rows = await db.prepare('SELECT recipient_email, status, step_number FROM queue WHERE campaign_id = ? ORDER BY id').all(c.campaignId);
+  assert.deepEqual(rows.map((q) => [q.recipient_email, q.status, q.step_number]), [[lead, 'sent', 1], [lead, 'pending', 2]], 'and the follow-up is not lost');
+  assert.equal((await db.prepare('SELECT status FROM campaigns WHERE id = ?').get(c.campaignId)).status, 'sending');
+});
+
+test('a campaign with nothing left to send is finished, on Postgres too', async () => {
+  const c = await customerWith({ emails: { count: 0 } });
+  // Postgres answers with names in lower case and counts as text.
+  const likePostgres = {
+    prepare: (sql) => ({
+      ...db.prepare(sql),
+      get: async (...p) => Object.fromEntries(Object.entries(await db.prepare(sql).get(...p)).map(([k, v]) => [k.toLowerCase(), String(v)])),
+    }),
+  };
+  await completeCampaignIfNoActiveQueue(likePostgres, c.campaignId);
+  assert.equal((await db.prepare('SELECT status FROM campaigns WHERE id = ?').get(c.campaignId)).status, 'completed');
 });
 
 test('transactions started at the same moment take turns, and one that fails stops nobody', async () => {

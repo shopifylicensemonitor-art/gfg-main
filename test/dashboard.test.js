@@ -220,6 +220,22 @@ test('a mailbox you just resumed gets time to send before its campaign counts as
   assert.equal((await dashboard(user)).senders[0].next_send_at, nextTurn);
 });
 
+test('so does a campaign you just resumed', async () => {
+  const user = await makeUser();
+  const box = await makeMailbox(user);
+  const campaign = await makeCampaign(user, { status: 'paused' });
+  const later = new Date(Date.now() + HOUR).toISOString();
+  await queueEmail(user, campaign, box, { scheduled_at: new Date(Date.now() - HOUR).toISOString() });
+  await queueEmail(user, campaign, box, { scheduled_at: later });
+
+  const res = await fetch(`${base}/api/campaigns/${campaign.id}/resume`, { method: 'POST', headers: { Authorization: `Bearer ${user.token}` } });
+  assert.equal(res.status, 200);
+  const [progress] = (await dashboard(user)).progress;
+  assert.deepEqual([progress.status, progress.waiting, progress.stuck], ['sending', 2, false]);
+  const emails = await db.prepare('SELECT scheduled_at FROM queue WHERE campaign_id = ? ORDER BY id').all(campaign.id);
+  assert.equal(emails[1].scheduled_at, later, 'an email for later keeps its time');
+});
+
 test('home shows progress by person, latest sends and what is left to set up', async () => {
   const user = await makeUser();
   const other = await makeUser();

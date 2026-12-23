@@ -784,10 +784,12 @@ router.post('/:id/pause', async (req, res) => {
   }
 });
 
-/** Resume a paused campaign. */
+/** Resume a paused campaign. What came due while it was paused is due from now, not overdue. */
 router.post('/:id/resume', async (req, res) => {
   try {
     const db = await getDb();
+    const now = new Date().toISOString();
+    await db.prepare("UPDATE queue SET scheduled_at = ? WHERE campaign_id = ? AND status = 'pending' AND scheduled_at < ?").run(now, req.params.id, now);
     await db.prepare("UPDATE campaigns SET status = 'sending' WHERE id = ?").run(req.params.id);
     res.json({ success: true });
   } catch (err) {
