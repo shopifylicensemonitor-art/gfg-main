@@ -372,9 +372,9 @@ async function syncInboxes({ userId = null } = {}) {
           if (insertResult && insertResult.changes > 0) {
             newMessages += 1;
             // A reply stops that prospect's follow-ups in the owner's campaigns.
-            await stopFollowUpsForReply(db, sender_email, account.user_id);
+            await stopFollowUpsForReply(db, sender_email, account.user_id, threadId);
             // They answered from another address: stop the ones to the address we emailed.
-            if (emailed && !known.has(sender_email)) await stopFollowUpsForReply(db, emailed, account.user_id);
+            if (emailed && !known.has(sender_email)) await stopFollowUpsForReply(db, emailed, account.user_id, threadId);
             // A mail app's Unsubscribe button sends an email with just this subject when there is no one-click link.
             if (/^\s*unsubscribe\s*$/i.test(subject)) {
               await optOut(db, account.user_id, sender_email, 'email');

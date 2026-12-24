@@ -26,10 +26,10 @@ test('a reply stops that prospect\'s pending follow-ups in the owner\'s active c
   const SQL = await initSqlJs();
   const raw = new SQL.Database();
   raw.run(`CREATE TABLE campaigns (id INTEGER PRIMARY KEY, user_id INTEGER);
-           CREATE TABLE campaign_recipients (campaign_id INTEGER, recipient_email TEXT, status TEXT);
-           CREATE TABLE queue (id INTEGER PRIMARY KEY, campaign_id INTEGER, recipient_email TEXT, status TEXT);
+           CREATE TABLE campaign_recipients (campaign_id INTEGER, recipient_email TEXT, status TEXT, last_sent_at TEXT);
+           CREATE TABLE queue (id INTEGER PRIMARY KEY, campaign_id INTEGER, recipient_email TEXT, status TEXT, thread_id TEXT);
            INSERT INTO campaigns VALUES (1, 7), (2, 7), (3, 7), (4, 8);
-           INSERT INTO campaign_recipients VALUES (1,'pat@example.com','active'),(2,'Pat@Example.com','active'),
+           INSERT INTO campaign_recipients (campaign_id, recipient_email, status) VALUES (1,'pat@example.com','active'),(2,'Pat@Example.com','active'),
                                                    (3,'pat@example.com','completed'),(1,'sam@example.com','active'),
                                                    (4,'pat@example.com','active');
            INSERT INTO queue (campaign_id, recipient_email, status) VALUES
@@ -53,5 +53,15 @@ test('a reply stops that prospect\'s pending follow-ups in the owner\'s active c
   assert.deepEqual(q("SELECT campaign_id, recipient_email, status FROM queue ORDER BY id"),
     [[1, 'pat@example.com', 'sent'], [1, 'sam@example.com', 'pending'], [4, 'pat@example.com', 'pending']]);
   assert.deepEqual(await stopFollowUpsForReply(db, '', 7), []);
+
+  // Kim got the last email of three campaigns: a reply counts once, in the conversation it answers, or else the latest.
+  raw.run(`INSERT INTO campaigns VALUES (5, 7), (6, 7), (7, 7), (8, 8);
+           INSERT INTO campaign_recipients VALUES (5,'kim@example.com','completed','2026-01-01'),(6,'kim@example.com','completed','2026-01-02'),
+                                                   (7,'kim@example.com','completed','2026-01-03'),(8,'kim@example.com','completed','2026-01-04');
+           INSERT INTO queue (campaign_id, recipient_email, status, thread_id) VALUES (5,'kim@example.com','sent','t5');`);
+  assert.deepEqual(await stopFollowUpsForReply(db, 'kim@example.com', 7, 't5'), [5]);
+  assert.deepEqual(await stopFollowUpsForReply(db, 'kim@example.com', 7, 'other'), [7]);
+  assert.deepEqual(q("SELECT campaign_id, status FROM campaign_recipients WHERE recipient_email='kim@example.com' ORDER BY campaign_id"),
+    [[5, 'replied'], [6, 'completed'], [7, 'replied'], [8, 'completed']]);
   assert.deepEqual(await stopFollowUpsForReply(db, 'pat@example.com'), [], 'no owner, no change');
 });
