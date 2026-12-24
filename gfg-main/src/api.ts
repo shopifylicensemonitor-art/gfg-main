@@ -238,6 +238,17 @@ export interface CampaignForm extends CampaignChanges {
 
 export interface SamplePerson { email: string; fields?: unknown }
 
+export interface QuickSendData {
+  subject: string;
+  body_html: string;
+  recipients: Record<string, string>[];
+  /** null is every active mailbox. */
+  sender_ids?: number[] | null;
+  start_time?: string;
+  end_time?: string;
+  time_zone?: string;
+}
+
 /** What the composer's Review step shows. */
 export interface CampaignReview {
   people: number;
@@ -614,8 +625,11 @@ export const api = {
   deleteCampaign: (id: number) => apiFetch<{ success: boolean }>(`/api/campaigns/${id}`, { method: 'DELETE' }),
   launchCampaign: (id: number) => apiFetch<LaunchResult>(`/api/campaigns/${id}/launch`, { method: 'POST' }),
   /** One-off send to a pasted list, through the normal campaign path. */
-  quickSend: (data: { subject: string; body_html: string; recipients: Record<string, string>[]; start_time?: string; end_time?: string; account_id?: number | null }) =>
-    apiFetch<LaunchResult>('/api/campaigns/quick-send', { method: 'POST', body: JSON.stringify(data) }),
+  quickSend: (data: QuickSendData) => apiFetch<LaunchResult>('/api/campaigns/quick-send', { method: 'POST', body: JSON.stringify(data) }),
+  /** Who of these people can be emailed, and what's missing. Nothing is saved or sent. */
+  reviewQuickSend: (data: QuickSendData) => apiFetch<CampaignReview & { emails: string[] }>('/api/campaigns/quick-send/review', { method: 'POST', body: JSON.stringify(data) }),
+  sendQuickTest: (email: { subject: string; body_html: string; account_id?: number; fields?: unknown }) =>
+    apiFetch<{ success: boolean; to: string; from: string }>('/api/campaigns/quick-send/test', { method: 'POST', body: JSON.stringify(email) }),
   getCampaignForm: (id: number) => apiFetch<CampaignForm>(`/api/campaigns/${id}/form`),
   getCampaignReview: (id: number) => apiFetch<CampaignReview>(`/api/campaigns/${id}/review`),
   getCampaignSummary: (id: number) => apiFetch<CampaignSummary>(`/api/campaigns/${id}/summary`),
@@ -736,28 +750,8 @@ export const api = {
   deleteTemplate: (id: number) => apiFetch<{ success: boolean }>(`/api/templates/${id}`, { method: 'DELETE' }),
 
   // Device/IP state persistence
-  getDeviceState: (deviceId: string) => apiFetch<{
-    emailText?: string;
-    subject?: string;
-    body?: string;
-    userName?: string;
-    cc?: string;
-    bcc?: string;
-    myInboxTo?: string;
-    ccRoutingMode?: 'reroute' | 'normal';
-    enableRandomization?: boolean;
-    bccBatchSize?: number;
-    bccBatchOpenCount?: number;
-    autoScroll?: boolean;
-    goalInput?: string;
-    alarmIntervalStep?: string;
-    csvMappings?: Record<string, string>;
-    uploadedFileName?: string;
-    parsedCSV?: any;
-    activeVariables?: string[];
-  } | null>(`/api/contacts/state/retrieve?device_id=${encodeURIComponent(deviceId)}`),
-  
-  saveDeviceState: (deviceId: string, stateData: any) => apiFetch<{ success: boolean }>('/api/contacts/state/save', {
+  getDeviceState: (deviceId: string) => apiFetch<unknown>(`/api/contacts/state/retrieve?device_id=${encodeURIComponent(deviceId)}`),
+  saveDeviceState: (deviceId: string, stateData: unknown) => apiFetch<{ success: boolean }>('/api/contacts/state/save', {
     method: 'POST',
     body: JSON.stringify({ device_id: deviceId, state_data: stateData })
   }),

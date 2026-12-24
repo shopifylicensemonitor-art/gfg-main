@@ -1,9 +1,10 @@
 import { useState, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
-import { Mail, Search, Users } from 'lucide-react';
+import { Search, Users } from 'lucide-react';
 import { api, type Account, type ContactListInfo } from '@/api';
 import { listLabel } from '@/components/campaigns/actions';
 import type { CampaignDraft } from '@/components/campaigns/draft';
+import { SendFrom } from '@/components/campaigns/SendFrom';
 import { Button } from '@/components/ui/button';
 import { Choice } from '@/components/ui/choice';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -44,11 +45,6 @@ export function CheckAddresses({ list, onDone }: { list: string; onDone: () => P
   return <Button type="button" size="sm" variant="outline" className="shrink-0" disabled={checking} onClick={check}>{checking ? 'Checking…' : 'Check addresses'}</Button>;
 }
 
-function mailboxDetail(a: Account): string {
-  if (a.status !== 'active') return 'Paused. Resume it under Sender Accounts to use it';
-  return a.today_limit != null ? `${a.daily_sent.toLocaleString()} of ${a.today_limit.toLocaleString()} sent today` : '';
-}
-
 interface BasicsProps {
   draft: CampaignDraft;
   onChange: ChangeDraft;
@@ -68,9 +64,6 @@ export function Basics({ draft, onChange, lists, accounts, imported, launched, n
   const [find, setFind] = useState('');
   const chosen = lists.find((l) => l.list_name === draft.contact_list);
   const shown = lists.filter((l) => l === chosen || l.list_name.toLowerCase().includes(find.trim().toLowerCase()));
-  const active = accounts.filter((a) => a.status === 'active');
-  const picked = draft.sender_ids;
-  const toggle = (id: number) => onChange({ sender_ids: picked!.includes(id) ? picked!.filter((p) => p !== id) : [...picked!, id] });
 
   return (
     <div className="space-y-7">
@@ -129,37 +122,7 @@ export function Basics({ draft, onChange, lists, accounts, imported, launched, n
         )}
       </fieldset>
 
-      <fieldset>
-        <legend className="mb-1.5 text-sm font-medium text-foreground">Send from</legend>
-        {accounts.length === 0 && (
-          <EmptyState icon={Mail} title="No mailbox connected" description="Emails go out from your own mailboxes." action={<Button asChild variant="outline"><Link to="/accounts">Connect a mailbox</Link></Button>} />
-        )}
-        {accounts.length === 1 && (
-          <p className="rounded-xl border border-border bg-card px-4 py-3 text-sm text-foreground">
-            <span className="break-all">{accounts[0].email}</span>
-            <span className="mt-0.5 block text-xs text-muted-foreground">{mailboxDetail(accounts[0])}</span>
-          </p>
-        )}
-        {accounts.length > 1 && (
-          <ListGroup>
-            <Choice name="campaign-senders" checked={!picked} onChange={() => onChange({ sender_ids: null })} title="Every active mailbox" detail={active.length > 1 ? `${active.length} mailboxes that take turns` : active[0]?.email ?? 'None is active right now'} />
-            <Choice name="campaign-senders" checked={Boolean(picked)} onChange={() => onChange({ sender_ids: (active.length > 0 ? active : accounts).map((a) => a.id) })} title="Only the ones I choose" />
-            {picked && accounts.map((a) => (
-              <Choice
-                key={a.id}
-                type="checkbox"
-                className="pl-10 sm:pl-12"
-                checked={picked.includes(a.id)}
-                // There's always at least one.
-                disabled={picked.includes(a.id) ? picked.length === 1 : a.status !== 'active'}
-                onChange={() => toggle(a.id)}
-                title={a.email}
-                detail={mailboxDetail(a)}
-              />
-            ))}
-          </ListGroup>
-        )}
-      </fieldset>
+      <SendFrom accounts={accounts} picked={draft.sender_ids} onChange={(sender_ids) => onChange({ sender_ids })} />
     </div>
   );
 }

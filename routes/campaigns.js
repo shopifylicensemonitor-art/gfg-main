@@ -4,7 +4,7 @@
  *   GET    /api/campaigns                  every campaign with its numbers
  *   POST   /api/campaigns                  make a draft (it may be half-finished)
  *   POST   /api/campaigns/create-from-csv  make a draft with its people
- *   POST   /api/campaigns/quick-send       a one-off email to a pasted list
+ *   POST   /api/campaigns/quick-send       a one-off email to a pasted list; /review and /test come before it
  *   GET    /api/campaigns/:id/form         a campaign as the composer edits it
  *   PUT    /api/campaigns/:id              save changes to a draft or paused campaign
  *   DELETE /api/campaigns/:id
@@ -131,38 +131,71 @@ router.post('/create-from-csv', route(async (db, req) => {
   return { success: true, campaign_id: id, message: `Campaign "${values.name}" created with ${people.length} recipients queued (draft mode).` };
 }));
 
+const QUICK_MOST = 5000;
+
+/** What Quick Send asks for: the campaign it becomes, and its people. */
+async function readQuickSend(db, req) {
+  const { recipients, account_id, start_time = '00:00', end_time = '23:59', ...rest } = req.body || {};
+  const people = (Array.isArray(recipients) ? recipients : []).filter((r) => r && r.email)
+    .map(({ email, ...fields }) => ({ email: String(email), fields: Object.keys(fields).length ? JSON.stringify(fields) : null }));
+  const line = String(rest.subject || '').trim();
+  // Chosen mailboxes are the campaign's own: if none of them can send, it says so instead of using another one.
+  const sender_ids = rest.sender_ids ?? (account_id ? [account_id] : null);
+  const { values, error } = cleanCampaign({
+    subject: line, body_html: rest.body_html, start_time, end_time, sender_ids,
+    ...(rest.time_zone && { time_zone: rest.time_zone }),
+    name: `Quick send: ${line.slice(0, 80) || 'no subject'}`,
+  });
+  if (error) throw new Refused(error);
+  if (values.sender_ids) await chosenMailboxes(db, ownerId(req), values.sender_ids);
+  return { values, people };
+}
+
 /**
  * Quick Send: a one-off email to a pasted list, sent through the normal
  * campaign path (your mailboxes, sending hours, pacing, opt-outs). Named after
  * its subject so it is easy to find later.
- * Body: { subject, body_html, recipients: [{ email, ...fields }], start_time?, end_time?, account_id? }
+ * Body: { subject, body_html, recipients: [{ email, ...fields }], sender_ids?, start_time?, end_time?, time_zone? }
  */
 router.post('/quick-send', async (req, res) => {
-  const { subject, body_html, recipients, start_time = '00:00', end_time = '23:59', account_id = null } = req.body || {};
-  if (!subject || !String(subject).trim()) return res.status(400).json({ error: 'Add a subject.' });
-  if (!body_html || !String(body_html).trim()) return res.status(400).json({ error: 'Write the email first.' });
-  if (!Array.isArray(recipients) || recipients.length === 0) return res.status(400).json({ error: 'Add at least one recipient.' });
-  if (recipients.length > 5000) return res.status(400).json({ error: 'Quick Send takes up to 5,000 recipients. Use a campaign for more.' });
-
   try {
     const db = await getDb();
     const userId = ownerId(req);
-    const line = String(subject).trim();
-    const campaignId = await addDraft(db, userId, { name: `Quick send: ${line.slice(0, 80)}`, subject: line, body_html, contact_list: `quick-send-${Date.now()}`, start_time, end_time });
-    const list = recipients.map((r) => {
-      const { email, ...fields } = r || {};
-      return { email, account_id, fields: Object.keys(fields).length ? JSON.stringify(fields) : null };
-    });
-    const { status, body } = await launchCampaign(db, { userId, campaignId, recipients: list });
+    const { values, people } = await readQuickSend(db, req);
+    if (!values.subject) throw new Refused('Add a subject.');
+    if (!hasText(values.body_html)) throw new Refused('Write the email first.');
+    if (people.length === 0) throw new Refused('Add at least one recipient.');
+    if (people.length > QUICK_MOST) throw new Refused('Quick Send takes up to 5,000 recipients. Use a campaign for more.');
+
+    const campaignId = await addDraft(db, userId, { ...values, contact_list: `quick-send-${Date.now()}` });
+    const { status, body } = await launchCampaign(db, { userId, campaignId, recipients: people });
     if (status !== 200) {
       // Nothing was queued: don't leave an empty draft behind.
       await db.prepare("DELETE FROM campaigns WHERE id = ? AND user_id = ? AND status = 'draft'").run(campaignId, userId);
     }
     res.status(status).json(body);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    if (!err.status) logger.error({ err }, 'Quick Send failed');
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
+
+/** Before it goes: who can be emailed, what is missing and how long it takes. Nothing is saved. */
+router.post('/quick-send/review', route(async (db, req) => {
+  const { values, people } = await readQuickSend(db, req);
+  if (people.length === 0) throw new Refused('Add at least one recipient.');
+  if (people.length > 2 * QUICK_MOST) throw new Refused('That’s too many people at once. Save them as a list and use a campaign.');
+  return reviewCampaign(db, { ...values, id: 0, user_id: ownerId(req), contact_list: '' }, { recipients: people });
+}));
+
+/** Send yourself the email on the screen: { subject, body_html, account_id?, to?, fields? }. */
+router.post('/quick-send/test', route(async (db, req) => {
+  const { subject, body_html, account_id, to, fields } = req.body || {};
+  const target = await resolveTestTarget(db, req, { accountId: account_id, to });
+  if (!hasText(body_html)) throw new Refused('Write the email first.');
+  const sent = await sendTest(target.account, { to: target.to, subject: String(subject || ''), html: String(body_html), fields: fields && typeof fields === 'object' ? fields : null });
+  return { success: true, message: `Test sent to ${sent.to} from ${sent.from}.`, ...sent };
+}));
 
 /** The composer's shape for one campaign: the same shape create and edit accept. */
 router.get('/:id/form', forCampaign(async (db, c) => ({

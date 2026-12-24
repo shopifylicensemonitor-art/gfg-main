@@ -8,7 +8,7 @@ import { navigateToRoute } from "./lib/router";
 import clarity from "@microsoft/clarity";
 
 // Lazy-load non-critical routes for faster initial load
-const Index = lazy(() => import("./pages/Index"));
+const QuickSend = lazy(() => import("./pages/QuickSend"));
 const Help = lazy(() => import("./pages/Help"));
 const Privacy = lazy(() => import("./pages/Privacy"));
 const Terms = lazy(() => import("./pages/Terms"));
@@ -120,7 +120,7 @@ const App = () => {
               path="/send" 
               element={
                 <ProtectedRoute>
-                  <Index />
+                  <QuickSend />
                 </ProtectedRoute>
               } 
             />

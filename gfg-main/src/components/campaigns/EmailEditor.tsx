@@ -31,6 +31,8 @@ export interface EmailSetting {
   people: SamplePerson[];
   /** The active mailboxes it goes out from. */
   mailboxes: Account[];
+  /** How a test goes out when there is no campaign, as in Quick Send. */
+  sendTest?: (email: { subject: string; body_html: string; account_id: number }) => Promise<{ to: string }>;
 }
 
 export interface EmailEditorProps {

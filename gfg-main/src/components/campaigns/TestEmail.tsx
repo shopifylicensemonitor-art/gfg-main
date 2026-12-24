@@ -21,7 +21,7 @@ export interface TestEmailProps {
 }
 
 /** See one email the way its readers do, and send it to yourself. */
-export function TestEmail({ open, onOpenChange, title, subject, html, note, setting: { campaignId, people, mailboxes } }: TestEmailProps) {
+export function TestEmail({ open, onOpenChange, title, subject, html, note, setting: { campaignId, people, mailboxes, sendTest } }: TestEmailProps) {
   const id = useId();
   const me = useCurrentUser();
   const [from, setFrom] = useState<number | null>(null);
@@ -33,7 +33,7 @@ export function TestEmail({ open, onOpenChange, title, subject, html, note, sett
     setSending(true);
     setError(null);
     try {
-      const { to } = await api.sendCampaignTest(campaignId!, { subject, body_html: html, account_id: mailbox.id });
+      const { to } = await (sendTest ?? ((email) => api.sendCampaignTest(campaignId!, email)))({ subject, body_html: html, account_id: mailbox.id });
       onOpenChange(false);
       toast({ title: 'Test sent', description: `It’s on its way to ${to}.` });
     } catch (e) {
@@ -47,7 +47,7 @@ export function TestEmail({ open, onOpenChange, title, subject, html, note, sett
       open={open}
       onOpenChange={onOpenChange}
       title={title}
-      footer={<Button disabled={sending || !mailbox || !campaignId} onClick={send}>{sending ? 'Sending…' : 'Send me a test'}</Button>}
+      footer={<Button disabled={sending || !mailbox || (!campaignId && !sendTest)} onClick={send}>{sending ? 'Sending…' : 'Send me a test'}</Button>}
     >
       <div className="space-y-4">
         <LivePreview subject={subject} html={html} people={people} sender={mailbox} note={note} />

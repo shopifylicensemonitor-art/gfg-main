@@ -103,6 +103,37 @@ test('Quick Send makes a campaign named by its subject and sends through the nor
   assert.match(noBox.body.error, /mailbox/i);
 });
 
+test('Quick Send never swaps a paused mailbox for another, and can be checked before it goes', async () => {
+  const db = await getDb();
+  const paused = Number((await db.prepare("INSERT INTO accounts (email, type, status, user_id) VALUES ('paused@example.com', 'smtp', 'paused', ?)").run(ann.id)).lastInsertRowid);
+  const bens = Number((await db.prepare("INSERT INTO accounts (email, type, status, user_id) VALUES ('ben-off@example.com', 'smtp', 'paused', ?)").run(ben.id)).lastInsertRowid);
+  const email = { subject: 'Hi {{first_name}}', body_html: '<p>About {{niche}}</p>', recipients: [{ email: 'q2@example.com', first_name: 'Q' }, { email: 'gone@example.com' }, { email: 'nope' }] };
+  const count = async () => (await db.prepare('SELECT COUNT(*) AS n FROM campaigns').get()).n;
+  const before = await count();
+
+  for (const chosen of [{ sender_ids: [paused] }, { account_id: paused }]) {
+    const res = await call(ann, 'POST', '/api/campaigns/quick-send', { ...email, ...chosen });
+    assert.equal(res.status, 400);
+    assert.match(res.body.error, /mailboxes you chose can’t send/);
+  }
+  const others = await call(ann, 'POST', '/api/campaigns/quick-send', { ...email, sender_ids: [bens] });
+  assert.equal(others.status, 400);
+  assert.match(others.body.error, /your own mailboxes/);
+
+  const review = await call(ann, 'POST', '/api/campaigns/quick-send/review', email);
+  assert.equal(review.status, 200, JSON.stringify(review.body));
+  assert.deepEqual(review.body.emails, ['q2@example.com']);
+  assert.equal(review.body.people, 1);
+  assert.deepEqual([review.body.skipped.unsubscribed, review.body.skipped.malformed], [1, 1]);
+  assert.deepEqual(review.body.missing.map((m) => m.field), ['niche']);
+  assert.deepEqual(review.body.problems, []);
+  assert.equal(await count(), before, 'nothing is left behind');
+
+  const stranger = await call(ann, 'POST', '/api/campaigns/quick-send/test', { ...email, to: 'someone@else.example' });
+  assert.equal(stranger.status, 400, 'a test only goes to yourself');
+  await db.prepare('DELETE FROM accounts WHERE id IN (?, ?)').run(paused, bens);
+});
+
 test('Do not contact: add stops waiting emails; list, search and remove', async () => {
   const db = await getDb();
   const camp = await db.prepare("SELECT id FROM campaigns WHERE name = 'Skip test'").get();

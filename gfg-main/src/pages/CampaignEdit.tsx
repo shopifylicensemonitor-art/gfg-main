@@ -20,6 +20,7 @@ import { ToastAction } from '@/components/ui/toast';
 import { showError, toast } from '@/hooks/use-toast';
 import { useAction } from '@/hooks/useAction';
 import { useCampaignDraft } from '@/hooks/useCampaignDraft';
+import { useFullPage } from '@/hooks/useFullPage';
 import { count, errorText } from '@/lib/format';
 import { deviceZone } from '@/lib/schedule';
 
@@ -266,15 +267,6 @@ function Composer({ start, composer }: { start: Start; composer: string }) {
       </Stepper>
     </>
   );
-}
-
-/** Phones: the composer's own buttons take the place of the bottom tabs. */
-function useFullPage(on: boolean) {
-  useEffect(() => {
-    if (!on) return;
-    document.body.dataset.fullPage = 'true';
-    return () => { delete document.body.dataset.fullPage; };
-  }, [on]);
 }
 
 /** Gets everything the composer starts from. A campaign that's sending or finished can't be edited as it is. */

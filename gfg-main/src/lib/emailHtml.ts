@@ -74,3 +74,34 @@ export function excerpt(html: string, most = 120): string {
   const text = (parse(html.replace(/<(br|\/p|\/div|\/li)\b/gi, ' $&')).textContent || '').replace(/\s+/g, ' ').trim();
   return text.length > most ? `${text.slice(0, most).trimEnd()}…` : text;
 }
+
+/** Where a block starts or ends: two in a row are one new line. */
+const EDGE = '\u0001';
+const BLOCKS = 'p, div, h1, h2, h3, h4, h5, h6, ul, ol, li, blockquote, table, tr, section, article, header, footer, pre';
+
+/** The email as plain text, for a mail app: paragraphs stay apart and a link shows its address. */
+export function asPlain(html: string): string {
+  const body = parse(html);
+  body.querySelectorAll(DROPPED).forEach((el) => el.remove());
+  const read = (node: Node): string => {
+    // Line breaks in the code itself aren't line breaks in the email.
+    if (node.nodeType === Node.TEXT_NODE) return (node.textContent || '').replace(/[ \t\r\n]+/g, ' ');
+    if (node.nodeType !== Node.ELEMENT_NODE) return '';
+    const el = node as Element;
+    if (el.tagName === 'BR') return '\n';
+    const inside = [...el.childNodes].map(read).join('');
+    if (el.tagName === 'A') {
+      const url = (el.getAttribute('href') || '').trim();
+      // Only Peak Xender can make a link that takes one person off the list.
+      if (/\{\{\s*unsubscribe_link/i.test(url)) return '';
+      const address = url.replace(/^(mailto|tel):/i, '');
+      return !url || url.startsWith('#') || inside.trim().replace(/\/$/, '') === address.replace(/\/$/, '') ? inside : inside.trim() ? `${inside.trim()} (${address})` : address;
+    }
+    if (el.tagName === 'LI') return `${EDGE}- ${inside.trim()}${EDGE}`;
+    if (el.tagName === 'P' || /^H\d$/.test(el.tagName) || el.matches('ul, ol, blockquote')) return `\n\n${inside.trim()}\n\n`;
+    return el.matches(BLOCKS) ? `${EDGE}${inside}${EDGE}` : inside;
+  };
+  return [...body.childNodes].map(read).join('')
+    // eslint-disable-next-line no-control-regex
+    .replace(/( *\u0001 *)+/g, '\n').replace(/\u00a0/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}

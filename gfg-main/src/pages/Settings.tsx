@@ -6,6 +6,7 @@ import { SEO } from '@/components/SEO';
 import { PageHeader } from '@/components/ui/page-header';
 import { GeneralSettings, SendingSettings, UsageSettings } from '@/components/settings/AccountSettingsForms';
 import { AISettingsPanel } from '@/components/settings/AISettingsPanel';
+import { GoalSettings } from '@/components/settings/GoalSettings';
 import { LayoutSettings } from '@/components/settings/LayoutSettings';
 import { cn } from '@/lib/utils';
 
@@ -20,7 +21,7 @@ interface SectionDef {
 const SECTIONS: SectionDef[] = [
   { id: 'general', label: 'General', hint: 'Company name, time zone', icon: Building2, render: () => <GeneralSettings /> },
   { id: 'usage', label: 'Plan & usage', hint: 'Mailboxes, contacts, sends today', icon: Gauge, render: () => <UsageSettings /> },
-  { id: 'sending', label: 'Sending', hint: 'Daily limits', icon: Send, render: () => <SendingSettings /> },
+  { id: 'sending', label: 'Sending', hint: 'Daily limits, goals and alarms', icon: Send, render: () => <div className="space-y-8"><SendingSettings /><GoalSettings /></div> },
   { id: 'ai', label: 'AI & rules', hint: 'Your AI service and writing rules', icon: Sparkles, render: () => <AISettingsPanel /> },
   { id: 'layout', label: 'Layout', hint: 'Theme, menu, phone tabs, home', icon: LayoutGrid, render: () => <LayoutSettings /> },
 ];
