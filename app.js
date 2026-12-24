@@ -29,13 +29,13 @@ const { ownerId } = require('./lib/ownership');
 const { homeData } = require('./lib/dashboard');
 const logger = require('./logger');
 const rateLimit = require('express-rate-limit');
+const { visitorIp } = require('./lib/visitorIp');
 
 const app = express();
 app.set('trust proxy', 1);
 
 const isLocalhost = (req) => {
-  const ip = req.ip || req.socket?.remoteAddress || req.connection?.remoteAddress || '';
-  const normalizedIp = ip.replace(/^::ffff:/, '');
+  const normalizedIp = visitorIp(req).replace(/^::ffff:/, '');
 
   return (
     normalizedIp === '127.0.0.1' ||
@@ -43,13 +43,15 @@ const isLocalhost = (req) => {
   );
 };
 
-// Rate limiting middleware
+// Rate limiting middleware, counted per visitor
+const keyGenerator = (req) => rateLimit.ipKeyGenerator(visitorIp(req));
 const generalLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 1000,
   standardHeaders: true,
   legacyHeaders: false,
   skip: isLocalhost,
+  keyGenerator,
   message: { error: 'Too many requests, please try again later.' }
 });
 
@@ -59,6 +61,7 @@ const strictLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skip: isLocalhost,
+  keyGenerator,
   message: { error: 'Too many requests from this IP, please try again after 15 minutes.' }
 });
 
