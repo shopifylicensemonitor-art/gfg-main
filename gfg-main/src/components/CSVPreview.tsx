@@ -221,7 +221,7 @@ export function CSVPreview({ parsedCSV, fileName, mappings = {}, onClearPreview 
             variant={statusFilter === 'all' ? 'secondary' : 'ghost'}
             size="sm"
             className={`h-7 text-[10px] px-2.5 rounded-md flex items-center gap-1.5 font-medium ${
-              statusFilter === 'all' ? 'text-primary bg-secondary' : 'text-muted-foreground hover:text-foreground'
+              statusFilter === 'all' ? 'text-secondary-foreground' : 'text-muted-foreground hover:text-foreground'
             }`}
             onClick={() => {
               setStatusFilter('all');

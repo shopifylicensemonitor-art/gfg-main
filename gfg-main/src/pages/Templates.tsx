@@ -176,8 +176,8 @@ export default function Templates({ requirePin }: TemplatesProps) {
           </div>
 
           {/* Guidelines Banner */}
-          <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 flex gap-3 text-xs text-primary leading-relaxed shadow-sm">
-            <Info className="h-5 w-5 shrink-0 mt-0.5 text-primary" />
+          <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 flex gap-3 text-xs text-foreground leading-relaxed shadow-sm">
+            <Info className="h-5 w-5 shrink-0 mt-0.5 text-link" />
             <div className="space-y-1">
               <p className="font-bold">Avoid spam folders using rotating content</p>
               <p>
@@ -318,6 +318,7 @@ export default function Templates({ requirePin }: TemplatesProps) {
                             onClick={() => handleOpenEditForm(t)}
                             className="h-8 w-8 text-muted-foreground hover:text-primary rounded-lg border border-border/20"
                             title="Edit"
+                            aria-label={`Edit ${t.name}`}
                           >
                             <Edit className="h-4 w-4" />
                           </Button>
@@ -327,6 +328,7 @@ export default function Templates({ requirePin }: TemplatesProps) {
                             onClick={() => handleDelete(t.id, t.name)}
                             className="h-8 w-8 text-destructive/80 hover:text-destructive hover:bg-destructive/10 rounded-lg border border-destructive/20"
                             title="Delete"
+                            aria-label={`Delete ${t.name}`}
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>
@@ -334,6 +336,8 @@ export default function Templates({ requirePin }: TemplatesProps) {
                             size="icon"
                             variant="ghost"
                             onClick={() => setExpandedId(isExpanded ? null : t.id)}
+                            aria-label={isExpanded ? `Hide ${t.name}` : `Show ${t.name}`}
+                            aria-expanded={isExpanded}
                             className="h-8 w-8 text-muted-foreground rounded-lg border border-border/20"
                           >
                             {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
-import { AppShell } from '@/components/AppShell';
+import { PageFrame } from '@/components/public/PageFrame';
 import { SEO } from '@/components/SEO';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -56,7 +56,7 @@ export default function BlogPost() {
   }
 
   return (
-    <AppShell>
+    <PageFrame>
       <SEO
         title="Mastering Cold Email Deliverability in 2026 - Guide"
         description="Achieve 99% email deliverability. Learn the SPF, DKIM, and DMARC protocols, mailbox warmups, and client-side sender rotations to protect domain health."
@@ -293,6 +293,6 @@ export default function BlogPost() {
           </div>
         </div>
       </div>
-    </AppShell>
+    </PageFrame>
   );
 }

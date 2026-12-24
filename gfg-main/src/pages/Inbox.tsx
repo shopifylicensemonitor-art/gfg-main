@@ -149,6 +149,7 @@ export default function Inbox() {
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
             type="text"
+            aria-label="Search replies"
             placeholder="Search replies by email, subject, or store..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -181,11 +182,11 @@ export default function Inbox() {
                 }`}
               >
                 <CardContent className="p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                  <div className="space-y-1 min-w-0">
+                  <div className="w-full min-w-0 space-y-1 md:w-auto md:flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-extrabold text-sm text-foreground flex items-center gap-1.5">
-                        <User className="h-3.5 w-3.5 text-primary" />
-                        {msg.sender_email}
+                      <span className="flex min-w-0 max-w-full items-center gap-1.5 text-sm font-semibold text-foreground">
+                        <User className="h-3.5 w-3.5 shrink-0 text-link" />
+                        <span className="truncate">{msg.sender_email}</span>
                       </span>
                       {getSentimentBadge(msg.sentiment)}
                       {!msg.is_read && (
@@ -217,7 +218,7 @@ export default function Inbox() {
                     <span className="font-mono text-[11px]">
                       {new Date(msg.created_at).toLocaleDateString()} {new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                     </span>
-                    <Button variant="ghost" size="sm" className="text-xs font-bold text-primary">
+                    <Button variant="ghost" size="sm" className="text-xs font-bold text-link">
                       View Dossier & Reply
                     </Button>
                   </div>

@@ -217,6 +217,7 @@ export default function Tracker() {
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                 <Input
                   type="text"
+                  aria-label="Search the tracker"
                   placeholder="Search logs by email, name..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -229,7 +230,7 @@ export default function Tracker() {
                   variant={typeFilter === 'all' ? 'secondary' : 'ghost'}
                   size="sm"
                   className={`h-7 text-[10px] sm:text-xs flex-1 sm:flex-initial px-3 font-semibold ${
-                    typeFilter === 'all' ? 'text-primary' : 'text-muted-foreground'
+                    typeFilter === 'all' ? 'text-secondary-foreground' : 'text-muted-foreground'
                   }`}
                   onClick={() => setTypeFilter('all')}
                 >
@@ -239,7 +240,7 @@ export default function Tracker() {
                   variant={typeFilter === 'individual' ? 'secondary' : 'ghost'}
                   size="sm"
                   className={`h-7 text-[10px] sm:text-xs flex-1 sm:flex-initial px-3 font-semibold ${
-                    typeFilter === 'individual' ? 'text-primary' : 'text-muted-foreground'
+                    typeFilter === 'individual' ? 'text-secondary-foreground' : 'text-muted-foreground'
                   }`}
                   onClick={() => setTypeFilter('individual')}
                 >
@@ -249,7 +250,7 @@ export default function Tracker() {
                   variant={typeFilter === 'bcc' ? 'secondary' : 'ghost'}
                   size="sm"
                   className={`h-7 text-[10px] sm:text-xs flex-1 sm:flex-initial px-3 font-semibold ${
-                    typeFilter === 'bcc' ? 'text-primary' : 'text-muted-foreground'
+                    typeFilter === 'bcc' ? 'text-secondary-foreground' : 'text-muted-foreground'
                   }`}
                   onClick={() => setTypeFilter('bcc')}
                 >

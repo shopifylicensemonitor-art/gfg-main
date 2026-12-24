@@ -290,7 +290,7 @@ export function AISettingsPanel() {
                             href={PROVIDERS.find(p => p.id === selectedProvider)?.getKeyUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className="text-[11px] text-primary hover:underline flex items-center gap-1"
+                            className="text-sm text-link hover:underline flex items-center gap-1"
                           >
                             Get Key <ExternalLink className="h-3 w-3" />
                           </a>
@@ -298,6 +298,7 @@ export function AISettingsPanel() {
                       </label>
                       <Input
                         type="password"
+                        aria-label="API key"
                         placeholder={maskedKey ? `Configured (${maskedKey}) — Paste new key to update` : 'Paste your API key here...'}
                         value={apiKey}
                         onChange={(e) => setApiKey(e.target.value)}
@@ -313,6 +314,7 @@ export function AISettingsPanel() {
                       </label>
                       <Input
                         type="text"
+                        aria-label="Server address"
                         placeholder="https://openrouter.ai/api/v1"
                         value={baseUrl}
                         onChange={(e) => setBaseUrl(e.target.value)}
@@ -331,6 +333,7 @@ export function AISettingsPanel() {
                       </label>
                       <Input
                         type="text"
+                        aria-label="Model"
                         placeholder="meta/llama-3.3-70b-instruct or gpt-4o-mini"
                         value={model}
                         onChange={(e) => setModel(e.target.value)}

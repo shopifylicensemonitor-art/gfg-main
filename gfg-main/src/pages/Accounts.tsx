@@ -372,8 +372,8 @@ export default function Accounts({ requirePin }: AccountsProps) {
           </div>
 
           {/* Info Banner */}
-          <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 flex gap-3 text-xs text-primary leading-relaxed shadow-sm">
-            <Info className="h-5 w-5 shrink-0 text-primary mt-0.5" />
+          <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 flex gap-3 text-xs text-foreground leading-relaxed shadow-sm">
+            <Info className="h-5 w-5 shrink-0 text-link mt-0.5" />
             <div className="space-y-1.5">
               <p className="font-bold">How sending is shared</p>
               <p>
@@ -446,6 +446,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
                           <User className="h-3.5 w-3.5 text-muted-foreground" />
                           <input
                             type="text"
+                            aria-label="Display name"
                             placeholder="Set display name (e.g. Sales Team)"
                             value={editingName[acct.id] || ''}
                             onChange={e => setEditingName({ ...editingName, [acct.id]: e.target.value })}

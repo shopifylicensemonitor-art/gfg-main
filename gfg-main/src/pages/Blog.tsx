@@ -1,10 +1,10 @@
 import { Link } from 'react-router-dom';
-import { AppShell } from '@/components/AppShell';
+import { PageFrame, BackToDashboard } from '@/components/public/PageFrame';
 import { SEO } from '@/components/SEO';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { BookOpen, ArrowRight, ExternalLink, Calendar, Clock, User, HelpCircle, ArrowLeft } from 'lucide-react';
+import { BookOpen, ArrowRight, ExternalLink, Calendar, Clock, User, HelpCircle } from 'lucide-react';
 
 interface BlogPost {
   title: string;
@@ -67,7 +67,7 @@ const POSTS: BlogPost[] = [
 
 export default function Blog() {
   return (
-    <AppShell>
+    <PageFrame>
       <SEO
         title="Resources & Blog - Cold Email Tips & System Updates"
         description="Learn tips, tricks, and specifications for cold outreach. Read guides on mailto URI RFC 6068, spam-bypass encoding, Google OAuth rotation configuration, and email marketing."
@@ -77,12 +77,7 @@ export default function Blog() {
       <div className="space-y-10">
         {/* Header Section */}
         <div className="flex flex-col gap-2">
-          <Link to="/dashboard">
-            <Button variant="ghost" size="sm" className="w-fit -ml-2 text-muted-foreground hover:text-foreground cursor-pointer">
-              <ArrowLeft className="mr-2 h-4 w-4" />
-              Back to Dashboard
-            </Button>
-          </Link>
+          <BackToDashboard />
           <div className="flex items-center gap-3 mt-2">
             <div className="h-10 w-10 bg-primary/10 border border-primary/20 text-primary rounded-xl flex items-center justify-center shadow-inner">
               <BookOpen className="h-5 w-5" />
@@ -97,7 +92,7 @@ export default function Blog() {
         </div>
 
         {/* Featured Post Card */}
-        <div className="reveal-section border-primary/20 border rounded-2xl bg-gradient-to-r from-primary/[0.04] to-indigo-500/[0.02] overflow-hidden shadow-sm relative group">
+        <div className="border-primary/20 border rounded-2xl bg-gradient-to-r from-primary/[0.04] to-indigo-500/[0.02] overflow-hidden shadow-sm relative group">
           <div className="absolute top-[-10%] right-[-10%] w-[300px] h-[300px] bg-primary/5 rounded-full blur-[80px] pointer-events-none" />
           <div className="p-6 sm:p-8 flex flex-col md:flex-row gap-6 items-start justify-between relative z-10">
             <div className="space-y-4 max-w-2xl">
@@ -192,6 +187,6 @@ export default function Blog() {
           ))}
         </div>
       </div>
-    </AppShell>
+    </PageFrame>
   );
 }

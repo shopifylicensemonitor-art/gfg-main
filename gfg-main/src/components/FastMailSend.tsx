@@ -403,6 +403,7 @@ export function FastMailSend({
           </div>
         </label>
         <Textarea
+          aria-label="Recipients"
           placeholder="Paste email list here... (one per line, format: email, or name:email, or custom CSV mappings)"
           value={emailText}
           onChange={(e) => onEmailTextChange(e.target.value)}
@@ -499,6 +500,7 @@ export function FastMailSend({
       <div className="space-y-2">
         <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Subject Line</label>
         <Input
+          aria-label="Subject"
           placeholder="Use {{first_name}}, {{store_name}}, {{niche}}, {{pain_point}}..."
           value={subject}
           onChange={(e) => onSubjectChange(e.target.value)}
@@ -511,6 +513,7 @@ export function FastMailSend({
         <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Message Body</label>
         <Textarea
           ref={bodyRef}
+          aria-label="Message"
           placeholder="Type your message here... Supports {{first_name}}, {{store_name}}, {{niche}}, {{pain_point}}, {{brand}}..."
           value={body}
           onChange={(e) => onBodyChange(e.target.value)}
@@ -731,11 +734,11 @@ export function FastMailSend({
         )}
       </div>
 
-      <div className="flex gap-2.5">
+      <div className="flex flex-wrap gap-2.5">
         <Button 
           onClick={handleGenerate} 
           disabled={isUploading} 
-          className="flex-1 h-11 text-xs sm:text-sm font-bold uppercase tracking-wider peak-gradient-bg text-white shadow-lg border-none hover:opacity-95 hover:scale-[1.01] active:scale-[0.99] transition-all duration-200 rounded-xl"
+          className="basis-full sm:basis-0 sm:flex-1 h-11 text-sm font-semibold peak-gradient-bg text-white shadow-lg border-none hover:opacity-95 hover:scale-[1.01] active:scale-[0.99] transition-all duration-200 rounded-xl"
         >
           {isUploading ? (
             <>
@@ -753,7 +756,7 @@ export function FastMailSend({
           <Button
             onClick={onSendViaBackend}
             disabled={isSendingBackend}
-            className={`h-11 px-3 sm:px-4 text-xs font-bold uppercase tracking-wider rounded-xl flex items-center gap-2 transition-all duration-200 ${
+            className={`h-11 flex-1 sm:flex-none px-3 sm:px-4 text-sm font-semibold rounded-xl flex items-center gap-2 transition-all duration-200 ${
               schedulerEnabled
                 ? 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-lg border-none'
                 : 'bg-muted text-muted-foreground border border-border'
@@ -772,7 +775,7 @@ export function FastMailSend({
         <Button
           variant="outline"
           onClick={() => setIsTestDialogOpen(true)}
-          className="px-3 sm:px-4 h-11 rounded-xl border-primary/20 text-primary hover:bg-primary/5 hover:text-primary transition-all duration-200 flex items-center gap-2 font-bold text-xs uppercase tracking-wider"
+          className="flex-1 sm:flex-none px-3 sm:px-4 h-11 rounded-xl transition-all duration-200 flex items-center gap-2 text-sm font-semibold"
           title="Send Test Email"
         >
           <FlaskConical className="h-5 w-5 animate-float-slow" />
