@@ -193,24 +193,24 @@ function createSqliteAdapter() {
 
   // Debounced async save to avoid blocking the event loop on every write.
   let saveTimer = null;
-  let saveInProgress = null;
+  let lastSave = Promise.resolve();
 
-  async function doSave() {
-    if (!rawDb) return;
-    try {
-      const data = rawDb.export();
-      // Write a temp file, then swap it in. Writing in place empties the file
-      // first, so a crash or kill mid-save used to leave a 0-byte database.
-      const tmpPath = `${DB_PATH}.tmp`;
-      saveInProgress = fs.promises
-        .writeFile(tmpPath, Buffer.from(data))
-        .then(() => fs.promises.rename(tmpPath, DB_PATH));
-      await saveInProgress;
-    } catch (err) {
-      console.warn('SQLite disk save skipped (read-only filesystem or serverless context):', err.message);
-    } finally {
-      saveInProgress = null;
-    }
+  // Saves take turns: on a slow disk the next one used to start while this one
+  // was still writing the same temp file.
+  function doSave() {
+    lastSave = lastSave.then(async () => {
+      if (!rawDb) return;
+      try {
+        // Write a temp file, then swap it in. Writing in place empties the file
+        // first, so a crash or kill mid-save used to leave a 0-byte database.
+        const tmpPath = `${DB_PATH}.tmp`;
+        await fs.promises.writeFile(tmpPath, Buffer.from(rawDb.export()));
+        await fs.promises.rename(tmpPath, DB_PATH);
+      } catch (err) {
+        console.warn('SQLite disk save skipped (read-only filesystem or serverless context):', err.message);
+      }
+    });
+    return lastSave;
   }
 
   function scheduleSave(delay = 1000) {
@@ -229,11 +229,9 @@ function createSqliteAdapter() {
       clearTimeout(saveTimer);
       saveTimer = null;
       // ensure one final save
-      await doSave();
+      doSave();
     }
-    if (saveInProgress) {
-      await saveInProgress;
-    }
+    await lastSave;
   }
 
   return (async () => {
@@ -448,6 +446,9 @@ const SQLITE_DDL = `
     content_variations TEXT,
     content_mode TEXT DEFAULT 'single',
     send_order TEXT DEFAULT 'series',
+    time_zone TEXT,
+    send_days TEXT,
+    sender_ids TEXT,
     created_at TEXT DEFAULT (datetime('now'))
   );
 
@@ -622,6 +623,10 @@ const PG_DDL = `
     failed_count INTEGER DEFAULT 0,
     content_variations TEXT,
     content_mode TEXT DEFAULT 'single',
+    send_order TEXT DEFAULT 'series',
+    time_zone TEXT,
+    send_days TEXT,
+    sender_ids TEXT,
     created_at TIMESTAMPTZ DEFAULT NOW()
   );
 
@@ -809,6 +814,13 @@ ready = (async () => {
         await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS campaign_step_id INTEGER;");
       } catch (_) {}
       try {
+        await adapter.exec("ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS send_order TEXT DEFAULT 'series';");
+        // Sending days and their time zone, and the mailboxes a campaign may use
+        for (const col of ['time_zone', 'send_days', 'sender_ids']) {
+          await adapter.exec(`ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS ${col} TEXT;`);
+        }
+      } catch (_) {}
+      try {
         // Follow-up threading: our Message-ID for each send, the Gmail thread, and what it replies to
         await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS sent_message_id TEXT;");
         // Sending pace per mailbox: ramp-up and random gaps between sends
@@ -888,6 +900,12 @@ ready = (async () => {
     try {
       await wrapped.exec("ALTER TABLE campaigns ADD COLUMN send_order TEXT DEFAULT 'series';");
     } catch (_) {}
+    // Sending days and their time zone, and the mailboxes a campaign may use
+    for (const col of ['time_zone', 'send_days', 'sender_ids']) {
+      try {
+        await wrapped.exec(`ALTER TABLE campaigns ADD COLUMN ${col} TEXT;`);
+      } catch (_) {}
+    }
     try {
       await wrapped.exec("ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS message_id TEXT;");
     } catch (_) {}
