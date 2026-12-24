@@ -26,7 +26,7 @@ const { execFileSync } = require('node:child_process');
 const { google } = require('../lib/google');
 const GMAIL_BOX = 'gmail-box@example.com';
 const HOUR = 3600 * 1000;
-const fakeGoogle = { usedKeys: [], givesRefreshToken: true, unread: [] };
+const fakeGoogle = { usedKeys: [], givesRefreshToken: true, unread: [], read: [], opened: [] };
 require('../lib/googleOAuth').createOAuth2Client = () => ({
   setCredentials(c) { this.credentials = c; },
   generateAuthUrl: ({ state }) => `https://google.example/?state=${encodeURIComponent(state)}`,
@@ -40,8 +40,14 @@ google.oauth2 = () => ({ userinfo: { get: async () => ({ data: { email: GMAIL_BO
 google.gmail = () => ({
   users: {
     messages: {
-      list: async () => ({ data: { messages: fakeGoogle.unread.map((m) => ({ id: m.id })) } }),
-      get: async ({ id }) => ({ data: fakeGoogle.unread.find((m) => m.id === id) }),
+      list: async ({ q }) => {
+        const found = q.includes('is:unread') ? fakeGoogle.unread : [...fakeGoogle.unread, ...fakeGoogle.read];
+        return { data: { messages: found.map((m) => ({ id: m.id, threadId: m.threadId })) } };
+      },
+      get: async ({ id }) => {
+        fakeGoogle.opened.push(id);
+        return { data: [...fakeGoogle.unread, ...fakeGoogle.read].find((m) => m.id === id) };
+      },
     },
   },
 });
@@ -317,6 +323,55 @@ test('from the inbox, only messages from people you know are kept', async () => 
   const everything = await wholeDatabase();
   assert.ok(everything.includes('sounds good'));
   assert.ok(!/bank@private\.example|your-private-balance/.test(everything), 'nothing of the other message is saved anywhere');
+});
+
+test('an answer to an email you sent is found when it was already read or comes from another address', async () => {
+  const { syncInboxes } = require('../routes/inbox');
+  const user = await makeUser();
+  const box = await makeMailbox(user.id, { email: `gmail${next++}@example.com`, type: 'oauth', access_token: encrypt('ya29.x'), token_expiry: Date.now() + HOUR });
+  const emailed = async (email, thread) => {
+    const { campaignId } = await dueEmail(user.id, box, { recipient_email: email, status: 'sent', thread_id: thread });
+    await insert('campaign_recipients', { campaign_id: campaignId, recipient_email: email });
+    await insert('queue', { campaign_id: campaignId, account_id: box, recipient_email: email, status: 'pending', user_id: user.id });
+    return async () => [
+      (await db.prepare('SELECT status FROM campaign_recipients WHERE campaign_id = ?').get(campaignId)).status,
+      (await db.prepare("SELECT COUNT(*) AS n FROM queue WHERE campaign_id = ? AND status = 'pending'").get(campaignId)).n,
+    ];
+  };
+  const opened = await emailed('opened@lead.example', 't-read');
+  const dots = await emailed('some.one@gmail.com', 't-dots');
+  const boss = await emailed('info@shop.example', 't-boss');
+  const gone = await emailed('gone@lead.example', 't-gone');
+  const message = (id, threadId, from, text) => ({
+    id, threadId, payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: from }, { name: 'Subject', value: 'Re: Hello' }], body: { data: Buffer.from(text).toString('base64url') } },
+  });
+  fakeGoogle.unread = [
+    message('a2', 'elsewhere', 'Someone <someone@gmail.com>', 'from the undotted address'),
+    message('a3', 't-boss', 'owner@private.example', 'I answer for the shop'),
+    message('a4', 't-gone', 'Mail Delivery Subsystem <mailer-daemon@googlemail.com>', 'Address not found'),
+  ];
+  fakeGoogle.read = [
+    message('a1', 't-read', 'opened@lead.example', 'already read in Gmail'),
+    message('a5', 'private', 'friend@private.example', 'a read private email'),
+  ];
+  fakeGoogle.opened = [];
+  try {
+    const result = await syncInboxes({ userId: user.id });
+    assert.deepEqual([result.newMessages, result.failures], [3, []]);
+    const saved = await db.prepare('SELECT sender_email FROM inbox_messages WHERE user_id = ? ORDER BY sender_email').all(user.id);
+    assert.deepEqual(saved.map((m) => m.sender_email), ['opened@lead.example', 'owner@private.example', 'some.one@gmail.com']);
+    assert.ok(!fakeGoogle.opened.includes('a5'), 'other mail you have read is never opened');
+    const download = await call(user, 'GET', '/api/me/export');
+    assert.ok(download.text.includes('already read in Gmail'), 'replies are in the data download');
+    for (const person of [opened, dots, boss]) assert.deepEqual(await person(), ['replied', 0]);
+    assert.deepEqual(await gone(), ['active', 1], 'a bounce is not a reply');
+
+    fakeGoogle.opened = [];
+    assert.equal((await syncInboxes({ userId: user.id })).newMessages, 0);
+    assert.deepEqual(fakeGoogle.opened, ['a4'], 'saved answers are not opened again');
+  } finally {
+    fakeGoogle.read = [];
+  }
 });
 
 test('the Unsubscribe button of a mail app stops all emails from that customer, and only theirs', async () => {

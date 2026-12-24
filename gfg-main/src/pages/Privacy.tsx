@@ -57,8 +57,9 @@ const SECTIONS = [
               text: (
                 <>
                   Finds replies, so follow-ups stop and you can read them in Peak Xender. About every five minutes, and when you press Sync in the Inbox, we open the
-                  unread messages in your inbox and spam folder to see who sent them. We save the ones from your contacts and from people you’ve emailed here. We skip
-                  the rest and never save them. Google calls this <code>gmail.readonly</code>.
+                  unread messages in your inbox and spam folder to see who sent them. We also check which messages from the last 30 days answer an email you sent here, and open
+                  those even if you’ve already read them. We save the answers, and messages from your contacts and from people you’ve emailed here. We skip the rest and never
+                  save them. Google calls this <code>gmail.readonly</code>.
                 </>
               ),
             },
