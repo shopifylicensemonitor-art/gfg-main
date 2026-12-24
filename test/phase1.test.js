@@ -129,9 +129,9 @@ test('one form shape for create and edit; steps are renumbered and cleaned', asy
   });
   const form = (await call(ann, 'GET', `/api/campaigns/${created.body.id}/form`)).body;
   assert.equal(form.editable, true);
-  assert.deepEqual(form.steps.map((s) => [s.step_number, s.subject, s.delay_seconds]), [[1, 'First', 3600], [2, '', 86400]]);
+  assert.deepEqual(form.steps.map((s) => [s.step_number, s.subject, s.delay_seconds]), [[2, 'First', 3600], [3, '', 86400]]);
 
-  form.steps.push({ step_number: 3, subject: 'Third', body_html: '<p>3</p>', body_plain: '', delay_seconds: 0 });
+  form.steps.push({ step_number: 4, subject: 'Third', body_html: '<p>3</p>', body_plain: '', delay_seconds: 0 });
   assert.equal((await call(ann, 'PUT', `/api/campaigns/${created.body.id}`, form)).status, 200);
   const again = (await call(ann, 'GET', `/api/campaigns/${created.body.id}/form`)).body;
   assert.equal(again.steps.length, 3);

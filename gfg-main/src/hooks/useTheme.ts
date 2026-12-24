@@ -20,13 +20,17 @@ function systemTheme(): Theme {
   return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 }
 
+/** The page background of each theme, for the browser's and the phone's own bars. */
+const PAGE_COLOR: Record<Theme, string> = { dark: '#04060b', light: '#f3f4f6' };
+
 function apply(theme: Theme) {
   const root = document.documentElement;
   const isNative = Capacitor.isNativePlatform();
   root.classList.toggle('dark', theme === 'dark');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', PAGE_COLOR[theme]);
   if (isNative) {
     StatusBar.setStyle({ style: theme === 'dark' ? Style.Dark : Style.Light }).catch(() => {});
-    StatusBar.setBackgroundColor({ color: theme === 'dark' ? '#0a0f1c' : '#ece8e4' }).catch(() => {});
+    StatusBar.setBackgroundColor({ color: PAGE_COLOR[theme] }).catch(() => {});
   }
 }
 

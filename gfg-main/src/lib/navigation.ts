@@ -108,7 +108,7 @@ export interface CreateAction {
 }
 
 export const CREATE_ACTIONS: CreateAction[] = [
-  { label: 'New campaign', hint: 'A sequence with follow-ups', icon: RefreshCw, to: '/campaigns?new=1' },
+  { label: 'New campaign', hint: 'A sequence with follow-ups', icon: RefreshCw, to: '/campaigns/new' },
   { label: 'Quick send', hint: 'Email a few people now', icon: Send, to: '/send' },
   { label: 'Import contacts', hint: 'Upload a CSV or paste emails', icon: Upload, to: '/contacts?import=1' },
 ];

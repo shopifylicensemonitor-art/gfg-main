@@ -242,7 +242,7 @@ const Row = memo(
           </div>
 
           {actionMode === 'url' ? (
-            <div className="flex items-center gap-1.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all duration-300 transform translate-x-0 sm:translate-x-2 sm:group-hover:translate-x-0">
+            <div className="flex items-center gap-1.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 [@media(hover:none)]:!opacity-100 transition-all duration-300 transform translate-x-0 sm:translate-x-2 sm:group-hover:translate-x-0">
               {hasUrl ? (
                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-[9px] font-bold text-emerald-400 border border-emerald-500/20 transition-all hover:bg-emerald-500 hover:text-white hover:shadow-lg hover:shadow-emerald-500/30 hover:scale-105 active:scale-95">
                   Visit Site
@@ -255,7 +255,7 @@ const Row = memo(
               )}
             </div>
           ) : isValid ? (
-            <div className="flex items-center gap-1.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-all duration-300 transform translate-x-0 sm:translate-x-2 sm:group-hover:translate-x-0">
+            <div className="flex items-center gap-1.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 [@media(hover:none)]:!opacity-100 transition-all duration-300 transform translate-x-0 sm:translate-x-2 sm:group-hover:translate-x-0">
               {isSent ? (
                 <Badge variant="secondary" className="bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 text-[9px] h-6.5 px-2 font-bold uppercase tracking-wider animate-bounce-spring flex items-center gap-1">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
@@ -886,7 +886,7 @@ export function GeneratedEmails({
                 size="sm"
                 className={`flex-1 sm:flex-none h-7 sm:h-7 text-[10px] sm:text-xs px-2.5 sm:px-3 cursor-pointer rounded-lg sm:rounded-none ${
                   filter === f.key 
-                    ? 'font-semibold text-primary bg-primary/10 sm:bg-secondary' 
+                    ? 'font-semibold text-primary bg-primary/10 sm:bg-secondary sm:!text-secondary-foreground'
                     : 'text-muted-foreground hover:text-foreground'
                 }`}
                 onClick={() => onFilterChange(f.key)}

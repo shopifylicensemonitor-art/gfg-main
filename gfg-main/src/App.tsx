@@ -22,6 +22,8 @@ const Login = lazy(() => import("./pages/Login"));
 // Peak Xender Integrated Pages
 const Accounts = lazy(() => import("./pages/Accounts"));
 const Campaigns = lazy(() => import("./pages/Campaigns"));
+const CampaignDetail = lazy(() => import("./pages/CampaignDetail"));
+const CampaignEdit = lazy(() => import("./pages/CampaignEdit"));
 const Templates = lazy(() => import("./pages/Templates"));
 const Contacts = lazy(() => import("./pages/Contacts"));
 const Logs = lazy(() => import("./pages/Logs"));
@@ -146,14 +148,10 @@ const App = () => {
                 </ProtectedRoute>
               } 
             />
-            <Route 
-              path="/campaigns" 
-              element={
-                <ProtectedRoute>
-                  <Campaigns requirePin={requirePin} />
-                </ProtectedRoute>
-              } 
-            />
+            <Route path="/campaigns" element={<ProtectedRoute><Campaigns /></ProtectedRoute>} />
+            <Route path="/campaigns/new" element={<ProtectedRoute><CampaignEdit /></ProtectedRoute>} />
+            <Route path="/campaigns/:id/edit" element={<ProtectedRoute><CampaignEdit /></ProtectedRoute>} />
+            <Route path="/campaigns/:id" element={<ProtectedRoute><CampaignDetail /></ProtectedRoute>} />
             <Route 
               path="/templates" 
               element={
@@ -197,7 +195,6 @@ const App = () => {
             <Route path="/home" element={<Navigate to="/dashboard" replace />} />
             <Route path="/quick-send" element={<Navigate to="/send" replace />} />
             <Route path="/direct-send" element={<Navigate to="/send" replace />} />
-            <Route path="/campaigns/new" element={<Navigate to="/campaigns?new=1" replace />} />
             <Route path="/contacts/import" element={<Navigate to="/contacts?import=1" replace />} />
             {/* Hidden: the design system's building blocks */}
             <Route path="/ui" element={<ProtectedRoute><UiPreview /></ProtectedRoute>} />

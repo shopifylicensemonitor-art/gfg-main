@@ -3,9 +3,11 @@ import { Link } from 'react-router-dom';
 import { api, type MyAccount } from '@/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { UsageBar } from '@/components/ui/usage-bar';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from '@/hooks/use-toast';
+import { deviceZone, timeZones } from '@/lib/schedule';
 
 type Settings = Awaited<ReturnType<typeof api.getSettings>>;
 
@@ -71,18 +73,6 @@ async function save(values: Parameters<typeof api.updateSettings>[0]) {
   }
 }
 
-/** Every IANA time zone the browser knows, or a short list on older browsers. */
-function timeZones(): string[] {
-  const intl = Intl as unknown as { supportedValuesOf?: (k: string) => string[] };
-  try {
-    const list = intl.supportedValuesOf?.('timeZone');
-    if (list?.length) return list;
-  } catch { /* fall through */ }
-  return ['UTC', 'Africa/Lagos', 'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Asia/Dubai', 'Asia/Kolkata', 'Asia/Singapore', 'Australia/Sydney'];
-}
-
-const selectClass = 'flex h-11 w-full rounded-control border border-input bg-background px-3 text-base text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-10 md:text-sm';
-
 /** General: company name and time zone; platform settings for admins. */
 export function GeneralSettings() {
   const { settings, error, reload } = useSettings();
@@ -92,7 +82,7 @@ export function GeneralSettings() {
   const [admins, setAdmins] = useState('');
   const [saving, setSaving] = useState(false);
   const zones = useMemo(timeZones, []);
-  const deviceTz = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone, []);
+  const deviceTz = useMemo(deviceZone, []);
 
   useEffect(() => {
     if (!settings) return;
@@ -128,10 +118,10 @@ export function GeneralSettings() {
           <Input id="company" value={company} maxLength={80} onChange={(e) => setCompany(e.target.value)} placeholder="e.g. Peak Studio" aria-describedby="company-hint" />
         </Field>
         <Field id="tz" label="Time zone" hint={`Used for sending windows and daily counts. This device is on ${deviceTz}.`}>
-          <select id="tz" value={tz} onChange={(e) => setTz(e.target.value)} className={selectClass} aria-describedby="tz-hint">
+          <Select id="tz" value={tz} onChange={(e) => setTz(e.target.value)} aria-describedby="tz-hint">
             <option value="">Server default</option>
             {zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}
-          </select>
+          </Select>
         </Field>
       </SettingsCard>
 

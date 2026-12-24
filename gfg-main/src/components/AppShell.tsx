@@ -51,9 +51,6 @@ export function AppShell({ children }: AppShellProps) {
 
   return (
     <div className="min-h-screen bg-background text-foreground flex">
-      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[200] focus:rounded-control focus:bg-card focus:px-3 focus:py-2 focus:text-sm focus:shadow-lg">
-        Skip to content
-      </a>
       <Sidebar
         isOpen={isMobileSidebarOpen}
         onClose={() => setIsMobileSidebarOpen(false)}
@@ -61,14 +58,14 @@ export function AppShell({ children }: AppShellProps) {
         onToggleCollapse={() => setIsSidebarCollapsed(c => !c)}
       />
 
-      <div className={`flex-1 flex flex-col min-w-0 transition-[padding] duration-300 ${isSidebarCollapsed ? 'lg:pl-[68px]' : 'lg:pl-64'}`}>
+      <div className={`flex-1 flex flex-col min-w-0 transition-[padding] duration-200 ${isSidebarCollapsed ? 'lg:pl-[68px]' : 'lg:pl-64'}`}>
         <TopBar onOpenSidebar={() => setIsMobileSidebarOpen(true)} onOpenSearch={() => setSearchOpen(true)} />
 
         {/* Phones: 16px sides, room below for the tabs and the + button. Desktop: 24–32px sides. */}
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex-1 w-full max-w-[1200px] mx-auto overflow-x-hidden px-4 pt-4 pb-[calc(var(--bottom-tabs-height)+var(--safe-area-bottom)+5rem)] sm:px-6 sm:pt-6 lg:px-8 lg:pb-8 outline-none animate-fade-in"
+          className="flex-1 w-full max-w-[1200px] mx-auto overflow-x-hidden supports-[overflow:clip]:overflow-x-clip px-4 pt-4 pb-[calc(var(--bottom-tabs-height)+var(--safe-area-bottom)+5rem)] sm:px-6 sm:pt-6 lg:px-8 lg:pb-8 outline-none animate-fade-in"
         >
           {children}
         </main>

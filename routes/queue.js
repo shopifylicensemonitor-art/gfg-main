@@ -12,6 +12,9 @@ const router = express.Router();
 const { getDb } = require('../db');
 const { isSchedulerEnabled } = require('../lib/schedulerFlag');
 const { ownerId, requireOwned } = require('../lib/ownership');
+const { withoutTracking } = require('../lib/tracking');
+const { explainSmtpError } = require('../lib/smtpConfig');
+const { isoOrNull } = require('../lib/dashboard');
 
 // /:campaignId routes work only on the signed-in user's campaigns.
 router.param('campaignId', requireOwned('campaigns', { notFound: 'Campaign not found.' }));
@@ -35,7 +38,12 @@ router.get('/logs/recent', async (req, res) => {
       ORDER BY l.created_at DESC
       LIMIT ?
     `).all(ownerId(req), limit);
-    res.json(logs);
+    res.json(logs.map((l) => ({
+      ...l,
+      created_at: isoOrNull(l.created_at),
+      reason: ['failed', 'retry', 'error'].includes(l.status) ? explainSmtpError(l.message) || null : null,
+      final_body: withoutTracking(l.final_body),
+    })));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

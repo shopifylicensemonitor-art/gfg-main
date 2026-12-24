@@ -4,6 +4,7 @@ import { api, type ContactListInfo, type Contact, type VerifyResult, type Verify
 import { parseEmailsText } from '@/lib/emailParser';
 import { AppShell } from '@/components/AppShell';
 import { SEO } from '@/components/SEO';
+import { EmailBody } from '@/components/campaigns/EmailPreview';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from '@/hooks/use-toast';
@@ -617,7 +618,7 @@ export default function Contacts({ requirePin }: ContactsProps) {
                         <span>{item.list_name}</span>
                         <span className={`text-[9px] px-1.5 py-0.5 rounded-full shrink-0 ${
                           selectedList === item.list_name 
-                            ? 'bg-primary-foreground text-primary font-black' 
+                            ? 'bg-white dark:!text-primary text-primary font-black' 
                             : 'bg-primary/10 text-primary border border-primary/20'
                         }`}>
                           {item.count}
@@ -810,10 +811,9 @@ export default function Contacts({ requirePin }: ContactsProps) {
                           {s.final_body && (
                             <div>
                               <span className="text-[10px] text-muted-foreground font-semibold uppercase block">Body Content</span>
-                              <div
-                                className="bg-background p-2.5 rounded-lg border border-border text-[11px] leading-relaxed max-h-32 overflow-y-auto text-foreground font-mono"
-                                dangerouslySetInnerHTML={{ __html: s.final_body }}
-                              />
+                              <div className="mt-1 max-h-60 overflow-y-auto rounded-lg border border-border">
+                                <EmailBody html={s.final_body} title={`Email: ${s.final_subject || 'No subject'}`} />
+                              </div>
                             </div>
                           )}
                           <div className="text-[9px] text-muted-foreground/60 pt-1 flex justify-between">

@@ -2,8 +2,8 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 /**
- * Page header. Phone: title with one action beside it, description folded to
- * one line. Desktop: title and description on the left, actions on the right.
+ * Page header. Phone: title with one action beside it, the description under
+ * both. Desktop: title and description on the left, actions on the right.
  */
 export interface PageHeaderProps {
   title: string;
@@ -19,20 +19,18 @@ export interface PageHeaderProps {
 
 export function PageHeader({ title, description, eyebrow, primaryAction, actions, className }: PageHeaderProps) {
   return (
-    <header className={cn("flex items-start justify-between gap-3 sm:gap-6", className)}>
-      <div className="min-w-0 flex-1">
+    <header className={cn("grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 sm:gap-x-6", className)}>
+      <div className="min-w-0 self-center sm:self-start">
         {eyebrow && <p className="text-xs font-medium text-muted-foreground mb-1">{eyebrow}</p>}
         <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground truncate">{title}</h1>
-        {description && (
-          <p className="mt-1 text-sm text-muted-foreground line-clamp-1 sm:line-clamp-none">{description}</p>
-        )}
       </div>
       {(actions || primaryAction) && (
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex items-center gap-2 sm:row-span-2">
           {actions && <div className="hidden sm:flex items-center gap-2">{actions}</div>}
           {primaryAction}
         </div>
       )}
+      {description && <p className="col-span-2 mt-1 text-pretty text-sm text-muted-foreground sm:col-span-1 sm:col-start-1">{description}</p>}
     </header>
   );
 }

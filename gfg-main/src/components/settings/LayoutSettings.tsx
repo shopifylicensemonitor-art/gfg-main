@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ArrowDown, ArrowUp, Monitor, Moon, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { toast } from '@/hooks/use-toast';
 import { useTheme } from '@/hooks/useTheme';
@@ -62,8 +63,6 @@ function Choice<T extends string>({ label, value, options, onChange }: {
     </div>
   );
 }
-
-const selectClass = 'flex h-11 w-full max-w-sm rounded-control border border-input bg-background px-3 text-base text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-10 md:text-sm';
 
 export function LayoutSettings() {
   const prefs = usePreferences();
@@ -132,9 +131,9 @@ export function LayoutSettings() {
 
       <SettingsCard title="Start page" description="The page that opens after you sign in.">
         <label htmlFor="start-page" className="sr-only">Start page</label>
-        <select id="start-page" value={startPage(prefs)} onChange={(e) => savePref('start_page', e.target.value)} className={selectClass}>
+        <Select id="start-page" value={startPage(prefs)} onChange={(e) => savePref('start_page', e.target.value)} className="max-w-sm">
           {visiblePages.map((p) => <option key={p.path} value={p.path}>{p.label}</option>)}
-        </select>
+        </Select>
       </SettingsCard>
 
       <SettingsCard title="Home sections" description="Choose what the Dashboard shows, and in what order.">

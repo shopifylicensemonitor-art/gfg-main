@@ -78,14 +78,15 @@ function bracesBalanced(text: string): boolean {
   return depth === 0;
 }
 
-export function checkSpam(subjectRaw: string, bodyHtmlRaw: string, bodyPlainRaw = ''): SpamReport {
+/** `reply`: a follow-up in the same conversation, where "Re:" and few words are normal. */
+export function checkSpam(subjectRaw: string, bodyHtmlRaw: string, { reply = false } = {}): SpamReport {
   const issues: SpamIssue[] = [];
   const add = (id: string, severity: SpamSeverity, points: number, message: string, fix: string) =>
     issues.push({ id, severity, points, message, fix });
 
   const subject = normalizeTemplate(subjectRaw || '').trim();
   const bodyHtml = normalizeTemplate(bodyHtmlRaw || '');
-  const bodyText = stripHtml(bodyHtml) || normalizeTemplate(bodyPlainRaw || '').trim();
+  const bodyText = stripHtml(bodyHtml);
   const allText = `${subject} ${bodyText}`.toLowerCase();
 
   // --- Subject ---------------------------------------------------------
@@ -101,7 +102,7 @@ export function checkSpam(subjectRaw: string, bodyHtmlRaw: string, bodyPlainRaw 
     }
     const bangs = (subject.match(/!/g) || []).length;
     if (bangs >= 2) add('subject-exclaim', 'medium', 1.5, `Subject has ${bangs} exclamation marks.`, 'Use at most one, ideally none.');
-    if (/^\s*(re|fw|fwd)\s*:/i.test(subject)) add('subject-fake-reply', 'high', 2.5, 'Subject starts with "Re:" or "Fwd:" but this is a first email.', 'Remove the fake reply prefix — filters and readers treat it as deceptive.');
+    if (!reply && /^\s*(re|fw|fwd)\s*:/i.test(subject)) add('subject-fake-reply', 'high', 2.5, 'Subject starts with "Re:" or "Fwd:" but this is a first email.', 'Remove the fake reply prefix — filters and readers treat it as deceptive.');
     if (/[$€£]\s?\d|\d+\s?%\s?off/i.test(subject)) add('subject-money', 'medium', 1, 'Subject mentions prices or discounts.', 'Move pricing into the body.');
   }
 
@@ -126,7 +127,7 @@ export function checkSpam(subjectRaw: string, bodyHtmlRaw: string, bodyPlainRaw 
   if (words.length === 0) {
     add('body-empty', 'high', 3, 'Email body is empty.', 'Add your message.');
   } else {
-    if (words.length < 20) add('body-short', 'low', 0.5, `Body is only ${words.length} words.`, 'Very short emails with a link look like spam; add a sentence or two of context.');
+    if (!reply && words.length < 20) add('body-short', 'low', 0.5, `Body is only ${words.length} words.`, 'Very short emails with a link look like spam; add a sentence or two of context.');
     if (words.length > 350) add('body-long', 'low', 0.5, `Body is ${words.length} words.`, 'Cold emails do best under ~150 words.');
     const capsWords = words.filter(w => w.length >= 4 && /^[A-Z]+$/.test(w)).length;
     if (capsWords / words.length > 0.1 && capsWords >= 3) add('body-caps', 'medium', 1.5, `${capsWords} words are in ALL CAPS.`, 'Use normal case; emphasise with wording instead.');
@@ -151,11 +152,8 @@ export function checkSpam(subjectRaw: string, bodyHtmlRaw: string, bodyPlainRaw 
   }
   if (/<form\b|<script\b|<iframe\b/i.test(bodyHtmlRaw)) add('unsafe-html', 'high', 3, 'Contains a form, script or iframe.', 'Remove it — mail clients block these and filters penalise them.');
 
-  if (!UNSUBSCRIBE_RE.test(`${bodyText} ${bodyPlainRaw}`)) {
-    add('no-unsubscribe', 'high', 2, 'No way to opt out.', 'Add a line like "Reply STOP and I won\'t email again" — it is required for marketing email in the US, UK and EU.');
-  }
-  if (!bodyPlainRaw.trim() && bodyHtmlRaw.trim()) {
-    add('no-plain-text', 'low', 0.5, 'No plain-text version.', 'Fill in the plain-text fallback.');
+  if (!UNSUBSCRIBE_RE.test(bodyText) && !/\{\s*unsubscribe_link\s*\}/i.test(bodyHtmlRaw)) {
+    add('no-unsubscribe', 'high', 2, 'No way to opt out.', 'Insert the unsubscribe link, or a line like "Reply STOP and I won\'t email again". Marketing email needs one in the US, UK and EU.');
   }
 
   // --- Template problems ----------------------------------------------

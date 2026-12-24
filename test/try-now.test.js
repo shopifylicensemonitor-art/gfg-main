@@ -70,7 +70,7 @@ test('it says why when the email could not go out', async () => {
   const refused = await campaignWith('refused', 'nobody@lead.example');
   const r = await tryNow(refused);
   assert.deepEqual([r.sent, r.failed], [0, 1]);
-  assert.match(r.send_error, /No such user/);
+  assert.match(r.send_error, /^This address doesn’t exist\.$/);
   assert.equal(await statusOf(refused), 'pending', 'it is tried again later');
 
   // A mail server that isn't there (a port that was just closed).
@@ -90,15 +90,18 @@ test('it reports nothing sent when the campaign is outside its sending hours', a
   assert.equal(await statusOf(closed), 'pending');
 });
 
-test('a paused mailbox keeps its email, and "Retry all" stops once nothing can go out', async () => {
+test('a paused mailbox keeps its email, also when a failed one is tried again', async () => {
   const held = await campaignWith('held', 'held@lead.example');
   await db.prepare("UPDATE accounts SET status = 'paused' WHERE id = ?").run(held.mailboxId);
   const r = await tryNow(held);
   assert.deepEqual([r.sent, r.failed, r.send_error], [0, 0, null]);
 
   const res = await fetch(`${base}/api/campaigns/${held.id}/retry-all`, { method: 'POST', headers: { Authorization: `Bearer ${user.token}` } });
-  const all = await res.json();
-  assert.equal(all.remaining_pending, 1);
-  assert.ok(all.iterations < 5, `it went round ${all.iterations} times`);
+  assert.equal(res.status, 400, 'nothing has failed yet');
+
+  await db.prepare("UPDATE queue SET status = 'failed' WHERE campaign_id = ?").run(held.id);
+  const again = await fetch(`${base}/api/campaigns/${held.id}/retry-all`, { method: 'POST', headers: { Authorization: `Bearer ${user.token}` } });
+  const all = await again.json();
+  assert.deepEqual([all.requeued, all.sent, all.waiting], [1, 0, 1]);
   assert.equal(await statusOf(held), 'pending');
 });

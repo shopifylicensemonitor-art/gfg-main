@@ -6,7 +6,13 @@ import { cn } from "@/lib/utils";
  * main action is always in reach. Desktop: right-aligned under the form.
  * Leave space for it with <ActionBarSpacer /> at the end of the page on phones.
  */
-export function ActionBar({ children, className, hint }: { children: React.ReactNode; className?: string; hint?: React.ReactNode }) {
+export function ActionBar({ children, className, hint, error }: {
+  children: React.ReactNode;
+  className?: string;
+  hint?: React.ReactNode;
+  /** What stops the action, right above its button. */
+  error?: string | null;
+}) {
   // While a pinned action bar is on screen, the floating + button steps aside.
   React.useEffect(() => {
     const body = document.body;
@@ -29,6 +35,7 @@ export function ActionBar({ children, className, hint }: { children: React.React
         className,
       )}
     >
+      {error && <p role="alert" className="mb-2 text-sm text-destructive lg:text-right">{error}</p>}
       <div className="flex items-center gap-2 lg:justify-end">
         {hint && <div className="mr-auto hidden text-sm text-muted-foreground lg:block">{hint}</div>}
         <div className="flex flex-1 gap-2 lg:flex-none [&>*]:flex-1 lg:[&>*]:flex-none">{children}</div>

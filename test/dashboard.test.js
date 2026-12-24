@@ -262,7 +262,7 @@ test('home shows progress by person, latest sends and what is left to set up', a
   assert.deepEqual([p.total_contacts, p.reached, p.failed, p.followups_waiting, p.stuck], [3, 2, 1, 1, false]);
   assert.equal(d.stats.room_today, 25);
   assert.deepEqual(d.latest.map((l) => l.recipient_email), ['quick@example.com', 'two@example.com', 'one@example.com'], 'newest first, quick sends included');
-  assert.equal(d.latest[1].error, '550 no such user');
+  assert.equal(d.latest[1].error, 'This address doesn’t exist.');
   assert.equal(empty.last_failure, null);
   assert.equal(d.latest[2].error, null);
   assert.equal(d.latest[2].campaign_name, c.name);

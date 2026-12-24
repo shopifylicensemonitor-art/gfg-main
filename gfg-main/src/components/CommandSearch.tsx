@@ -106,7 +106,7 @@ export function CommandSearch({ open, onOpenChange }: { open: boolean; onOpenCha
               {results.campaigns.length > 0 && (
                 <Command.Group heading="Campaigns" className={groupClass}>
                   {results.campaigns.map((c) => (
-                    <Command.Item key={`c${c.id}`} value={`campaign-${c.id}`} onSelect={() => go(`/campaigns?open=${c.id}`)} className={itemClass}>
+                    <Command.Item key={`c${c.id}`} value={`campaign-${c.id}`} onSelect={() => go(`/campaigns/${c.id}`)} className={itemClass}>
                       <RefreshCw className="h-4 w-4 shrink-0 text-muted-foreground" />
                       <span className="min-w-0 flex-1 truncate">{c.name}</span>
                       <StatusPill status={statusOf(c.status)} />

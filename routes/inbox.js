@@ -10,7 +10,7 @@
 
 const express = require('express');
 const router = express.Router();
-const { google } = require('googleapis');
+const { google } = require('../lib/google');
 const { getDb } = require('../db');
 const { stopFollowUpsForReply } = require('../lib/followUps');
 const { optOut } = require('../lib/unsubscribe');

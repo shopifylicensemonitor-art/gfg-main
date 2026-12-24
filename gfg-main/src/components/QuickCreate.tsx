@@ -20,7 +20,7 @@ export function QuickCreate() {
         onClick={() => setOpen(true)}
         aria-label="Create"
         aria-haspopup="dialog"
-        className="quick-create-fab fixed right-4 z-[70] flex h-14 w-14 items-center justify-center rounded-full peak-gradient-bg text-white shadow-lg shadow-primary/30 transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background lg:hidden bottom-[calc(var(--bottom-tabs-height)+var(--safe-area-bottom)+1rem)]"
+        className="quick-create-fab fixed right-4 z-[70] flex h-14 w-14 items-center justify-center rounded-full peak-gradient-bg text-white shadow-lg shadow-black/30 transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background lg:hidden bottom-[calc(var(--bottom-tabs-height)+var(--safe-area-bottom)+1rem)]"
       >
         <Plus className="h-6 w-6" />
       </button>
@@ -34,7 +34,7 @@ export function QuickCreate() {
                 onClick={() => { setOpen(false); navigate(to); }}
                 className="flex w-full items-center gap-3 rounded-control px-3 py-3 text-left hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary dark:text-accent">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-link">
                   <Icon className="h-5 w-5" />
                 </span>
                 <span className="min-w-0">

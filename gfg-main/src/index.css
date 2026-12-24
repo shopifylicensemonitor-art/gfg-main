@@ -30,6 +30,10 @@ html, body {
 /* ── Peak Xender Design System: Slate & Indigo ────────────── */
 
 @layer base {
+  /* The browser's own parts (radio buttons, time pickers, scrollbars) follow the theme. */
+  :root { color-scheme: light; }
+  .dark { color-scheme: dark; }
+
   :root {
     /* Chart series: checked for colour-blind separation and 3:1 contrast in both themes. */
     --chart-sent: 239 84% 57%;
@@ -59,14 +63,16 @@ html, body {
     --accent: 239 84% 67%;
     --accent-foreground: 0 0% 100%;
 
-    --destructive: 350 89% 60%;
+    /* The fill sits under white words, so it stays dark in both themes. */
+    --destructive: 347 77% 42%;
+    --destructive-fill: 347 77% 42%;
     --destructive-foreground: 0 0% 100%;
 
     /* Green only means success, amber only means "check this". */
-    --success: 152 69% 31%;
+    --success: 152 72% 26%;
     --success-foreground: 0 0% 100%;
 
-    --warning: 32 95% 44%;
+    --warning: 32 95% 38%;
     --warning-foreground: 0 0% 100%;
 
     --border: 220 13% 87%;
@@ -78,7 +84,7 @@ html, body {
     --radius-control: 0.625rem;
 
     --sidebar-background: 220 14% 96%;
-    --sidebar-foreground: 215 16% 47%;
+    --sidebar-foreground: 215 16% 40%;
     --sidebar-primary: 239 84% 67%;
     --sidebar-primary-foreground: 0 0% 100%;
     --sidebar-accent: 220 14% 92%;
@@ -86,7 +92,7 @@ html, body {
     --sidebar-border: 220 13% 87%;
     --sidebar-ring: 239 84% 67%;
 
-    --gradient-start: 239 84% 67%;
+    --gradient-start: 239 84% 62%;
     --gradient-end: 262 83% 58%;
   }
 
@@ -116,6 +122,7 @@ html, body {
     --accent-foreground: 210 40% 98%;
 
     --destructive: 350 89% 60%;
+    --destructive-fill: 347 77% 46%;
     --destructive-foreground: 210 40% 98%;
 
     --success: 152 60% 45%;
@@ -160,6 +167,10 @@ html, body {
 .text-muted-foreground { color: hsl(var(--muted-foreground)) !important; }
 .text-slate-500 { color: hsl(var(--muted-foreground)) !important; }
 .bg-emerald-500 { background-color: hsl(var(--success)) !important; }
+/* What the Tab key reaches never hides behind the top bar or the pinned buttons. */
+a, button, input, select, textarea, [contenteditable="true"] { scroll-margin-block: 5rem 6.5rem; }
+/* The button colour is too dark to read as words on the dark theme. */
+.dark .text-primary { color: hsl(var(--link)); }
 
 
 /* Premium glassmorphism card */
@@ -257,23 +268,19 @@ html, body {
 /* ── Confetti animation ─────────────────────────────────── */
 
 /* Skip link visible on focus */
+/* The first stop of the Tab key: jumps past the menu. Out of sight until then, and never moves the page. */
 .skip-link {
-  position: absolute;
-  left: 1rem;
-  top: 1rem;
+  position: fixed;
+  left: 0.75rem;
+  top: calc(0.75rem + var(--safe-area-top));
+  z-index: 9999;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-control);
   background: hsl(var(--primary));
   color: hsl(var(--primary-foreground));
-  padding: 0.5rem 1rem;
-  border-radius: 0.375rem;
-  z-index: 9999;
-  transform: translateY(-10px);
-  transition: transform 0.2s ease, opacity 0.2s ease;
-  opacity: 0;
+  transform: translateY(-200%);
 }
-.skip-link:focus {
-  transform: translateY(0);
-  opacity: 1;
-}
+.skip-link:focus { transform: none; }
 
 /* prefers-reduced-motion */
 @media (prefers-reduced-motion: reduce) {
@@ -480,6 +487,7 @@ html, body {
     min-height: 44px;
     min-width: 44px;
   }
+  [role^="menuitem"] { min-height: 44px; }
 
   /* Except inline text links and tiny badge links */
   a.inline-link,
@@ -517,9 +525,7 @@ html, body {
 /* ── Mobile Typography Enhancements ──────────────────────── */
 
 @media (max-width: 640px) {
-  /* Slightly larger body text for readability */
   body {
-    font-size: 15px;
     line-height: 1.6;
   }
 
@@ -537,8 +543,37 @@ html, body {
     width: 100% !important;
   }
 }
+
+/* Phones and tablets: 16px for what you read, 14px for the small line under it. Buttons, tabs and
+   pills keep their size, so a row of them still fits, and so does a table marked
+   data-dense. (Written as [class~=…] because
+   @apply copies every rule that names a class it uses.) */
+@media (max-width: 1023px) {
+  body { font-size: 1rem; }
+  [class~="text-sm"]:not(button, a, [data-dense] *, [class~="rounded-full"]) { font-size: 1rem; line-height: 1.5rem; }
+  [class~="text-xs"]:not(button, a, [data-dense] *, [class~="rounded-full"]) { font-size: 0.875rem; line-height: 1.25rem; }
+}
+
 /* The floating + button hides while a page shows its pinned action bar. */
 body[data-action-bars] .quick-create-fab { display: none; }
+
+/* What you write in the email editor, close to how mail apps show it. */
+.rich-text { font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+@media (max-width: 1023px) { .rich-text { font-size: 1rem; } }
+.rich-text > * { margin: 0 0 0.85em; }
+.rich-text > :last-child { margin-bottom: 0; }
+.rich-text ul { list-style: disc; padding-left: 1.4em; }
+.rich-text ol { list-style: decimal; padding-left: 1.4em; }
+.rich-text a { color: hsl(var(--link)); text-decoration: underline; min-height: 0; min-width: 0; }
+.rich-text h1, .rich-text h2, .rich-text h3 { font-size: 1.15em !important; font-weight: 600; }
+.rich-text blockquote { border-left: 2px solid hsl(var(--border)); padding-left: 0.85em; }
+.rich-text img { max-width: 100%; height: auto; }
+
+/* Phones: a page with its own way out (the campaign composer) takes the bottom tabs' place. */
+@media (max-width: 1023px) {
+  body[data-full-page] { --bottom-tabs-height: 0px; }
+  body[data-full-page] .mobile-tabs { display: none; }
+}
 
 /* Settings → Layout → Density: Compact tightens list rows and table cells (tap targets stay 44px). */
 html[data-density="compact"] .density-row { min-height: 44px; padding-top: 0.375rem; padding-bottom: 0.375rem; }

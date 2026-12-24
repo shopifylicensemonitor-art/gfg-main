@@ -58,7 +58,7 @@ export function StatusPill({ status, label, className }: StatusPillProps) {
   const t = TONE[tone];
   return (
     <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap", t.pill, className)}>
-      <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", t.dot, kind === "sending" && "animate-pulse")} />
+      <span aria-hidden="true" className={cn("h-1.5 w-1.5 rounded-full", t.dot)} />
       {label ?? STATUS[kind].label}
     </span>
   );

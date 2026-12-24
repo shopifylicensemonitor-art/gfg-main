@@ -23,7 +23,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 // The stand-in for Google, in place before the routes load.
-const { google } = require('googleapis');
+const { google } = require('../lib/google');
 const GMAIL_BOX = 'gmail-box@example.com';
 const HOUR = 3600 * 1000;
 const fakeGoogle = { usedKeys: [], givesRefreshToken: true, unread: [] };

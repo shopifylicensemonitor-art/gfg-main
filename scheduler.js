@@ -10,13 +10,17 @@
  */
 
 const cron = require('node-cron');
-const { unsubscribeHeaders } = require('./lib/unsubscribe');
+const { unsubscribeHeaders, unsubscribeLink } = require('./lib/unsubscribe');
 const { publicAddress } = require('./lib/publicAddress');
+const { injectTracking } = require('./lib/tracking');
+const { isWithinSendingWindow } = require('./lib/sendingHours');
+const { personalise, parseFields } = require('./lib/personalise');
+const { htmlToText } = require('./lib/plainText');
 const crypto = require('crypto');
 const { followUpSubject, threadHeaders } = require('./lib/followUps');
 const { pacingFor, nextSendAt, isWaiting, gapBounds, parseTime } = require('./lib/sendPacing');
 const { limitsFor } = require('./lib/limits');
-const { google } = require('googleapis');
+const { google } = require('./lib/google');
 const { getDb } = require('./db');
 const logger = require('./logger');
 
@@ -27,38 +31,6 @@ const {
   getOAuth2Client,
   createSmtpTransport,
 } = require('./routes/accounts');
-const { parseSpintax } = require('./execution/spintax');
-
-// ---------------------------------------------------------------------------
-// Sending-window check
-// ---------------------------------------------------------------------------
-
-/**
- * Check if a time (now by default) is within the campaign's allowed sending window.
- */
-function isWithinSendingWindow(campaign, now = new Date()) {
-  if (campaign.ignore_window || campaign.start_time === '00:00' && (campaign.end_time === '23:59' || campaign.end_time === '24:00')) {
-    return true;
-  }
-  const hours = now.getHours();
-  const minutes = now.getMinutes();
-  const currentTime = hours * 60 + minutes;
-
-  const [startH = 8, startM = 0] = (campaign.start_time || '08:00').split(':').map(Number);
-  const [endH = 22, endM = 0] = (campaign.end_time || '22:00').split(':').map(Number);
-
-  const startMinutes = startH * 60 + startM;
-  const endMinutes = endH * 60 + endM;
-
-  if (startMinutes === endMinutes) return true;
-
-  if (startMinutes <= endMinutes) {
-    return currentTime >= startMinutes && currentTime <= endMinutes;
-  } else {
-    // Overnight window (e.g. 22:00 to 06:00)
-    return currentTime >= startMinutes || currentTime <= endMinutes;
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Content variation (spintax-like rotation)
@@ -94,114 +66,16 @@ function getContent(campaign, queueItem) {
   }
 }
 
-/**
- * Simple template variable replacement.
- * Supports {{email}} and {{date}}.
- */
-function personalise(text, recipient, fieldsStr, accountDisplayName) {
-  if (!text) return text;
-
-  // 1. Run Spintax resolution
-  let result = parseSpintax(text);
-
-  // 2. Parse fields JSON
-  let fields = {};
-  if (fieldsStr) {
-    try {
-      fields = typeof fieldsStr === 'string' ? JSON.parse(fieldsStr) : fieldsStr;
-    } catch (_) {
-      fields = {};
-    }
-  }
-
-  // Get local part and domain part of email
-  const [localPart, domainPart] = recipient ? recipient.split('@') : ['', ''];
-  const pSname = domainPart ? domainPart.split('.')[0] : '';
-  const displayName = fields.first_name || fields.name || fields.firstName || localPart || '';
-  const storeName = fields.store_name || fields.store || fields.storeName || domainPart || '';
-  const brandName = accountDisplayName || fields.brand || '';
-
-  const now = new Date().toLocaleDateString('en-US', {
-    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
-  });
-
-  const resolveVar = (key) => {
-    const normKey = key.trim().toLowerCase();
-
-    // Check built-in or fallbacks
-    if (normKey === 'email') return recipient || '';
-    if (normKey === 'date') return now;
-    if (normKey === 'name' || normKey === 'first_name' || normKey === 'firstname') return displayName;
-    if (normKey === 'store' || normKey === 'store_name' || normKey === 'storename') return storeName;
-    if (normKey === 'sname') return pSname;
-    if (normKey === 'brand') return brandName;
-
-    // Direct lookups in custom fields
-    if (fields && fields[normKey] !== undefined && fields[normKey] !== null) return String(fields[normKey]);
-    if (fields && fields[key] !== undefined && fields[key] !== null) return String(fields[key]);
-
-    // Case-insensitive fallback lookup
-    if (fields && typeof fields === 'object') {
-      const matchKey = Object.keys(fields).find(k => k.toLowerCase() === normKey);
-      if (matchKey && fields[matchKey] !== undefined && fields[matchKey] !== null) {
-        return String(fields[matchKey]);
-      }
-    }
-
-    // Return empty string to cleanly omit missing placeholder
-    return '';
-  };
-
-  // 3. Dynamic double curly brace {{variable}} replacements
-  result = result.replace(/\{\{([^{}]+)\}\}/g, (_, key) => resolveVar(key));
-
-  // 4. Dynamic single curly brace {variable} replacements (excluding spintax containing pipe '|')
-  result = result.replace(/\{([a-zA-Z0-9_\-\s]+)\}/g, (_, key) => resolveVar(key));
-
-  return result;
-}
-
-/**
- * Parses the HTML email body, wraps outbound links in redirect tracking URLs,
- * and appends a hidden 1x1 image tracking pixel. Leaves the body as it is
- * when readers couldn't reach this server.
- */
-function injectTracking(bodyHtml, queueItemId) {
-  const baseUrl = publicAddress();
-  if (!bodyHtml || !baseUrl) return bodyHtml;
-
-  // Match href="url" or href='url'
-  let trackedBody = bodyHtml.replace(/href=(["'])([^"'\s>]+)\1/gi, (match, quote, url) => {
-    // Skip anchor tags, email links, phone links, and existing track routes
-    if (url.startsWith('#') || url.startsWith('mailto:') || url.startsWith('tel:') || url.includes('/api/track/')) {
-      return match;
-    }
-    const wrappedUrl = `${baseUrl}/api/track/click/${queueItemId}?url=${encodeURIComponent(url)}`;
-    return `href=${quote}${wrappedUrl}${quote}`;
-  });
-
-  // Inject open tracking pixel
-  const pixelUrl = `${baseUrl}/api/track/open/${queueItemId}`;
-  const pixelTag = `<img src="${pixelUrl}" width="1" height="1" alt="" style="display:none;" />`;
-
-  if (trackedBody.includes('</body>')) {
-    trackedBody = trackedBody.replace('</body>', `${pixelTag}</body>`);
-  } else {
-    trackedBody += pixelTag;
-  }
-
-  return trackedBody;
-}
-
 // ---------------------------------------------------------------------------
 // Send one email
 // ---------------------------------------------------------------------------
 
 /**
- * Send one campaign email. thread = { inReplyTo, threadId } makes it a
- * follow-up in the same conversation. Returns { messageId, threadId }.
+ * Send one campaign email, with a plain-text version next to the HTML one.
+ * thread = { inReplyTo, threadId } makes it a follow-up in the same
+ * conversation. Returns { messageId, threadId }.
  */
-async function sendEmail(account, to, subject, bodyHtml, queueItemId, thread = {}) {
+async function sendEmail(account, to, { subject, html, text }, queueItemId, thread = {}) {
   const domain = String(account.email || '').split('@')[1] || 'localhost';
   const messageId = `<${crypto.randomUUID()}@${domain}>`;
   const fromAddr = account.display_name
@@ -220,7 +94,8 @@ async function sendEmail(account, to, subject, bodyHtml, queueItemId, thread = {
       from: fromAddr,
       to,
       subject,
-      html: bodyHtml,
+      html,
+      text,
       messageId,
       headers: extraHeaders,
     });
@@ -231,7 +106,7 @@ async function sendEmail(account, to, subject, bodyHtml, queueItemId, thread = {
     oauth2.setCredentials({ access_token: accessToken });
 
     const gmail = google.gmail({ version: 'v1', auth: oauth2 });
-    const raw = makeRawEmail(fromAddr, to, subject, bodyHtml, { 'Message-ID': messageId, ...extraHeaders });
+    const raw = makeRawEmail(fromAddr, to, subject, html, { 'Message-ID': messageId, ...extraHeaders }, text);
 
     const sent = await gmail.users.messages.send({
       userId: 'me',
@@ -252,7 +127,7 @@ async function sendEmail(account, to, subject, bodyHtml, queueItemId, thread = {
  */
 function dueGroups(db, nowIso, userId, campaignId) {
   return db.prepare(`
-    SELECT due.campaign_id, due.account_id, c.user_id, c.start_time, c.end_time
+    SELECT due.campaign_id, due.account_id, c.user_id, c.start_time, c.end_time, c.send_days, c.time_zone
     FROM (SELECT DISTINCT campaign_id, account_id FROM queue WHERE status = 'pending' AND scheduled_at <= ?) due
     JOIN campaigns c ON c.id = due.campaign_id
     JOIN users u ON u.id = c.user_id
@@ -514,15 +389,15 @@ async function processNextItem({ userId = null, campaignId = null } = {}) {
           const prev = await db.prepare('SELECT final_subject FROM queue WHERE sent_message_id = ?').get(item.in_reply_to);
           previousSubject = (prev && prev.final_subject) || '';
         }
-        const finalSubject = followUpSubject(
-          personalise(subject, item.recipient_email, item.fields, account.display_name),
-          previousSubject,
-          (item.step_number || 1) > 1
-        ) || personalise(getContent(item, item).subject, item.recipient_email, item.fields, account.display_name);
-        const personalisedBody = personalise(body_html, item.recipient_email, item.fields, account.display_name);
+        const details = { ...parseFields(item.fields), unsubscribe_link: unsubscribeLink(account.email, item.id, publicAddress()) };
+        const fill = (text) => personalise(text, item.recipient_email, details, account.display_name);
+        const finalSubject = followUpSubject(fill(subject), previousSubject, (item.step_number || 1) > 1)
+          || fill(getContent(item, item).subject);
+        const personalisedBody = fill(body_html);
         const finalBody = injectTracking(personalisedBody, item.id);
 
-        const sentInfo = await sendEmail(account, item.recipient_email, finalSubject, finalBody, item.id, {
+        const email = { subject: finalSubject, html: finalBody, text: htmlToText(personalisedBody) };
+        const sentInfo = await sendEmail(account, item.recipient_email, email, item.id, {
           inReplyTo: item.in_reply_to,
           threadId: item.thread_id,
         });
@@ -835,5 +710,5 @@ function stopScheduler() {
   logger.info('Email worker stopped');
 }
 
-module.exports = { processNextItem, runTick, isWithinSendingWindow, resetDailyCountersIfNewDay, recoverStuckSends, pauseOnFailureSpike, personalise, completeCampaignIfNoActiveQueue, stopScheduler };
+module.exports = { processNextItem, runTick, isWithinSendingWindow, resetDailyCountersIfNewDay, recoverStuckSends, pauseOnFailureSpike, personalise, getContent, completeCampaignIfNoActiveQueue, stopScheduler };
 

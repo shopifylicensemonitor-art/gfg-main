@@ -18,6 +18,7 @@ const { verifyEmails } = require('../lib/emailVerify');
 
 // Multer: store uploads in memory (CSVs are small)
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
+const { withoutTracking } = require('../lib/tracking');
 const { ownerId } = require('../lib/ownership');
 const { contactRoom } = require('../lib/limits');
 
@@ -129,7 +130,7 @@ router.get('/history/:email', async (req, res) => {
     `).all(email, email, userId);
 
     res.json({
-      sends: queueSends || [],
+      sends: queueSends.map((q) => ({ ...q, final_body: withoutTracking(q.final_body) })),
       logs: logItems || [],
       replies: replies || []
     });

@@ -12,6 +12,36 @@ export interface RowAction {
   destructive?: boolean;
 }
 
+/** The "⋯" button and its menu. */
+export function MoreMenu({ actions, label = "More actions", className }: { actions: RowAction[]; label?: string; className?: string }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          onClick={(e) => e.stopPropagation()}
+          className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}
+        >
+          <MoreHorizontal className="h-5 w-5" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
+        {actions.map((a) => (
+          <DropdownMenuItem
+            key={a.label}
+            onSelect={a.onSelect}
+            className={cn("gap-2", a.destructive && "text-destructive focus:text-destructive")}
+          >
+            {a.icon && <a.icon className="h-4 w-4" />}
+            {a.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 export interface ListRowProps {
   title: React.ReactNode;
   subtitle?: React.ReactNode;
@@ -66,32 +96,7 @@ export function ListRow({ title, subtitle, below, leading, trailing, meta, actio
         </div>
       )}
       {trailing && <div className="shrink-0">{trailing}</div>}
-      {actions && actions.length > 0 && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label="More actions"
-              onClick={(e) => e.stopPropagation()}
-              className="-mr-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <MoreHorizontal className="h-5 w-5" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
-            {actions.map((a) => (
-              <DropdownMenuItem
-                key={a.label}
-                onSelect={a.onSelect}
-                className={cn("gap-2", a.destructive && "text-destructive focus:text-destructive")}
-              >
-                {a.icon && <a.icon className="h-4 w-4" />}
-                {a.label}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
+      {actions && actions.length > 0 && <MoreMenu actions={actions} className="-mr-1" />}
     </div>
   );
 }

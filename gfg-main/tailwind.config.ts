@@ -3,6 +3,8 @@ import tailwindcssAnimate from "tailwindcss-animate";
 
 export default {
   darkMode: ["class"],
+  // Hover looks only where there's a mouse; on a touch screen they'd stick after a tap.
+  future: { hoverOnlyWhenSupported: true },
   content: ["./pages/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}", "./app/**/*.{ts,tsx}", "./src/**/*.{ts,tsx}"],
   prefix: "",
   theme: {
@@ -35,6 +37,7 @@ export default {
         },
         destructive: {
           DEFAULT: "hsl(var(--destructive))",
+          fill: "hsl(var(--destructive-fill))",
           foreground: "hsl(var(--destructive-foreground))",
         },
         success: {

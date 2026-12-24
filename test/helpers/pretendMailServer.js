@@ -1,15 +1,17 @@
 /**
  * A mail server on this computer only, so tests can send for real without
  * contacting anyone. Accepts every email except to an address starting with
- * "nobody". Resolves to { port, received, logins, close }.
+ * "nobody". Resolves to { port, received, messages, logins, close }: received
+ * has the addresses, messages the emails as they came in.
  * Set beforeAccept to run something while an email is on its way.
  */
 const net = require('node:net');
 
 module.exports = function pretendMailServer() {
   const received = [];
+  const messages = [];
   const logins = [];
-  const mail = { received, logins, beforeAccept: null };
+  const mail = { received, messages, logins, beforeAccept: null };
   const sockets = new Set();
   const server = net.createServer((socket) => {
     sockets.add(socket);
@@ -17,6 +19,7 @@ module.exports = function pretendMailServer() {
     socket.on('error', () => {});
     let text = '';
     let inMessage = false;
+    let lines = [];
     const say = (line) => socket.write(`${line}\r\n`);
     say('220 pretend ESMTP');
     socket.on('data', (chunk) => {
@@ -27,8 +30,10 @@ module.exports = function pretendMailServer() {
         if (inMessage) {
           if (line === '.') {
             inMessage = false;
+            messages.push(lines.join('\n'));
+            lines = [];
             Promise.resolve(mail.beforeAccept && mail.beforeAccept()).then(() => say('250 Accepted'));
-          }
+          } else lines.push(line);
         } else if (/^EHLO/i.test(line)) say('250-pretend\r\n250 AUTH PLAIN');
         else if (/^AUTH/i.test(line)) {
           const [, user, pass] = Buffer.from(line.split(' ')[2] || '', 'base64').toString('utf8').split('\0');

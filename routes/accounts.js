@@ -11,8 +11,9 @@
 
 const express = require('express');
 const router = express.Router();
-const { google } = require('googleapis');
+const { google } = require('../lib/google');
 const nodemailer = require('nodemailer');
+const crypto = require('crypto');
 const { getDb } = require('../db');
 const { pacingFor, gapBounds, validatePacing } = require('../lib/sendPacing');
 const {
@@ -27,6 +28,7 @@ const { ownerId, requireOwned } = require('../lib/ownership');
 const { loadLimits } = require('../lib/limits');
 const { recordEvent } = require('../lib/events');
 const { encrypt, decrypt } = require('../lib/secrets');
+const { htmlToText } = require('../lib/plainText');
 
 // Every /:id route below works only on a mailbox the signed-in user owns.
 router.param('id', requireOwned('accounts', { notFound: 'Account not found.' }));
@@ -798,7 +800,7 @@ async function sendViaAccount(account, { to, subject, html, headers = {}, thread
   const from = formatFrom(account);
   if (account.type === 'smtp') {
     const transport = createSmtpTransport(account);
-    await transport.sendMail({ from, to, subject, html, headers });
+    await transport.sendMail({ from, to, subject, html, text: htmlToText(html), headers });
     return;
   }
   const accessToken = await ensureFreshToken(account);
@@ -810,18 +812,22 @@ async function sendViaAccount(account, { to, subject, html, headers = {}, thread
   await gmail.users.messages.send({ userId: 'me', requestBody });
 }
 
-/** Build a base64url-encoded RFC 2822 message with optional extra headers. */
-function makeRawEmail(from, to, subject, body, extraHeaders = {}) {
+/** base64 in lines of 76 characters, as mail requires. */
+const mimeBase64 = (text) => Buffer.from(text, 'utf-8').toString('base64').replace(/.{76}(?=.)/g, '$&\r\n');
+
+/** Build a base64url-encoded message: the HTML, its plain-text version, and any extra headers. */
+function makeRawEmail(from, to, subject, html, extraHeaders = {}, text = htmlToText(html)) {
   const cleanSubject = /[^\x00-\x7F]/.test(subject || '')
     ? `=?UTF-8?B?${Buffer.from(subject || '', 'utf-8').toString('base64')}?=`
     : (subject || '');
 
+  const boundary = `peakx-${crypto.randomUUID()}`;
   const headerLines = [
     `From: ${from}`,
     `To: ${to}`,
     `Subject: ${cleanSubject}`,
     'MIME-Version: 1.0',
-    'Content-Type: text/html; charset=utf-8',
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
   ];
 
   // Append any extra headers (e.g., List-Unsubscribe)
@@ -831,7 +837,11 @@ function makeRawEmail(from, to, subject, body, extraHeaders = {}) {
     }
   }
 
-  const msg = [...headerLines, '', body || ''].join('\r\n');
+  // The last version is the one mail apps prefer.
+  const parts = [['text/plain', text], ['text/html', html]].flatMap(([type, content]) => [
+    `--${boundary}`, `Content-Type: ${type}; charset=utf-8`, 'Content-Transfer-Encoding: base64', '', mimeBase64(content || ''),
+  ]);
+  const msg = [...headerLines, '', ...parts, `--${boundary}--`, ''].join('\r\n');
   return Buffer.from(msg, 'utf-8').toString('base64url');
 }
 

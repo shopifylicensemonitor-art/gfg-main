@@ -164,29 +164,160 @@ export interface LaunchResult {
   skipped?: LaunchSkipped;
 }
 
-export interface CampaignForm {
+export type CampaignStatus = 'draft' | 'sending' | 'paused' | 'completed';
+
+/** What a running campaign is waiting for. */
+export interface NextSend {
+  next_send_at: string | null;
+  /** Why none of its mailboxes can send. */
+  blocked: 'paused' | 'signin' | 'removed' | null;
+  /** Something has been due for half an hour and nothing explains the wait. */
+  stuck: boolean;
+}
+
+/** One campaign in the list. */
+export interface Campaign extends NextSend {
   id: number;
-  status: string;
-  editable: boolean;
+  name: string;
+  status: CampaignStatus;
+  contact_list: string;
+  created_at: string | null;
+  people: number;
+  /** People who got the first email. */
+  reached: number;
+  sent: number;
+  waiting: number;
+  failed: number;
+  replied: number;
+  opened: number;
+  clicked: number;
+  follow_ups: number;
+  versions: number;
+}
+
+export interface CampaignStep {
+  id: number | null;
+  /** Follow-ups count from 2. */
+  step_number: number;
+  subject: string;
+  body_html: string;
+  /** How long after the email before it. */
+  delay_seconds: number;
+}
+
+/** When a campaign sends. Day 1 is Monday; no time zone means the server's clock. */
+export interface CampaignSchedule {
+  start_time: string;
+  end_time: string;
+  time_zone: string | null;
+  send_days: number[];
+}
+
+/** A campaign as the composer saves it. */
+export interface CampaignChanges extends CampaignSchedule {
   name: string;
   subject: string;
   body_html: string;
-  body_plain: string;
   contact_list: string;
-  delay_seconds: number;
-  start_time: string;
-  end_time: string;
-  content_mode: string;
-  content_variations: unknown;
-  send_order: string;
-  steps: { step_number: number; subject: string; body_html: string; body_plain: string; delay_seconds: number }[];
+  /** Mailbox ids, or null for every active one. */
+  sender_ids: number[] | null;
+  send_order: 'series' | 'random';
+  content_mode: 'single' | 'rotation';
+  content_variations: { subject: string; body_html: string }[] | null;
+  steps: CampaignStep[];
 }
 
-export interface CampaignSummary {
-  campaign: { id: number; name: string; status: string; contact_list: string; total_contacts: number; created_at: string };
-  steps: { step_number: number; subject: string; delay_seconds: number | null; sent: number; waiting: number; failed: number; opened: number; clicked: number }[];
-  recipients: Record<string, number>;
+export interface CampaignForm extends CampaignChanges {
+  id: number;
+  status: CampaignStatus;
+  editable: boolean;
+  people: number;
+  /** A few of the people it is for, to preview with. */
+  samples: SamplePerson[];
+}
+
+export interface SamplePerson { email: string; fields?: unknown }
+
+/** What the composer's Review step shows. */
+export interface CampaignReview {
+  people: number;
+  skipped: LaunchSkipped;
+  risky: number;
+  unchecked: number;
+  /** Placeholders some people have nothing for, and what one of them sees instead. */
+  missing: { field: string; people: number; shows: string }[];
+  senders: { id: number; email: string; type: string }[];
+  first_send_at: string;
+  sending_days: number;
+  minutes: number;
+  problems: { step: 'basics' | 'email' | 'followups'; message: string }[];
+}
+
+export interface CampaignSummary extends NextSend {
+  campaign: CampaignSchedule & {
+    id: number; name: string; status: CampaignStatus; contact_list: string; total_contacts: number; created_at: string | null;
+    send_order: 'series' | 'random'; versions: number;
+  };
+  senders: { id: number; email: string; type: string; status: string; problem: DashboardSender['problem']; daily_sent: number; today_limit: number }[];
+  steps: { step_number: number; subject: string; delay_seconds: number | null; sent: number; waiting: number; failed: number; opened: number; clicked: number; replied: number }[];
   totals: { people: number; sent: number; waiting: number; failed: number; opened: number; clicked: number; replied: number; unsubscribed: number };
+  failures: { reason: string; people: number }[];
+}
+
+export type PersonState = 'waiting' | 'sent' | 'replied' | 'failed' | 'unsubscribed';
+
+/** One person in a campaign. step and at belong to the state: the email they wait for, or the last one they got. */
+export interface CampaignPerson {
+  email: string;
+  name: string;
+  state: PersonState;
+  step: number;
+  at: string | null;
+  error: string | null;
+}
+
+export interface CampaignPeople {
+  counts: Record<PersonState | 'all', number>;
+  total: number;
+  rows: CampaignPerson[];
+}
+
+export interface CampaignPersonDetail extends CampaignPerson {
+  emails: {
+    id: number; step: number; status: 'pending' | 'sent' | 'failed'; at: string | null; sender: string | null;
+    subject: string; body_html: string; error: string | null; opened: boolean; clicked: boolean;
+  }[];
+}
+
+export interface CampaignEvent {
+  id: number;
+  email: string | null;
+  status: string;
+  sender: string | null;
+  at: string | null;
+  reason: string | null;
+  retry_at: string | null;
+}
+
+export interface CampaignPreview {
+  recipient_email: string;
+  sender_email: string;
+  /** No contacts yet: these people are examples. */
+  made_up: boolean;
+  version: number | null;
+  subject: string;
+  body_html: string;
+}
+
+/** What happened when a campaign's due emails were sent right away. */
+export interface SendNowResult {
+  success: boolean;
+  processing_started: boolean;
+  processing_error: string | null;
+  sent: number;
+  failed: number;
+  send_error: string | null;
+  waiting: number;
 }
 
 export interface Suppression { email: string; source: string; created_at: string }
@@ -194,53 +325,6 @@ export interface Suppression { email: string; source: string; created_at: string
 export interface ManualSend { id: number; method: string; recipient_count: number; subject: string | null; detail: string | null; sent_at: string }
 
 export interface InboxFilters { limit?: number; unread?: boolean; sentiment?: string; account_id?: number; campaign_id?: number; q?: string }
-
-export interface CampaignStep {
-  id?: number;
-  campaign_id?: number;
-  step_number: number;
-  subject: string;
-  body_html: string;
-  body_plain: string;
-  delay_seconds: number;
-}
-
-export interface CampaignRecipient {
-  recipient_email: string;
-  status: 'active' | 'replied' | 'unsubscribed' | 'completed';
-  current_step: number;
-  last_sent_at: string | null;
-  created_at: string;
-}
-
-export interface Campaign {
-  id: number;
-  name: string;
-  subject: string;
-  body_html: string;
-  body_plain: string;
-  contact_list: string;
-  delay_seconds: number;
-  start_time: string;
-  end_time: string;
-  status: 'draft' | 'sending' | 'paused' | 'completed';
-  total_contacts: number;
-  sent_count: number;
-  failed_count: number;
-  content_variations: string | null;
-  content_mode: 'single' | 'rotation';
-  send_order?: 'series' | 'random';
-  created_at: string;
-  queue_stats?: {
-    pending?: number;
-    sent?: number;
-    failed?: number;
-    sending?: number;
-  };
-  total_opens?: number;
-  total_clicks?: number;
-  steps?: CampaignStep[];
-}
 
 export interface QueueItem {
   id: number;
@@ -272,6 +356,8 @@ export interface LogItem {
   queue_id?: number | null;
   sender_email?: string;
   campaign_name?: string;
+  /** Why it failed, in plain words. */
+  reason?: string | null;
   final_subject?: string;
   final_body?: string;
 }
@@ -514,38 +600,28 @@ export const api = {
 
   // Campaigns
   getCampaigns: () => apiFetch<Campaign[]>('/api/campaigns'),
-  /** Create campaign from CSV data (emails, subjects, HTML template) and return campaign ID */
-  createCampaignFromCsv: (data: {
-    name: string;
-    subjects: string[];
-    recipients: { email: string; [key: string]: string }[];
-    html_template: string;
-    account_id?: number | null;
-    delay_seconds?: number;
-    start_time?: string;
-    end_time?: string;
-  }) => apiFetch<{ success: boolean; campaign_id: number; message: string }>('/api/campaigns/create-from-csv', {
-    method: 'POST',
-    body: JSON.stringify(data)
-  }),
-  getCampaign: (id: number) => apiFetch<Campaign>(`/api/campaigns/${id}`),
-  createCampaign: (data: Partial<Campaign>) => apiFetch<{ success: boolean; id: number }>('/api/campaigns', {
-    method: 'POST',
-    body: JSON.stringify(data)
-  }),
-  updateCampaign: (id: number, data: Partial<Campaign>) => apiFetch<{ success: boolean }>(`/api/campaigns/${id}`, {
-    method: 'PUT',
-    body: JSON.stringify(data)
-  }),
+  /** Make a draft (no id yet) or save changes to one. step_ids are the follow-ups' ids, in order. */
+  saveCampaign: (id: number | null, data: CampaignChanges) => {
+    const body = JSON.stringify(data);
+    return apiFetch<{ success: boolean; id: number; step_ids: number[] }>(id ? `/api/campaigns/${id}` : '/api/campaigns', {
+      method: id ? 'PUT' : 'POST',
+      body,
+      // Finishes even if the page closes meanwhile; browsers allow that up to 64 KB.
+      keepalive: body.length < 60_000,
+    });
+  },
+  duplicateCampaign: (id: number) => apiFetch<{ success: boolean; id: number; name: string; people: number }>(`/api/campaigns/${id}/duplicate`, { method: 'POST' }),
   deleteCampaign: (id: number) => apiFetch<{ success: boolean }>(`/api/campaigns/${id}`, { method: 'DELETE' }),
   launchCampaign: (id: number) => apiFetch<LaunchResult>(`/api/campaigns/${id}/launch`, { method: 'POST' }),
   /** One-off send to a pasted list, through the normal campaign path. */
   quickSend: (data: { subject: string; body_html: string; recipients: Record<string, string>[]; start_time?: string; end_time?: string; account_id?: number | null }) =>
     apiFetch<LaunchResult>('/api/campaigns/quick-send', { method: 'POST', body: JSON.stringify(data) }),
   getCampaignForm: (id: number) => apiFetch<CampaignForm>(`/api/campaigns/${id}/form`),
+  getCampaignReview: (id: number) => apiFetch<CampaignReview>(`/api/campaigns/${id}/review`),
   getCampaignSummary: (id: number) => apiFetch<CampaignSummary>(`/api/campaigns/${id}/summary`),
-  sendCampaignTest: (id: number, opts: { account_id?: number; to?: string; step_number?: number } = {}) =>
-    apiFetch<{ success: boolean; message: string }>(`/api/campaigns/${id}/test`, { method: 'POST', body: JSON.stringify(opts) }),
+  /** Send yourself one of its emails, as it is on the screen. */
+  sendCampaignTest: (id: number, email: { subject: string; body_html: string; account_id?: number; to?: string }) =>
+    apiFetch<{ success: boolean; message: string; to: string; from: string }>(`/api/campaigns/${id}/test`, { method: 'POST', body: JSON.stringify(email) }),
   sendTemplateTest: (id: number, opts: { account_id?: number; to?: string } = {}) =>
     apiFetch<{ success: boolean; message: string }>(`/api/templates/${id}/test`, { method: 'POST', body: JSON.stringify(opts) }),
 
@@ -567,18 +643,19 @@ export const api = {
   addManualSends: (items: { client_id?: string; method: string; recipient_count: number; subject?: string; detail?: string; sent_at?: string }[]) =>
     apiFetch<{ success: boolean; added: number }>('/api/manual-sends', { method: 'POST', body: JSON.stringify({ items }) }),
   deleteManualSend: (id: number) => apiFetch<{ success: boolean }>(`/api/manual-sends/${id}`, { method: 'DELETE' }),
-  retryProcessing: (id: number) => apiFetch<{ success: boolean; processing_started?: boolean; processing_error?: string; sent?: number; failed?: number; send_error?: string | null }>(`/api/campaigns/${id}/retry-processing`, { method: 'POST' }),
-  retryAll: (id: number, opts?: { max_iterations?: number; max_seconds?: number }) => apiFetch<{ success: boolean; processed_count?: number; remaining_pending?: number; iterations?: number; processing_error?: string }>(`/api/campaigns/${id}/retry-all`, { method: 'POST', body: JSON.stringify(opts || {}) }),
+  /** Send what a campaign has due right now. */
+  retryProcessing: (id: number) => apiFetch<SendNowResult>(`/api/campaigns/${id}/retry-processing`, { method: 'POST' }),
+  /** Put its failed emails back in line. */
+  retryAll: (id: number) => apiFetch<SendNowResult & { requeued: number }>(`/api/campaigns/${id}/retry-all`, { method: 'POST' }),
   pauseCampaign: (id: number) => apiFetch<{ success: boolean }>(`/api/campaigns/${id}/pause`, { method: 'POST' }),
   resumeCampaign: (id: number) => apiFetch<{ success: boolean }>(`/api/campaigns/${id}/resume`, { method: 'POST' }),
-  previewCampaign: (id: number, count?: number, step?: number) => apiFetch<{
-    subject: string;
-    body_html: string;
-    recipient_email: string;
-    sender_email: string | null;
-  }[]>(`/api/campaigns/${id}/preview?${count ? `count=${count}&` : ''}${step ? `step=${step}` : ''}`),
-  getCampaignRecipients: (id: number) => apiFetch<CampaignRecipient[]>(`/api/campaigns/${id}/recipients`),
-  updateCampaignRecipientStatus: (id: number, email: string, status: string) => apiFetch<{ success: boolean }>(`/api/campaigns/${id}/recipients/status`, {
+  previewCampaign: (id: number, step: number, count: number) => apiFetch<CampaignPreview[]>(`/api/campaigns/${id}/preview?step=${step}&count=${count}`),
+  getCampaignPeople: (id: number, { q = '', status = '', limit = 50, offset = 0 }: { q?: string; status?: string; limit?: number; offset?: number } = {}) =>
+    apiFetch<CampaignPeople>(`/api/campaigns/${id}/recipients?q=${encodeURIComponent(q)}&status=${status}&limit=${limit}&offset=${offset}`),
+  getCampaignPerson: (id: number, email: string) => apiFetch<CampaignPersonDetail>(`/api/campaigns/${id}/recipients/${encodeURIComponent(email)}`),
+  /** Newest first; `before` is the last id you have. */
+  getCampaignActivity: (id: number, before = 0, limit = 50) => apiFetch<CampaignEvent[]>(`/api/campaigns/${id}/activity?before=${before}&limit=${limit}`),
+  updateCampaignRecipientStatus: (id: number, email: string, status: 'replied' | 'unsubscribed') => apiFetch<{ success: boolean }>(`/api/campaigns/${id}/recipients/status`, {
     method: 'POST',
     body: JSON.stringify({ email, status })
   }),

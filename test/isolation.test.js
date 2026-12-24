@@ -94,12 +94,9 @@ test("you can't open, change or delete someone else's things by id", async () =>
   const { ann, ben } = people;
   const c = ann.campaignId;
   for (const [method, path, body] of [
-    ['GET', `/api/campaigns/${c}`],
+    ...['form', 'review', 'summary', 'preview', 'activity', 'recipients', 'recipients/lead@example.com'].map((what) => ['GET', `/api/campaigns/${c}/${what}`]),
+    ...['launch', 'pause', 'resume', 'duplicate', 'test', 'retry-processing', 'retry-all', 'recipients/status'].map((what) => ['POST', `/api/campaigns/${c}/${what}`, {}]),
     ['PUT', `/api/campaigns/${c}`, { name: 'hacked' }],
-    ['POST', `/api/campaigns/${c}/launch`, {}],
-    ['POST', `/api/campaigns/${c}/pause`, {}],
-    ['GET', `/api/campaigns/${c}/preview`],
-    ['GET', `/api/campaigns/${c}/recipients`],
     ['GET', `/api/queue/${c}`],
     ['GET', `/api/queue/${c}/stats`],
     ['DELETE', `/api/campaigns/${c}`],

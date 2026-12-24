@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertTriangle, AtSign, Clock, Eye, Inbox, MousePointerClick, Pause, Play, Plus, RefreshCw, Send, SlidersHorizontal, XCircle } from 'lucide-react';
 import { api, type DashboardCampaign, type DashboardData } from '@/api';
 import { AppShell } from '@/components/AppShell';
+import { sendWaiting } from '@/components/campaigns/actions';
 import { SEO } from '@/components/SEO';
 import { SetupChecklist } from '@/components/dashboard/SetupChecklist';
 import { WeekChart } from '@/components/dashboard/WeekChart';
@@ -10,25 +11,22 @@ import { attentionItems, type AttentionItem } from '@/components/dashboard/atten
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ListGroup, ListRow } from '@/components/ui/list-row';
+import { Progress } from '@/components/ui/progress';
 import { SkeletonRows, SkeletonTiles } from '@/components/ui/skeleton';
 import { StatGrid, StatTile } from '@/components/ui/stat-tile';
 import { StatusPill } from '@/components/ui/status-pill';
-import { toast } from '@/hooks/use-toast';
+import { showError } from '@/hooks/use-toast';
+import { useAction } from '@/hooks/useAction';
+import { useLive } from '@/hooks/useLive';
 import { useCurrentUser } from '@/lib/currentUser';
+import { count, percent } from '@/lib/format';
 import { dashboardLayout, setPreference, usePreferences } from '@/lib/preferences';
 import { timeAgo } from '@/lib/time';
 import { cn } from '@/lib/utils';
 
-const REFRESH_MS = 30_000;
-
 function greeting(hour = new Date().getHours()) {
   return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 }
-
-const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
-const percent = (part: number, whole: number) => (whole > 0 ? Math.min(100, Math.round((part / whole) * 100)) : 0);
-const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const showError = (e: unknown) => toast({ variant: 'destructive', title: 'That didn’t work', description: errorText(e) });
 
 function Section({ title, link, children }: { title: string; link?: { label: string; to: string }; children: ReactNode }) {
   return (
@@ -39,14 +37,6 @@ function Section({ title, link, children }: { title: string; link?: { label: str
       </div>
       {children}
     </section>
-  );
-}
-
-function Progress({ value, label, muted }: { value: number; label: string; muted?: boolean }) {
-  return (
-    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label={label} aria-valuenow={value} aria-valuemin={0} aria-valuemax={100}>
-      <div className={cn('h-full rounded-full', muted ? 'bg-muted-foreground/50' : 'bg-primary')} style={{ width: `${value}%` }} />
-    </div>
   );
 }
 
@@ -64,45 +54,8 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const me = useCurrentUser();
   const prefs = usePreferences();
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    try {
-      setData(await api.getDashboardData());
-      setError(null);
-    } catch (e) {
-      setError(errorText(e));
-    }
-  }, []);
-
-  // Keep it fresh while you're looking at it, and catch up when you come back.
-  useEffect(() => {
-    load();
-    const refresh = () => { if (!document.hidden) load(); };
-    const timer = setInterval(refresh, REFRESH_MS);
-    document.addEventListener('visibilitychange', refresh);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', refresh);
-    };
-  }, [load]);
-
-  /** Runs a button's action, refreshes the page either way, then says what happened. */
-  const run = async (id: string, action: () => Promise<string>) => {
-    setBusy(id);
-    let say: () => void;
-    try {
-      const done = await action();
-      say = () => toast({ title: done });
-    } catch (e) {
-      say = () => showError(e);
-    }
-    await load();
-    setBusy(null);
-    say();
-  };
+  const { data, error, reload: load } = useLive(api.getDashboardData);
+  const { busy, run } = useAction(load);
 
   const toggleCampaign = (c: DashboardCampaign) => run(`campaign-${c.id}`, async () => {
     if (c.status === 'sending') {
@@ -120,9 +73,7 @@ export default function Dashboard() {
         await api.resumeAccount(fix.resumeMailbox);
         return 'Mailbox resumed';
       }
-      const r = await api.retryProcessing(fix.retryCampaign);
-      if (r.sent) return `${count(r.sent, 'email')} sent`;
-      throw new Error(r.send_error || r.processing_error || 'Nothing was ready to go out. It’s tried again automatically.');
+      return sendWaiting(fix.retryCampaign);
     });
   };
 
@@ -181,7 +132,7 @@ export default function Dashboard() {
         return (
           <Section key={id} title="Active campaigns" link={{ label: 'All campaigns', to: '/campaigns' }}>
             {d.progress.length === 0 ? (
-              <EmptyState icon={RefreshCw} title="Nothing is sending" description="Start a campaign and its progress shows here." action={<Button variant="cta" onClick={() => navigate('/campaigns?new=1')}><Plus /> New campaign</Button>} />
+              <EmptyState icon={RefreshCw} title="Nothing is sending" description="Start a campaign and its progress shows here." action={<Button variant="cta" onClick={() => navigate('/campaigns/new')}><Plus /> New campaign</Button>} />
             ) : (
               <ListGroup>
                 {d.progress.map((c) => {
@@ -191,7 +142,7 @@ export default function Dashboard() {
                   return (
                     <ListRow
                       key={c.id}
-                      onClick={() => navigate(`/campaigns?open=${c.id}`)}
+                      onClick={() => navigate(`/campaigns/${c.id}`)}
                       title={c.name}
                       subtitle={[
                         !sending && 'Paused',
@@ -199,7 +150,7 @@ export default function Dashboard() {
                         c.replied > 0 && count(c.replied, 'reply', 'replies'),
                         c.followups_waiting > 0 && `${count(c.followups_waiting, 'follow-up')} waiting`,
                       ].filter(Boolean).join(' · ')}
-                      below={<Progress value={done} muted={!sending} label={`${c.name}: ${done}% of people emailed`} />}
+                      below={<Progress className="mt-2" value={done} muted={!sending} label={`${c.name}: ${done}% of people emailed`} />}
                       trailing={
                         <Button
                           size="sm"
@@ -239,7 +190,7 @@ export default function Dashboard() {
                         `${s.daily_sent.toLocaleString()} of ${s.today_limit.toLocaleString()} today`,
                         s.ramp_day && `ramp day ${s.ramp_day} of ${s.ramp_days}`,
                       ].filter(Boolean).join(' · ')}
-                      below={<Progress value={used} muted={s.status !== 'active'} label={`${s.email}: ${used}% of today’s limit used`} />}
+                      below={<Progress className="mt-2" value={used} muted={s.status !== 'active'} label={`${s.email}: ${used}% of today’s limit used`} />}
                       trailing={blocked ? <StatusPill status="failed" label={s.problem === 'limit' ? 'Limited' : 'Can’t send'} /> : <StatusPill status={s.status} />}
                     />
                   );

@@ -9,7 +9,7 @@ type Setup = DashboardData['setup'];
 const STEPS: { id: keyof Setup; title: string; hint: string; button: string; to: string }[] = [
   { id: 'mailbox', title: 'Connect a mailbox', hint: 'Gmail, or any mailbox with SMTP.', button: 'Connect', to: '/accounts' },
   { id: 'contacts', title: 'Import contacts', hint: 'Upload a CSV or paste addresses.', button: 'Import', to: '/contacts?import=1' },
-  { id: 'campaign', title: 'Create a campaign', hint: 'Write one email and add follow-ups.', button: 'Create', to: '/campaigns?new=1' },
+  { id: 'campaign', title: 'Create a campaign', hint: 'Write one email and add follow-ups.', button: 'Create', to: '/campaigns/new' },
 ];
 
 /** First run: the three things to do before anything can be sent. Goes away once all are done. */

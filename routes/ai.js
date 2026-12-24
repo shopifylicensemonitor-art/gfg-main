@@ -294,7 +294,8 @@ router.post('/spintax', async (req, res) => {
         content: `Convert the following email copy into high-deliverability Spintax format using {option1|option2|option3} syntax for key greetings, phrases, and verbs. Preserve any variable tags like {store_name} or {first_name}.\n\nOriginal Text:\n${text}`
       }
     ]);
-    res.json({ success: true, spintax: spintaxText });
+    // Some models wrap their answer in a code block.
+    res.json({ success: true, spintax: spintaxText.replace(/^\s*```[a-z]*\s*|\s*```\s*$/gi, '') });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

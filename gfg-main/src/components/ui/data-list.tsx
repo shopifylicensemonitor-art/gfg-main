@@ -11,6 +11,7 @@ export interface Column<T> {
   align?: "left" | "right";
   /** Header hidden visually (e.g. the actions column). */
   srOnlyHeader?: boolean;
+  /** For the heading and the cells, e.g. "hidden lg:table-cell". */
   className?: string;
 }
 
@@ -21,7 +22,11 @@ export interface DataListProps<T> {
   /** How one row looks as a card on phones. */
   renderCard: (row: T) => React.ReactNode;
   onRowClick?: (row: T) => void;
+  /** The card has its own link and buttons, so it isn't one big button. */
+  cardHasActions?: boolean;
   initialSort?: { key: string; dir: "asc" | "desc" };
+  /** Where the table takes over: tablets, or wide screens for a table with much in it. */
+  tableFrom?: "md" | "xl";
   /** Shown instead of the list when there are no rows. */
   empty?: React.ReactNode;
   caption?: string;
@@ -29,11 +34,12 @@ export interface DataListProps<T> {
 }
 
 /**
- * Data list: cards on phones, a table with sortable columns from tablet up.
+ * Data list: cards on phones, a table with sortable columns from tablet up
+ * (or from 1280px, with the cards two by two in between).
  * The same rows and the same sort order feed both.
  */
 export function DataList<T>({
-  rows, columns, rowKey, renderCard, onRowClick, initialSort, empty, caption, className,
+  rows, columns, rowKey, renderCard, onRowClick, cardHasActions = false, initialSort, tableFrom = "md", empty, caption, className,
 }: DataListProps<T>) {
   const [sort, setSort] = React.useState(initialSort ?? null);
 
@@ -60,27 +66,25 @@ export function DataList<T>({
 
   return (
     <div className={className}>
-      {/* Phones: cards */}
-      <ul className="space-y-2 md:hidden" aria-label={caption}>
+      <ul className={cn("grid grid-cols-1 gap-2", tableFrom === "xl" ? "md:grid-cols-2 md:gap-3 xl:hidden" : "md:hidden")} aria-label={caption}>
         {sorted.map((row) => (
-          <li key={rowKey(row)}>
-            {onRowClick ? (
+          <li key={rowKey(row)} className="min-w-0">
+            {onRowClick && !cardHasActions ? (
               <button
                 type="button"
                 onClick={() => onRowClick(row)}
-                className="block w-full rounded-xl border border-border bg-card p-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="block h-full w-full rounded-xl border border-border bg-card p-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {renderCard(row)}
               </button>
             ) : (
-              <div className="rounded-xl border border-border bg-card p-3">{renderCard(row)}</div>
+              <div className="h-full rounded-xl border border-border bg-card p-3">{renderCard(row)}</div>
             )}
           </li>
         ))}
       </ul>
 
-      {/* Tablet and desktop: table */}
-      <div className="hidden md:block overflow-x-auto rounded-xl border border-border bg-card">
+      <div className={cn("hidden overflow-x-auto rounded-xl border border-border bg-card", tableFrom === "xl" ? "xl:block" : "md:block")}>
         <table className="w-full text-sm">
           {caption && <caption className="sr-only">{caption}</caption>}
           <thead>
@@ -94,7 +98,7 @@ export function DataList<T>({
                     key={c.key}
                     scope="col"
                     aria-sort={c.sortValue ? ariaSort : undefined}
-                    className={cn("px-4 py-2.5 text-xs font-medium text-muted-foreground", c.align === "right" ? "text-right" : "text-left")}
+                    className={cn("px-4 py-2.5 text-xs font-medium text-muted-foreground", c.align === "right" ? "text-right" : "text-left", c.className)}
                   >
                     {c.srOnlyHeader ? (
                       <span className="sr-only">{c.header}</span>

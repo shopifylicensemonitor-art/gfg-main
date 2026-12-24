@@ -17,7 +17,7 @@ export function UserPhoto({ name, src, className }: { name: string; src?: string
         // Google refuses profile pictures to requests that say which site they come from.
         <img src={src} alt="" referrerPolicy="no-referrer" onError={() => setFailed(src)} className="h-full w-full object-cover" />
       ) : (
-        <span aria-hidden="true" className="flex h-full w-full items-center justify-center bg-gradient-to-tr from-indigo-500 via-purple-500 to-pink-500 text-white">
+        <span aria-hidden="true" className="flex h-full w-full items-center justify-center bg-primary text-primary-foreground">
           {initials(name)}
         </span>
       )}

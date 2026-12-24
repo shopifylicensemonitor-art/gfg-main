@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { LogoMark } from '@/components/LogoMark';
 import { ThemeToggle } from '@/components/ThemeToggle';
@@ -21,6 +21,14 @@ export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onTog
   const me = useCurrentUser();
   const prefs = usePreferences();
   const groups = visibleGroups(prefs.hidden_nav);
+
+  // Phones and tablets: Escape closes the menu.
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
 
   const renderNavItem = (item: NavItem, small = false) => {
     const Icon = item.icon;
@@ -53,7 +61,7 @@ export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onTog
         {!collapsed && (
           <div className="flex flex-col -space-y-0.5 min-w-0">
             <span className="text-base font-extrabold tracking-tight text-foreground">Peak Xender</span>
-            <span className="text-[9px] font-semibold text-muted-foreground uppercase tracking-[0.2em]">Outreach Console</span>
+            <span className="text-xs text-muted-foreground">Outreach console</span>
           </div>
         )}
       </div>
@@ -61,7 +69,7 @@ export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onTog
       {/* Primary action */}
       <div className="px-3 pt-4">
         <Link
-          to="/campaigns?new=1"
+          to="/campaigns/new"
           onClick={onClose}
           title={collapsed ? 'New campaign' : undefined}
           className={`flex items-center ${collapsed ? 'justify-center' : 'gap-2 px-3'} h-9 rounded-lg bg-primary text-primary-foreground text-[13px] font-semibold hover:bg-primary/90 transition-colors`}
@@ -78,7 +86,7 @@ export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onTog
             {collapsed ? (
               <div className="mx-3 mb-1 border-t border-sidebar-border first:hidden" />
             ) : (
-              <p className="text-[9px] font-bold text-muted-foreground/60 uppercase tracking-[0.2em] px-3 mb-1">{group.label}</p>
+              <p className="px-3 pb-1 text-xs font-medium text-muted-foreground">{group.label}</p>
             )}
             {group.items.map(item => renderNavItem(item))}
           </div>
@@ -92,7 +100,7 @@ export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onTog
               type="button"
               onClick={() => setShowPublic(v => !v)}
               aria-expanded={showPublic}
-              className="w-full flex items-center justify-between px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground/60 hover:text-foreground"
+              className="w-full flex items-center justify-between px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
             >
               About & legal
               <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showPublic ? 'rotate-180' : ''}`} />
@@ -106,7 +114,7 @@ export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onTog
       <div className="border-t border-sidebar-border px-3 py-3">
         <div className={`flex items-center ${collapsed ? 'justify-center' : 'justify-between'} px-2`}>
           <ThemeToggle />
-          {!collapsed && <span className="text-[9px] font-mono text-muted-foreground/50">v3.5.0</span>}
+          {!collapsed && <span className="text-xs tabular-nums text-muted-foreground">v3.5.0</span>}
         </div>
       </div>
     </div>
@@ -116,7 +124,7 @@ export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onTog
     <>
       {/* Desktop sidebar */}
       <aside
-        className={`hidden lg:flex flex-col fixed left-0 top-0 h-screen bg-sidebar border-r border-sidebar-border z-40 transition-all duration-300 ${
+        className={`hidden lg:flex flex-col fixed left-0 top-0 h-screen bg-sidebar border-r border-sidebar-border z-40 transition-[width] duration-200 ${
           collapsed ? 'w-[68px]' : 'w-64'
         }`}
       >
@@ -134,8 +142,8 @@ export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onTog
       {/* Mobile drawer */}
       {isOpen && (
         <>
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 lg:hidden animate-fade-in" onClick={onClose} />
-          <aside className="fixed left-0 top-0 h-screen w-72 bg-sidebar border-r border-sidebar-border z-50 lg:hidden animate-slide-in shadow-2xl">
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[90] lg:hidden animate-fade-in" onClick={onClose} />
+          <aside className="fixed left-0 top-0 h-dvh w-72 bg-sidebar border-r border-sidebar-border z-[91] pb-[var(--safe-area-bottom)] pt-[var(--safe-area-top)] lg:hidden animate-slide-in shadow-2xl">
             <button
               onClick={onClose}
               aria-label="Close menu"

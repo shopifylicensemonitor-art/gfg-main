@@ -19,7 +19,7 @@ const express = require('express');
 const { isSchedulerEnabled } = require('../lib/schedulerFlag');
 const crypto = require('crypto');
 const router = express.Router();
-const { google } = require('googleapis');
+const { google } = require('../lib/google');
 const { getDb } = require('../db');
 const logger = require('../logger');
 const {

@@ -45,7 +45,7 @@ export function StatTile({ label, value, hint, icon: Icon, tone = "default", onC
         {Icon && <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />}
       </div>
       <p className={cn("mt-1.5 text-xl sm:text-2xl font-semibold tabular-nums tracking-tight", TONES[tone])}>{value}</p>
-      {hint && <p className="mt-0.5 text-xs text-muted-foreground truncate">{hint}</p>}
+      {hint && <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{hint}</p>}
     </Tag>
   );
 }
