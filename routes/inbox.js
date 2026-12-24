@@ -10,9 +10,15 @@
 
 const express = require('express');
 const router = express.Router();
-const { google } = require('googleapis');
+const { google } = require('../lib/google');
 const { getDb } = require('../db');
+const { stopFollowUpsForReply } = require('../lib/followUps');
+const { optOut } = require('../lib/unsubscribe');
 const { ensureFreshToken, getOAuth2Client, sendViaAccount } = require('./accounts');
+const { ownerId, requireOwned } = require('../lib/ownership');
+
+// /:id routes work only on messages in the signed-in user's inbox.
+router.param('id', requireOwned('inbox_messages', { notFound: 'Message not found.' }));
 
 const READ_SCOPE_MISSING =
   'Gmail did not allow reading this mailbox. Reconnect it on Sender Accounts (Connect Gmail) and allow reading email.';
@@ -23,16 +29,71 @@ function isScopeError(err) {
     || (err && (err.code === 403 || err.status === 403));
 }
 
-/** Lower-cased addresses the app knows: imported contacts and anyone it has emailed. */
-async function knownAddresses(db) {
+/** One user's prospects (lower-cased): their contacts and anyone they emailed. */
+async function knownAddresses(db, userId) {
   const rows = [
-    ...(await db.prepare('SELECT DISTINCT LOWER(email) AS e FROM contacts').all()),
-    ...(await db.prepare('SELECT DISTINCT LOWER(recipient_email) AS e FROM logs').all()),
-    ...(await db.prepare('SELECT DISTINCT LOWER(recipient_email) AS e FROM queue').all()),
+    ...(await db.prepare('SELECT DISTINCT LOWER(email) AS e FROM contacts WHERE user_id = ?').all(userId)),
+    ...(await db.prepare('SELECT DISTINCT LOWER(recipient_email) AS e FROM logs WHERE user_id = ?').all(userId)),
+    ...(await db.prepare('SELECT DISTINCT LOWER(recipient_email) AS e FROM queue WHERE user_id = ?').all(userId)),
   ];
   return new Set(rows.map((r) => r.e).filter(Boolean));
 }
 const logger = require('../logger');
+
+/** Gmail ignores dots and anything after a plus, so one person can write from a differently spelled address. */
+function samePersonKey(email) {
+  const [name, domain] = String(email || '').toLowerCase().split('@');
+  if (domain !== 'gmail.com' && domain !== 'googlemail.com') return `${name}@${domain}`;
+  return `${name.split('+')[0].replace(/\./g, '')}@gmail.com`;
+}
+
+/** The conversations our emails started in one mailbox: thread id → who we emailed. */
+async function emailedThreads(db, accountId) {
+  const rows = await db.prepare(
+    'SELECT DISTINCT thread_id, recipient_email FROM queue WHERE account_id = ? AND thread_id IS NOT NULL'
+  ).all(accountId);
+  return new Map(rows.map((r) => [String(r.thread_id), String(r.recipient_email).toLowerCase()]));
+}
+
+/**
+ * Which messages to open: unread ones (a contact may write on their own), and
+ * anything in a conversation we started, also when it was already read in
+ * Gmail. For the second kind Gmail only tells us ids until one matches.
+ */
+async function messagesToOpen(gmail, threads) {
+  const unread = await gmail.users.messages.list({
+    userId: 'me',
+    // Prospect replies sometimes land in Spam; look there too (other spam is ignored below).
+    q: 'is:unread (in:inbox OR in:spam)',
+    includeSpamTrash: true,
+    maxResults: 50,
+  });
+  const found = new Map((unread.data.messages || []).filter((m) => m && m.id).map((m) => [m.id, m]));
+
+  let pageToken;
+  for (let page = 0; threads.size && page < 4; page += 1) {
+    const recent = await gmail.users.messages.list({
+      userId: 'me',
+      q: 'newer_than:30d -in:sent -in:drafts -in:trash',
+      includeSpamTrash: true,
+      maxResults: 500,
+      pageToken,
+    });
+    for (const m of recent.data.messages || []) {
+      if (m && m.id && threads.has(String(m.threadId))) found.set(m.id, m);
+    }
+    pageToken = recent.data.nextPageToken;
+    if (!pageToken) break;
+  }
+  return [...found.values()];
+}
+
+/** Bounces and out-of-office notes arrive in the same conversation, but nobody answered. */
+function isAutomatic(sender, headers) {
+  if (/^(mailer-daemon|postmaster)@/i.test(sender)) return true;
+  const auto = findHeaderValue(headers, 'Auto-Submitted').trim().toLowerCase();
+  return Boolean(auto) && auto !== 'no';
+}
 
 /**
  * Decode Gmail API base64url payload into UTF-8 text.
@@ -141,24 +202,43 @@ function classifySentiment(text = '', subject = '') {
 router.get('/', async (req, res) => {
   try {
     const db = await getDb();
-    const limit = parseInt(req.query.limit, 10) || 50;
-    
-    // Fetch received messages
+    const limit = Math.min(parseInt(req.query.limit, 10) || 50, 500);
+    const userId = ownerId(req);
+
+    // Filters: ?unread=1, ?sentiment=positive|neutral|negative, ?account_id=,
+    // ?campaign_id= (replies from that campaign's recipients), ?q= (sender or subject).
+    const where = ['m.user_id = ?'];
+    const params = [userId];
+    if (req.query.unread === '1' || req.query.unread === 'true') where.push('COALESCE(m.is_read, 0) = 0');
+    if (req.query.sentiment) { where.push('m.sentiment = ?'); params.push(String(req.query.sentiment)); }
+    if (req.query.account_id) { where.push('m.account_id = ?'); params.push(Number(req.query.account_id)); }
+    if (req.query.campaign_id) {
+      where.push(`EXISTS (SELECT 1 FROM campaign_recipients r JOIN campaigns c ON c.id = r.campaign_id
+        WHERE r.campaign_id = ? AND c.user_id = ? AND LOWER(r.recipient_email) = LOWER(m.sender_email))`);
+      params.push(Number(req.query.campaign_id), userId);
+    }
+    if (req.query.q) {
+      const q = `%${String(req.query.q).toLowerCase()}%`;
+      where.push('(LOWER(m.sender_email) LIKE ? OR LOWER(COALESCE(m.subject, \'\')) LIKE ?)');
+      params.push(q, q);
+    }
+
     const messages = await db.prepare(`
       SELECT m.*, a.email as account_email
       FROM inbox_messages m
       LEFT JOIN accounts a ON m.account_id = a.id
+      WHERE ${where.join(' AND ')}
       ORDER BY m.id DESC
       LIMIT ?
-    `).all(limit);
+    `).all(...params, limit);
 
     // Enrich messages with linked contact dossier details from contacts table
     const enriched = await Promise.all(
       messages.map(async (msg) => {
         const sender = msg.sender_email.toLowerCase();
         const contactRow = await db.prepare(
-          'SELECT list_name, fields FROM contacts WHERE LOWER(email) = ? LIMIT 1'
-        ).get(sender);
+          'SELECT list_name, fields FROM contacts WHERE LOWER(email) = ? AND user_id = ? LIMIT 1'
+        ).get(sender, userId);
 
         let fields = {};
         if (contactRow && contactRow.fields) {
@@ -186,50 +266,66 @@ router.get('/', async (req, res) => {
 /**
  * POST /api/inbox/sync — Trigger email receiving sync for connected accounts
  */
-router.post('/sync', async (_req, res) => {
-  try {
+/**
+ * Import prospect replies from every active Gmail sender. Used by the
+ * Sync button and, every few minutes, by the scheduler so replies stop
+ * follow-ups without anyone clicking anything.
+ */
+async function syncInboxes({ userId = null } = {}) {
     const db = await getDb();
-    const accounts = await db.prepare("SELECT * FROM accounts WHERE status = 'active' AND type IN ('oauth', 'google')").all();
+    // The Sync button checks your own mailboxes; the worker checks everyone's
+    // (each message is filed under the mailbox owner's account).
+    const accounts = userId
+      ? await db.prepare("SELECT * FROM accounts WHERE status = 'active' AND type IN ('oauth', 'google') AND user_id = ?").all(userId)
+      : await db.prepare(`SELECT a.* FROM accounts a JOIN users u ON u.id = a.user_id
+          WHERE a.status = 'active' AND a.type IN ('oauth', 'google') AND COALESCE(u.status, 'active') = 'active'`).all();
 
     if (!Array.isArray(accounts) || accounts.length === 0) {
-      return res.json({
+      return {
+        status: 200,
         success: true,
-        message: 'No active OAuth sender accounts available for inbox sync.',
+        message: 'No active Gmail sender accounts to sync.',
         syncedAccounts: 0,
         newMessages: 0,
-      });
+        skippedUnknown: 0,
+        failures: [],
+      };
     }
 
     let syncedAccounts = 0;
     let newMessages = 0;
     let skippedUnknown = 0;
     const failures = [];
-    const known = await knownAddresses(db);
+    // Each account's prospects and own mailboxes, worked out once per run.
+    const perUser = new Map();
+    async function userContext(ownerUserId) {
+      if (!perUser.has(ownerUserId)) {
+        const known = await knownAddresses(db, ownerUserId);
+        perUser.set(ownerUserId, {
+          known,
+          spelling: new Map([...known].map((e) => [samePersonKey(e), e])),
+          saved: new Set((await db.prepare('SELECT message_id FROM inbox_messages WHERE user_id = ? AND message_id IS NOT NULL').all(ownerUserId))
+            .map((m) => String(m.message_id))),
+          // Mail between your own mailboxes (tests, seeds) is never a prospect reply.
+          ownMailboxes: new Set((await db.prepare('SELECT email FROM accounts WHERE user_id = ?').all(ownerUserId))
+            .map((a) => String(a.email || '').toLowerCase())),
+        });
+      }
+      return perUser.get(ownerUserId);
+    }
 
     for (const account of accounts) {
       try {
+        if (!account.user_id) continue;
+        const { known, spelling, saved, ownMailboxes } = await userContext(account.user_id);
         const accessToken = await ensureFreshToken(account);
         const oauth2 = getOAuth2Client();
         oauth2.setCredentials({ access_token: accessToken });
         const gmail = google.gmail({ version: 'v1', auth: oauth2 });
 
-        // Prospect replies sometimes land in Spam; look there too (only known
-        // contacts are imported below, so other spam is still ignored).
-        const listResponse = await gmail.users.messages.list({
-          userId: 'me',
-          q: 'is:unread (in:inbox OR in:spam)',
-          includeSpamTrash: true,
-          maxResults: 50,
-        });
-
-        const messages = Array.isArray(listResponse.data.messages) ? listResponse.data.messages : [];
-        if (messages.length === 0) {
-          syncedAccounts += 1;
-          continue;
-        }
-
-        for (const item of messages) {
-          if (!item || !item.id) continue;
+        const threads = await emailedThreads(db, account.id);
+        for (const item of await messagesToOpen(gmail, threads)) {
+          if (saved.has(String(item.id))) continue;
 
           const messageResponse = await gmail.users.messages.get({
             userId: 'me',
@@ -243,19 +339,24 @@ router.post('/sync', async (_req, res) => {
           const to = findHeaderValue(headers, 'To') || account.email;
           const subject = findHeaderValue(headers, 'Subject') || '';
 
-          const sender_email = parseEmailAddress(from) || '';
+          const writtenFrom = parseEmailAddress(from) || '';
+          // The address we know them by, when Gmail spells it differently.
+          const sender_email = known.has(writtenFrom) ? writtenFrom : spelling.get(samePersonKey(writtenFrom)) || writtenFrom;
           const recipient_email = parseEmailAddress(to) || account.email;
           const messageId = String(messageResponse.data.id || item.id);
 
-          // Only import mail from prospects: imported contacts or people we have emailed.
+          const threadId = messageResponse.data.threadId || null;
+          const emailed = threads.get(String(threadId));
+
+          // Only import mail from prospects: imported contacts, people we have emailed,
+          // or whoever answers in a conversation our email started.
           // Everything else in the mailbox stays private.
-          // A mailbox's own sent mail is not a prospect reply.
-          if (sender_email === String(account.email || '').toLowerCase()) continue;
-          if (!known.has(sender_email)) {
+          // Mail from this or any other of the owner's mailboxes is not a prospect reply.
+          if (ownMailboxes.has(writtenFrom) || ownMailboxes.has(sender_email)) continue;
+          if (!known.has(sender_email) && (!emailed || isAutomatic(sender_email, headers))) {
             skippedUnknown += 1;
             continue;
           }
-          const threadId = messageResponse.data.threadId || null;
           const rfcMessageId = findHeaderValue(headers, 'Message-ID') || findHeaderValue(headers, 'Message-Id') || null;
 
           const { body_text, body_html } = extractMessageBody(payload);
@@ -263,24 +364,21 @@ router.post('/sync', async (_req, res) => {
 
           const insertResult = await db.prepare(`
             INSERT INTO inbox_messages
-              (account_id, sender_email, recipient_email, subject, body_text, body_html, sentiment, message_id, thread_id, rfc_message_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              (account_id, sender_email, recipient_email, subject, body_text, body_html, sentiment, message_id, thread_id, rfc_message_id, user_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(message_id) DO NOTHING
-          `).run(account.id, sender_email, recipient_email, subject, body_text, body_html, sentiment, messageId, threadId, rfcMessageId);
+          `).run(account.id, sender_email, recipient_email, subject, body_text, body_html, sentiment, messageId, threadId, rfcMessageId, account.user_id);
 
           if (insertResult && insertResult.changes > 0) {
             newMessages += 1;
-            // A reply stops that prospect's follow-ups in every active campaign.
-            const activeRows = await db.prepare(
-              "SELECT campaign_id FROM campaign_recipients WHERE LOWER(recipient_email) = ? AND status = 'active'"
-            ).all(sender_email);
-            for (const row of activeRows) {
-              await db.prepare(
-                "UPDATE campaign_recipients SET status = 'replied' WHERE campaign_id = ? AND LOWER(recipient_email) = ?"
-              ).run(row.campaign_id, sender_email);
-              await db.prepare(
-                "DELETE FROM queue WHERE campaign_id = ? AND LOWER(recipient_email) = ? AND status = 'pending'"
-              ).run(row.campaign_id, sender_email);
+            // A reply stops that prospect's follow-ups in the owner's campaigns.
+            await stopFollowUpsForReply(db, sender_email, account.user_id, threadId);
+            // They answered from another address: stop the ones to the address we emailed.
+            if (emailed && !known.has(sender_email)) await stopFollowUpsForReply(db, emailed, account.user_id, threadId);
+            // A mail app's Unsubscribe button sends an email with just this subject when there is no one-click link.
+            if (/^\s*unsubscribe\s*$/i.test(subject)) {
+              await optOut(db, account.user_id, sender_email, 'email');
+              if (emailed && !known.has(sender_email)) await optOut(db, account.user_id, emailed, 'email');
             }
           }
         }
@@ -296,17 +394,24 @@ router.post('/sync', async (_req, res) => {
     }
 
     const parts = [`Synced ${syncedAccounts} of ${accounts.length} Gmail account(s). ${newMessages} new message(s) imported.`];
-    if (skippedUnknown) parts.push(`${skippedUnknown} unread email(s) from senders who are not your contacts were left in Gmail.`);
+    if (skippedUnknown) parts.push(`${skippedUnknown} other email(s) from senders who are not your contacts were left in Gmail.`);
     if (failures.length) parts.push(failures.map((f) => `${f.account}: ${f.error}`).join(' '));
 
-    res.status(syncedAccounts === 0 && failures.length ? 502 : 200).json({
+    return {
+      status: syncedAccounts === 0 && failures.length ? 502 : 200,
       success: failures.length === 0,
       message: parts.join(' '),
       syncedAccounts,
       newMessages,
       skippedUnknown,
       failures,
-    });
+    };
+}
+
+router.post('/sync', async (req, res) => {
+  try {
+    const { status, ...result } = await syncInboxes({ userId: ownerId(req) });
+    res.status(status).json(result);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -318,7 +423,7 @@ router.post('/sync', async (_req, res) => {
 router.post('/:id/read', async (req, res) => {
   try {
     const db = await getDb();
-    await db.prepare('UPDATE inbox_messages SET is_read = 1 WHERE id = ?').run(req.params.id);
+    await db.prepare('UPDATE inbox_messages SET is_read = 1 WHERE id = ? AND user_id = ?').run(req.params.id, ownerId(req));
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -334,15 +439,16 @@ router.post('/:id/reply', async (req, res) => {
 
   try {
     const db = await getDb();
-    const msg = await db.prepare('SELECT * FROM inbox_messages WHERE id = ?').get(req.params.id);
+    const userId = ownerId(req);
+    const msg = await db.prepare('SELECT * FROM inbox_messages WHERE id = ? AND user_id = ?').get(req.params.id, userId);
     if (!msg) return res.status(404).json({ error: 'Message not found.' });
 
-    // Reply from the mailbox that received the message (or the first active one).
+    // Reply from the mailbox that received the message (or your first active one).
     let account = msg.account_id
-      ? await db.prepare("SELECT * FROM accounts WHERE id = ? AND status = 'active'").get(msg.account_id)
+      ? await db.prepare("SELECT * FROM accounts WHERE id = ? AND user_id = ? AND status = 'active'").get(msg.account_id, userId)
       : null;
     if (!account) {
-      account = await db.prepare("SELECT * FROM accounts WHERE status = 'active' ORDER BY id ASC LIMIT 1").get();
+      account = await db.prepare("SELECT * FROM accounts WHERE user_id = ? AND status = 'active' ORDER BY id ASC LIMIT 1").get(userId);
     }
     if (!account) return res.status(400).json({ error: 'No active sender account to reply from.' });
 
@@ -366,17 +472,19 @@ router.post('/:id/reply', async (req, res) => {
 
     await db.prepare('UPDATE accounts SET daily_sent = daily_sent + 1 WHERE id = ?').run(account.id);
     await db.prepare(`
-      INSERT INTO logs (account_id, recipient_email, status, message)
-      VALUES (?, ?, 'replied', ?)
-    `).run(account.id, msg.sender_email, `Reply sent to ${msg.sender_email}`);
+      INSERT INTO logs (account_id, recipient_email, status, message, user_id)
+      VALUES (?, ?, 'replied', ?, ?)
+    `).run(account.id, msg.sender_email, `Reply sent to ${msg.sender_email}`, userId);
 
     // Mark as read
-    await db.prepare('UPDATE inbox_messages SET is_read = 1 WHERE id = ?').run(req.params.id);
+    await db.prepare('UPDATE inbox_messages SET is_read = 1 WHERE id = ? AND user_id = ?').run(req.params.id, userId);
 
     res.json({ success: true, message: `Reply sent to ${msg.sender_email} from ${account.email}.` });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
+
+router.syncInboxes = syncInboxes;
 
 module.exports = router;

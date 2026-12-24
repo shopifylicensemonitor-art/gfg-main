@@ -2,11 +2,13 @@ import { useState, useEffect, useCallback } from 'react';
 import { api, type LogItem } from '../api';
 import { AppShell } from '@/components/AppShell';
 import { SEO } from '@/components/SEO';
+import { EmailBody } from '@/components/campaigns/EmailPreview';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from '@/hooks/use-toast';
 import { FileText, RefreshCw, Send, CheckCircle, XCircle, AlertCircle, Filter, Calendar } from 'lucide-react';
+import { PageHeading } from '@/components/PageHeader';
 
 export default function Logs() {
   const [logs, setLogs] = useState<LogItem[]>([]);
@@ -50,14 +52,7 @@ export default function Logs() {
       />
       <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <h1 className="text-2xl font-black tracking-tight text-foreground sm:text-3xl flex items-center gap-2">
-                Outreach Audit Logs
-              </h1>
-              <p className="text-xs text-muted-foreground sm:text-sm">
-                Trace real-time email transactions, delivery receipts, and error messages.
-              </p>
-            </div>
+            <PageHeading description="Every send, delivery result and error, newest first." />
             
             <div className="flex items-center gap-2">
               <select
@@ -116,7 +111,7 @@ export default function Logs() {
                 </div>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full border-collapse text-left text-xs">
+                  <table data-dense className="w-full border-collapse text-left text-xs">
                     <thead>
                       <tr className="bg-muted/40 border-b border-border/10 text-muted-foreground font-bold uppercase tracking-wider text-[9px]">
                         <th className="p-3 w-10 text-center">Status</th>
@@ -220,9 +215,9 @@ export default function Logs() {
                   {selectedLog.final_subject}
                 </div>
 
-                <div className="p-4 text-xs text-foreground bg-card overflow-x-auto min-h-[150px] leading-relaxed">
-                  <div dangerouslySetInnerHTML={{ __html: selectedLog.final_body || '<p class="text-muted-foreground italic">No HTML content recorded.</p>' }} />
-                </div>
+                {selectedLog.final_body
+                  ? <EmailBody html={selectedLog.final_body} title={`Email to ${selectedLog.recipient_email}`} />
+                  : <p className="p-4 text-xs italic text-muted-foreground">No HTML content recorded.</p>}
               </div>
             </div>
           )}

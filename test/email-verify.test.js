@@ -58,4 +58,14 @@ test('common SMTP errors get plain advice', () => {
   assert.match(explainSmtpError(new Error('ssl3_get_record:wrong version number')), /port 587 with SSL off/);
   assert.match(explainSmtpError(new Error('Invalid login: 535-5.7.8 Username and Password not accepted')), /app password/);
   assert.match(explainSmtpError(new Error('getaddrinfo ENOTFOUND smtp.gmial.com')), /host not found/);
+  for (const [said, plain] of [
+    ['550 5.1.1 The email account that you tried to reach does not exist.', /address doesn’t exist/],
+    ['550 No such user here', /address doesn’t exist/],
+    ['452 4.2.2 The email account that you tried to reach is over quota', /mailbox is full/],
+    ['421 4.7.0 Temporary problem, try again later', /asked to try again later/],
+    ['550 5.4.5 Daily user sending limit exceeded.', /own sending limit/],
+    ['550 5.7.26 This mail is unauthenticated', /SPF and DKIM/],
+    ['554 Message rejected as spam', /possible spam/],
+    ['554 Something nobody has seen before', /^554 Something nobody has seen before$/],
+  ]) assert.match(explainSmtpError(new Error(said)), plain, said);
 });

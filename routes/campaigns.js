@@ -1,751 +1,400 @@
 /**
- * routes/campaigns.js — Campaign CRUD + launch logic.
+ * routes/campaigns.js — make campaigns, launch them, and see how they do.
  *
- * Endpoints:
- *   GET    /api/campaigns           → List all campaigns
- *   GET    /api/campaigns/:id       → Get single campaign
- *   POST   /api/campaigns           → Create campaign
- *   PUT    /api/campaigns/:id       → Update campaign
- *   DELETE /api/campaigns/:id       → Delete campaign
- *   POST   /api/campaigns/:id/launch → Launch campaign (populate queue)
- *   POST   /api/campaigns/:id/pause  → Pause a running campaign
- *   POST   /api/campaigns/:id/resume → Resume a paused campaign
+ *   GET    /api/campaigns                  every campaign with its numbers
+ *   POST   /api/campaigns                  make a draft (it may be half-finished)
+ *   POST   /api/campaigns/create-from-csv  make a draft with its people
+ *   POST   /api/campaigns/quick-send       a one-off email to a pasted list; /review and /test come before it
+ *   GET    /api/campaigns/:id/form         a campaign as the composer edits it
+ *   PUT    /api/campaigns/:id              save changes to a draft or paused campaign
+ *   DELETE /api/campaigns/:id
+ *   POST   /api/campaigns/:id/duplicate    a new draft with the same emails and settings
+ *   GET    /api/campaigns/:id/review       who gets it and what is still missing
+ *   POST   /api/campaigns/:id/test         send yourself one of its emails
+ *   POST   /api/campaigns/:id/launch, /pause, /resume
+ *   POST   /api/campaigns/:id/retry-processing  send what is due right now
+ *   POST   /api/campaigns/:id/retry-all         put failed emails back in line
+ *   GET    /api/campaigns/:id/summary, /preview, /activity
+ *   GET    /api/campaigns/:id/recipients, /recipients/:email
+ *   POST   /api/campaigns/:id/recipients/status  mark someone replied or unsubscribed
  */
-
 const express = require('express');
-const router = express.Router();
 const { getDb } = require('../db');
 const logger = require('../logger');
-const { processNextItem, personalise, completeCampaignIfNoActiveQueue } = require('../scheduler');
+const { processNextItem, completeCampaignIfNoActiveQueue } = require('../scheduler');
+const { ownerId, requireOwned } = require('../lib/ownership');
+const { recordEvent } = require('../lib/events');
+const { explainSmtpError } = require('../lib/smtpConfig');
+const { optOut } = require('../lib/unsubscribe');
+const { resolveTestTarget, sendTest } = require('../lib/testSend');
+const { cleanCampaign, cleanSteps, saveSteps, shareOut, campaignFormOf, senderIds, EDITABLE } = require('../lib/campaignForm');
+const { contentProblems, reviewCampaign, launchCampaign, insertRows, hasText } = require('../lib/campaignLaunch');
+const { listCampaigns, campaignSummary, campaignPeople, campaignPerson, campaignActivity, campaignPreviews, samplePeople, emailAt } = require('../lib/campaignProgress');
 
-function createDefaultCampaignContent(subject, bodyHtml, bodyPlain) {
-  const normalizedSubject = typeof subject === 'string' && subject.trim() ? subject.trim() : 'Untitled campaign';
-  const normalizedBodyHtml = typeof bodyHtml === 'string' && bodyHtml.trim()
-    ? bodyHtml.trim()
-    : '<p>This campaign is ready for editing.</p><p>Replace this placeholder content with your outreach message.</p>';
-  const normalizedBodyPlain = typeof bodyPlain === 'string' && bodyPlain.trim()
-    ? bodyPlain.trim()
-    : 'This campaign is ready for editing. Replace this placeholder content with your outreach message.';
+const router = express.Router();
 
-  return {
-    subject: normalizedSubject,
-    body_html: normalizedBodyHtml,
-    body_plain: normalizedBodyPlain,
-  };
+// Every /:id route below works only on a campaign the signed-in user owns.
+router.param('id', requireOwned('campaigns', { notFound: 'Campaign not found.' }));
+
+class Refused extends Error {
+  constructor(message, status = 400) {
+    super(message);
+    this.status = status;
+  }
 }
 
-function resolveLaunchRecipientPlan({ existingQueueRows = [], recipients = [], contacts = [] }) {
-  const normalizedExistingRows = Array.isArray(existingQueueRows) ? existingQueueRows : [];
-  if (normalizedExistingRows.length > 0) {
-    return {
-      useExistingQueue: true,
-      recipients: normalizedExistingRows
-        .map((row) => {
-          if (!row) return null;
-          const recipientEmail = row.recipient_email || row.email || row.recipientEmail || '';
-          if (!recipientEmail) return null;
-          return {
-            recipient_email: recipientEmail,
-            account_id: row.account_id ?? row.accountId ?? null,
-            fields: row.fields ?? row.field_values ?? null,
-          };
-        })
-        .filter(Boolean),
-    };
+/** A route: what fn returns is the answer. A Refused error tells the user what to do instead. */
+const route = (fn) => async (req, res) => {
+  try {
+    res.json(await fn(await getDb(), req));
+  } catch (err) {
+    if (!err.status) logger.error({ err, route: req.route.path }, 'Campaign route failed');
+    res.status(err.status || 500).json({ error: err.message });
   }
+};
 
-  const normalizedRecipients = Array.isArray(recipients) ? recipients : [];
-  const normalizedContacts = Array.isArray(contacts) ? contacts : [];
+/** A route for one campaign: fn gets its row. */
+const forCampaign = (fn) => route(async (db, req) => fn(db, await db.prepare('SELECT * FROM campaigns WHERE id = ?').get(req.params.id), req));
 
-  const resolvedRecipients = normalizedRecipients.length > 0
-    ? normalizedRecipients.map((recipient) => {
-        const recipientEmail = recipient?.recipient_email || recipient?.email || recipient?.recipientEmail || '';
-        if (!recipientEmail) return null;
-        return {
-          recipient_email: recipientEmail,
-          account_id: recipient?.account_id ?? recipient?.accountId ?? null,
-          fields: recipient?.fields ?? recipient?.field_values ?? null,
-        };
-      }).filter(Boolean)
-    : normalizedContacts.map((contact) => {
-        const recipientEmail = contact?.recipient_email || contact?.email || contact?.recipientEmail || '';
-        if (!recipientEmail) return null;
-        return {
-          recipient_email: recipientEmail,
-          account_id: contact?.account_id ?? contact?.accountId ?? null,
-          fields: contact?.fields ?? contact?.field_values ?? null,
-        };
-      }).filter(Boolean);
+const stepsOf = (db, id) => db.prepare('SELECT * FROM campaign_steps WHERE campaign_id = ? ORDER BY step_number').all(id);
+const whole = (value, usual, most) => Math.min(most, Math.max(0, parseInt(value, 10) || usual));
 
-  return {
-    useExistingQueue: false,
-    recipients: resolvedRecipients,
-  };
+async function listSize(db, userId, list) {
+  if (!list) return 0;
+  return Number((await db.prepare('SELECT COUNT(*) AS n FROM contacts WHERE list_name = ? AND user_id = ?').get(list, userId)).n);
 }
 
-router.createDefaultCampaignContent = createDefaultCampaignContent;
-router.resolveLaunchRecipientPlan = resolveLaunchRecipientPlan;
-
-function shuffleArray(array) {
-  const copy = Array.isArray(array) ? [...array] : [];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
+/** Only the user's own mailboxes can be chosen; the ones that can send right now come back. */
+async function chosenMailboxes(db, userId, value) {
+  const own = await db.prepare('SELECT id, status FROM accounts WHERE user_id = ? ORDER BY id').all(userId);
+  const wanted = senderIds({ sender_ids: value });
+  if (wanted && !wanted.every((id) => own.some((a) => Number(a.id) === id))) throw new Refused('Choose from your own mailboxes.');
+  return own.filter((a) => a.status === 'active' && (!wanted || wanted.includes(Number(a.id)))).map((a) => Number(a.id));
 }
 
-/** List all campaigns. */
-router.get('/', async (_req, res) => {
-  try {
-    const db = await getDb();
-    const campaigns = await db.prepare(`
-      SELECT c.*,
-             COALESCE(SUM(q.opens_count), 0) as total_opens,
-             COALESCE(SUM(q.clicks_count), 0) as total_clicks
-      FROM campaigns c
-      LEFT JOIN queue q ON c.id = q.campaign_id
-      GROUP BY c.id
-      ORDER BY c.created_at DESC
-    `).all();
-    res.json(campaigns);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
+/** Check what the composer sends: the values to store and the follow-ups. */
+async function readCampaign(db, req) {
+  const { values, steps, error } = cleanCampaign(req.body);
+  if (error) throw new Refused(error);
+  if (values.sender_ids) await chosenMailboxes(db, ownerId(req), values.sender_ids);
+  return { values, steps };
+}
 
-/** Get single campaign with stats. */
-router.get('/:id', async (req, res) => {
-  try {
-    const db = await getDb();
-    const campaign = await db.prepare('SELECT * FROM campaigns WHERE id = ?').get(req.params.id);
-    if (!campaign) return res.status(404).json({ error: 'Not found.' });
+/** Add a draft with its follow-ups, and with its people when they come along. Returns its id. */
+async function addDraft(db, userId, values, { steps = [], people = null } = {}) {
+  const row = { subject: '', body_html: '', body_plain: '', contact_list: '', ...values, status: 'draft', user_id: userId };
+  row.total_contacts = people ? people.length : await listSize(db, userId, row.contact_list);
+  const cols = Object.keys(row);
+  return db.transaction(async (tx) => {
+    const added = await tx.prepare(`INSERT INTO campaigns (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).run(...Object.values(row));
+    const id = Number(added.lastInsertRowid);
+    await saveSteps(tx, id, steps);
+    const now = new Date().toISOString();
+    await insertRows(tx, 'queue', (people || []).map(({ email, ...fields }) => ({
+      campaign_id: id, recipient_email: String(email), status: 'pending', scheduled_at: now, fields: JSON.stringify(fields), user_id: userId,
+    })));
+    return id;
+  })();
+}
 
-    // Attach steps
-    const steps = await db.prepare('SELECT * FROM campaign_steps WHERE campaign_id = ? ORDER BY step_number ASC').all(req.params.id);
-    campaign.steps = steps || [];
+router.get('/', route((db, req) => listCampaigns(db, ownerId(req))));
 
-    // Attach queue stats
-    const stats = await db.prepare(`
-      SELECT status, COUNT(*) as count
-      FROM queue WHERE campaign_id = ?
-      GROUP BY status
-    `).all(req.params.id);
-
-    campaign.queue_stats = {};
-    stats.forEach(s => { campaign.queue_stats[s.status] = s.count; });
-
-    // Attach tracking totals
-    const trackingRow = await db.prepare(`
-      SELECT COALESCE(SUM(opens_count), 0) as total_opens,
-             COALESCE(SUM(clicks_count), 0) as total_clicks
-      FROM queue WHERE campaign_id = ?
-    `).get(req.params.id);
-
-    campaign.total_opens = trackingRow ? trackingRow.total_opens : 0;
-    campaign.total_clicks = trackingRow ? trackingRow.total_clicks : 0;
-
-    res.json(campaign);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-/** Create a new campaign. */
-router.post('/', async (req, res) => {
-  const {
-    name, subject, body_html, body_plain,
-    contact_list, delay_seconds = 30,
-    start_time = '08:00', end_time = '22:00',
-    content_variations, content_mode = 'single',
-    send_order = 'series',
-    steps
-  } = req.body;
-
-  if (!name) {
-    return res.status(400).json({ error: 'Campaign name is required.' });
-  }
-
-  try {
-    const db = await getDb();
-    const resolvedContactList = contact_list || `campaign-${Date.now()}`;
-    const content = createDefaultCampaignContent(subject, body_html, body_plain);
-
-    // Count contacts in the specified list when one is provided.
-    const countRow = resolvedContactList
-      ? await db.prepare('SELECT COUNT(*) as total FROM contacts WHERE list_name = ?').get(resolvedContactList)
-      : null;
-
-    const createBoth = db.transaction(async (txDb) => {
-      const result = await txDb.prepare(`
-        INSERT INTO campaigns
-          (name, subject, body_html, body_plain, contact_list,
-           delay_seconds, start_time, end_time, total_contacts,
-           content_variations, content_mode, send_order)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        name, content.subject, content.body_html, content.body_plain,
-        resolvedContactList, delay_seconds, start_time, end_time,
-        countRow ? countRow.total : 0,
-        content_variations ? JSON.stringify(content_variations) : null,
-        content_mode,
-        send_order
-      );
-
-      const campaignId = result.lastInsertRowid;
-      if (steps && Array.isArray(steps)) {
-        for (const step of steps) {
-          await txDb.prepare(`
-            INSERT INTO campaign_steps (campaign_id, step_number, subject, body_html, body_plain, delay_seconds)
-            VALUES (?, ?, ?, ?, ?, ?)
-          `).run(campaignId, step.step_number, step.subject, step.body_html || '', step.body_plain || '', step.delay_seconds || 86400);
-        }
-      }
-
-      return campaignId;
-    });
-
-    const campaignId = await createBoth();
-    res.json({ success: true, id: campaignId });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-/** Update a campaign (only if draft or paused). */
-router.put('/:id', async (req, res) => {
-  try {
-    const db = await getDb();
-    const campaign = await db.prepare('SELECT status FROM campaigns WHERE id = ?').get(req.params.id);
-    if (!campaign) return res.status(404).json({ error: 'Campaign not found.' });
-    if (campaign.status === 'sending') {
-      return res.status(400).json({ error: 'Cannot edit a campaign while it is sending. Pause it first.' });
-    }
-    const fields = req.body;
-    const allowed = [
-      'name', 'subject', 'body_html', 'body_plain', 'contact_list',
-      'delay_seconds', 'start_time', 'end_time', 'content_variations', 'content_mode', 'send_order',
-    ];
-
-    const updates = [];
-    const values = [];
-
-    for (const key of allowed) {
-      if (fields[key] !== undefined) {
-        updates.push(`${key} = ?`);
-        let val = fields[key];
-        if (key === 'content_variations') {
-          val = typeof fields[key] === 'string' ? fields[key] : JSON.stringify(fields[key]);
-        }
-        values.push(val);
-      }
-    }
-
-    if (fields.contact_list) {
-      const countRow = await db.prepare(
-        'SELECT COUNT(*) as total FROM contacts WHERE list_name = ?'
-      ).get(fields.contact_list);
-      updates.push('total_contacts = ?');
-      values.push(countRow ? countRow.total : 0);
-    }
-
-    const fallbackContent = createDefaultCampaignContent(fields.subject, fields.body_html, fields.body_plain);
-    const updateBoth = db.transaction(async (txDb) => {
-      if (updates.length > 0) {
-        values.push(req.params.id);
-        await txDb.prepare(`UPDATE campaigns SET ${updates.join(', ')} WHERE id = ?`).run(...values);
-      }
-
-      if (!fields.subject && !fields.body_html && !fields.body_plain) {
-        await txDb.prepare(`
-          UPDATE campaigns
-          SET subject = ?, body_html = ?, body_plain = ?
-          WHERE id = ?
-        `).run(fallbackContent.subject, fallbackContent.body_html, fallbackContent.body_plain, req.params.id);
-      } else if (!fields.subject || !fields.body_html || !fields.body_plain) {
-        const current = await txDb.prepare('SELECT subject, body_html, body_plain FROM campaigns WHERE id = ?').get(req.params.id);
-        const nextSubject = fields.subject || current?.subject || fallbackContent.subject;
-        const nextBodyHtml = fields.body_html || current?.body_html || fallbackContent.body_html;
-        const nextBodyPlain = fields.body_plain || current?.body_plain || fallbackContent.body_plain;
-        await txDb.prepare(`
-          UPDATE campaigns
-          SET subject = ?, body_html = ?, body_plain = ?
-          WHERE id = ?
-        `).run(nextSubject, nextBodyHtml, nextBodyPlain, req.params.id);
-      }
-      
-      if (fields.steps !== undefined && Array.isArray(fields.steps)) {
-        await txDb.prepare('DELETE FROM campaign_steps WHERE campaign_id = ?').run(req.params.id);
-        for (const step of fields.steps) {
-          await txDb.prepare(`
-            INSERT INTO campaign_steps (campaign_id, step_number, subject, body_html, body_plain, delay_seconds)
-            VALUES (?, ?, ?, ?, ?, ?)
-          `).run(req.params.id, step.step_number, step.subject, step.body_html || '', step.body_plain || '', step.delay_seconds || 86400);
-        }
-      }
-    });
-
-    await updateBoth();
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-router.delete('/:id', async (req, res) => {
-  try {
-    const db = await getDb();
-    const deleteBoth = db.transaction(async (txDb) => {
-      await txDb.prepare('DELETE FROM queue WHERE campaign_id = ?').run(req.params.id);
-      await txDb.prepare('DELETE FROM campaign_recipients WHERE campaign_id = ?').run(req.params.id);
-      await txDb.prepare('DELETE FROM campaign_steps WHERE campaign_id = ?').run(req.params.id);
-      await txDb.prepare('DELETE FROM campaigns WHERE id = ?').run(req.params.id);
-    });
-    await deleteBoth();
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
+router.post('/', route(async (db, req) => {
+  const { values, steps } = await readCampaign(db, req);
+  if (!values.name) throw new Refused('Give the campaign a name.');
+  const id = await addDraft(db, ownerId(req), values, { steps: steps || [] });
+  await recordEvent(db, ownerId(req), 'campaign.created', values.name);
+  return { success: true, id, step_ids: (await stepsOf(db, id)).map((s) => s.id) };
+}));
 
 /**
- * Create campaign from CSV data (AutoHotkey integration endpoint).
- * Accepts: campaign name, subjects, recipients (CSV rows), HTML template, optional account_id.
- * Creates campaign in draft status and queues all recipients atomically.
+ * Make a draft from rows of a spreadsheet, for scripts that add campaigns.
+ * Body: { name, subjects, html_template, recipients: [{ email, ...fields }], account_id? }.
+ * Several subjects take turns.
  */
-router.post('/create-from-csv', async (req, res) => {
-  const {
-    name,
-    subjects = [],
-    recipients = [],  // array of objects: { email, ...fields }
-    html_template = '',
-    account_id = null,
-    delay_seconds = 30,
-    start_time = '08:00',
-    end_time = '22:00',
-    send_order = 'series',
-  } = req.body;
+router.post('/create-from-csv', route(async (db, req) => {
+  const { subjects = [], html_template = '', recipients, account_id, ...rest } = req.body || {};
+  const people = (Array.isArray(recipients) ? recipients : []).filter((r) => r && r.email);
+  if (!rest.name || people.length === 0) throw new Refused('Campaign name and recipients array are required.');
+  const lines = [].concat(subjects).map(String).filter((s) => s.trim());
+  const mailbox = await db.prepare("SELECT id FROM accounts WHERE id = ? AND user_id = ? AND status = 'active'").get(Number(account_id) || 0, ownerId(req));
+  const { values, error } = cleanCampaign({
+    ...rest,
+    subject: lines[0] || '',
+    body_html: html_template,
+    contact_list: rest.contact_list || `csv-${Date.now()}`,
+    ...(lines.length > 1 && { content_mode: 'rotation', content_variations: lines.map((subject) => ({ subject, body_html: html_template })) }),
+    ...(mailbox && { sender_ids: [mailbox.id] }),
+  });
+  if (error) throw new Refused(error);
+  const id = await addDraft(db, ownerId(req), values, { people });
+  return { success: true, campaign_id: id, message: `Campaign "${values.name}" created with ${people.length} recipients queued (draft mode).` };
+}));
 
-  if (!name || recipients.length === 0) {
-    return res.status(400).json({ error: 'Campaign name and recipients array are required.' });
-  }
+const QUICK_MOST = 5000;
 
+/** What Quick Send asks for: the campaign it becomes, and its people. */
+async function readQuickSend(db, req) {
+  const { recipients, account_id, start_time = '00:00', end_time = '23:59', ...rest } = req.body || {};
+  const people = (Array.isArray(recipients) ? recipients : []).filter((r) => r && r.email)
+    .map(({ email, ...fields }) => ({ email: String(email), fields: Object.keys(fields).length ? JSON.stringify(fields) : null }));
+  const line = String(rest.subject || '').trim();
+  // Chosen mailboxes are the campaign's own: if none of them can send, it says so instead of using another one.
+  const sender_ids = rest.sender_ids ?? (account_id ? [account_id] : null);
+  const { values, error } = cleanCampaign({
+    subject: line, body_html: rest.body_html, start_time, end_time, sender_ids,
+    ...(rest.time_zone && { time_zone: rest.time_zone }),
+    name: `Quick send: ${line.slice(0, 80) || 'no subject'}`,
+  });
+  if (error) throw new Refused(error);
+  if (values.sender_ids) await chosenMailboxes(db, ownerId(req), values.sender_ids);
+  return { values, people };
+}
+
+/**
+ * Quick Send: a one-off email to a pasted list, sent through the normal
+ * campaign path (your mailboxes, sending hours, pacing, opt-outs). Named after
+ * its subject so it is easy to find later.
+ * Body: { subject, body_html, recipients: [{ email, ...fields }], sender_ids?, start_time?, end_time?, time_zone? }
+ */
+router.post('/quick-send', async (req, res) => {
   try {
     const db = await getDb();
+    const userId = ownerId(req);
+    const { values, people } = await readQuickSend(db, req);
+    if (!values.subject) throw new Refused('Add a subject.');
+    if (!hasText(values.body_html)) throw new Refused('Write the email first.');
+    if (people.length === 0) throw new Refused('Add at least one recipient.');
+    if (people.length > QUICK_MOST) throw new Refused('Quick Send takes up to 5,000 recipients. Use a campaign for more.');
 
-    // If account_id is specified, verify it exists and is active.
-    // For local/testing environments, fall back to any active account or a synthetic placeholder
-    // so the campaign can still be created even before a full mail account is configured.
-    let accountsForRoundRobin = [];
-    if (account_id) {
-      const acct = await db.prepare('SELECT id FROM accounts WHERE id = ? AND status = \'active\'').get(account_id);
-      if (!acct) {
-        const fallbackAccount = await db.prepare("SELECT id FROM accounts WHERE status = 'active' ORDER BY id LIMIT 1").get();
-        if (!fallbackAccount) {
-          accountsForRoundRobin = [];
-        } else {
-          accountsForRoundRobin = [fallbackAccount];
-        }
-      } else {
-        accountsForRoundRobin = [acct];
-      }
-    } else {
-      // Get all active accounts for round-robin
-      accountsForRoundRobin = await db.prepare(
-        "SELECT id FROM accounts WHERE status = 'active'"
-      ).all();
+    const campaignId = await addDraft(db, userId, { ...values, contact_list: `quick-send-${Date.now()}` });
+    const { status, body } = await launchCampaign(db, { userId, campaignId, recipients: people });
+    if (status !== 200) {
+      // Nothing was queued: don't leave an empty draft behind.
+      await db.prepare("DELETE FROM campaigns WHERE id = ? AND user_id = ? AND status = 'draft'").run(campaignId, userId);
     }
-
-    if (accountsForRoundRobin.length === 0) {
-      accountsForRoundRobin = [{ id: null }];
-    }
-
-    // Build subject string (semicolon-separated or newline-separated)
-    const subjectString = Array.isArray(subjects) ? subjects.join(';') : subjects.toString();
-    const contactListName = req.body.contact_list || `csv-${Date.now()}`;
-
-    // Create campaign in draft mode, atomically with queue
-    const createFromCsvTx = db.transaction(async (txDb) => {
-      const result = await txDb.prepare(`
-        INSERT INTO campaigns
-          (name, subject, body_html, body_plain, contact_list, status, delay_seconds, start_time, end_time, total_contacts, send_order)
-        VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?)
-      `).run(name, subjectString, html_template, html_template, contactListName, delay_seconds, start_time, end_time, recipients.length, send_order);
-
-      const campaignId = result.lastInsertRowid;
-
-      // Queue all recipients with round-robin account assignment
-      const now = new Date();
-      let currentScheduledTime = now.getTime();
-
-      const orderedRecipients = send_order === 'random' ? shuffleArray(recipients) : recipients;
-
-      for (let index = 0; index < orderedRecipients.length; index++) {
-        const recipient = orderedRecipients[index];
-        const recipEmail = recipient.email || '';
-        if (!recipEmail) continue;  // Skip rows without email
-
-        const accountId = accountsForRoundRobin[index % accountsForRoundRobin.length].id;
-
-        // Random spacing 30-90 seconds
-        const spacingSeconds = Math.floor(Math.random() * (90 - 30 + 1)) + 30;
-        if (index > 0) {
-          currentScheduledTime += spacingSeconds * 1000;
-        }
-
-        const scheduledAt = new Date(currentScheduledTime);
-
-        // Serialize recipient fields as JSON
-        const fieldsJson = JSON.stringify(
-          Object.keys(recipient).reduce((acc, key) => {
-            if (key !== 'email') acc[key] = recipient[key];
-            return acc;
-          }, {})
-        );
-
-        await txDb.prepare(`
-          INSERT INTO queue (campaign_id, recipient_email, account_id, status, scheduled_at, fields)
-          VALUES (?, ?, ?, 'pending', ?, ?)
-        `).run(campaignId, recipEmail, accountId, scheduledAt.toISOString(), fieldsJson);
-      }
-
-      return campaignId;
-    });
-
-    const campaignId = await createFromCsvTx();
-
-    res.json({
-      success: true,
-      campaign_id: campaignId,
-      message: `Campaign "${name}" created with ${recipients.length} recipients queued (draft mode).`,
-    });
+    res.status(status).json(body);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    if (!err.status) logger.error({ err }, 'Quick Send failed');
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
+/** Before it goes: who can be emailed, what is missing and how long it takes. Nothing is saved. */
+router.post('/quick-send/review', route(async (db, req) => {
+  const { values, people } = await readQuickSend(db, req);
+  if (people.length === 0) throw new Refused('Add at least one recipient.');
+  if (people.length > 2 * QUICK_MOST) throw new Refused('That’s too many people at once. Save them as a list and use a campaign.');
+  return reviewCampaign(db, { ...values, id: 0, user_id: ownerId(req), contact_list: '' }, { recipients: people });
+}));
+
+/** Send yourself the email on the screen: { subject, body_html, account_id?, to?, fields? }. */
+router.post('/quick-send/test', route(async (db, req) => {
+  const { subject, body_html, account_id, to, fields } = req.body || {};
+  const target = await resolveTestTarget(db, req, { accountId: account_id, to });
+  if (!hasText(body_html)) throw new Refused('Write the email first.');
+  const sent = await sendTest(target.account, { to: target.to, subject: String(subject || ''), html: String(body_html), fields: fields && typeof fields === 'object' ? fields : null });
+  return { success: true, message: `Test sent to ${sent.to} from ${sent.from}.`, ...sent };
+}));
+
+/** The composer's shape for one campaign: the same shape create and edit accept. */
+router.get('/:id/form', forCampaign(async (db, c) => ({
+  ...campaignFormOf(c, await stepsOf(db, c.id)),
+  samples: await samplePeople(db, c, 5),
+})));
+
 /**
- * Launch a campaign — populate the queue with all contacts.
- * Uses round-robin account assignment.
+ * Save changes. While a campaign is paused its people and their order stay as
+ * they are, and its emails can't be left empty: they go out on resume.
  */
+router.put('/:id', forCampaign(async (db, c, req) => {
+  if (c.status === 'sending') throw new Refused('Pause the campaign to change it.');
+  if (!EDITABLE.includes(c.status)) throw new Refused('This campaign has finished. Duplicate it to make changes.');
+  const { values, steps } = await readCampaign(db, req);
+
+  let moveTo = null;
+  if (c.status === 'paused') {
+    delete values.contact_list;
+    delete values.send_order;
+    const [problem] = contentProblems({ ...c, ...values }, steps || await stepsOf(db, c.id));
+    if (problem) throw new Refused(problem.message);
+    if (values.sender_ids !== undefined && values.sender_ids !== c.sender_ids) {
+      moveTo = await chosenMailboxes(db, c.user_id, values.sender_ids);
+      if (moveTo.length === 0) throw new Refused('The mailboxes you chose can’t send right now. Choose others, or resume them under Sender Accounts.');
+    }
+  }
+  const newList = values.contact_list !== undefined && values.contact_list !== c.contact_list;
+  if (newList) values.total_contacts = await listSize(db, c.user_id, values.contact_list);
+
+  await db.transaction(async (tx) => {
+    const cols = Object.keys(values);
+    // Launched or resumed in another tab meanwhile: leave it alone.
+    const saved = await tx.prepare(`UPDATE campaigns SET ${[...cols.map((k) => `${k} = ?`), 'status = status'].join(', ')} WHERE id = ? AND status = ?`).run(...Object.values(values), c.id, c.status);
+    if (!saved.changes) throw new Refused('This campaign was started meanwhile. Pause it to change it.');
+    if (steps) await saveSteps(tx, c.id, steps);
+    // An imported draft has its people waiting already; another list replaces them.
+    if (newList) await tx.prepare('DELETE FROM queue WHERE campaign_id = ?').run(c.id);
+    if (moveTo) await shareOut(tx, c.id, moveTo, "status = 'pending' AND COALESCE(step_number, 1) = 1");
+  })();
+  return { success: true, id: c.id, step_ids: (await stepsOf(db, c.id)).map((s) => s.id) };
+}));
+
+router.delete('/:id', forCampaign(async (db, c) => {
+  await db.transaction(async (tx) => {
+    for (const table of ['queue', 'campaign_recipients', 'campaign_steps']) {
+      await tx.prepare(`DELETE FROM ${table} WHERE campaign_id = ?`).run(c.id);
+    }
+    await tx.prepare('DELETE FROM campaigns WHERE id = ?').run(c.id);
+  })();
+  await recordEvent(db, c.user_id, 'campaign.deleted', c.name);
+  return { success: true };
+}));
+
+/** A new draft with the same emails and settings. It keeps the contact list if that still has people. */
+router.post('/:id/duplicate', forCampaign(async (db, c) => {
+  const { subject, body_html, steps } = campaignFormOf(c, await stepsOf(db, c.id));
+  const people = await listSize(db, c.user_id, c.contact_list);
+  const kept = ['start_time', 'end_time', 'time_zone', 'send_days', 'sender_ids', 'send_order', 'content_mode', 'content_variations', 'delay_seconds'];
+  const values = {
+    ...Object.fromEntries(kept.map((key) => [key, c[key]])),
+    name: `${c.name.slice(0, 190)} (copy)`, subject, body_html, contact_list: people > 0 ? c.contact_list : '',
+  };
+  const id = await addDraft(db, c.user_id, values, { steps: cleanSteps(steps.map((s) => ({ ...s, id: null }))) });
+  await recordEvent(db, c.user_id, 'campaign.created', values.name);
+  return { success: true, id, name: values.name, people };
+}));
+
+router.get('/:id/review', forCampaign((db, c) => reviewCampaign(db, c)));
+
+/**
+ * Send yourself one email of the campaign: { step_number?, version?, account_id?,
+ * to? }, or the text on the screen with { subject, body_html } before it is
+ * saved. Placeholders are filled from the first person who gets the campaign.
+ */
+router.post('/:id/test', forCampaign(async (db, c, req) => {
+  const { account_id, to, step_number, version, subject, body_html } = req.body || {};
+  const target = await resolveTestTarget(db, req, { accountId: account_id, to });
+  const steps = await stepsOf(db, c.id);
+  const n = parseInt(step_number, 10) || 1;
+  if (body_html === undefined && n > 1 && !steps.some((s) => Number(s.step_number) === n)) throw new Refused(`This campaign has no step ${n}.`);
+  const email = body_html === undefined ? emailAt(c, steps, n, whole(version, 0, 25)) : { subject: String(subject || ''), body_html: String(body_html) };
+  if (!hasText(email.body_html)) throw new Refused('Write the email first.');
+  const [person] = await samplePeople(db, c, 1);
+  const sent = await sendTest(target.account, { to: target.to, subject: email.subject, html: email.body_html, fields: person ? person.fields : null });
+  return { success: true, message: `Test sent to ${sent.to} from ${sent.from}.`, ...sent };
+}));
+
 router.post('/:id/launch', async (req, res) => {
   try {
-    const db = await getDb();
-    const campaign = await db.prepare('SELECT * FROM campaigns WHERE id = ?').get(req.params.id);
-    if (!campaign) return res.status(404).json({ error: 'Campaign not found.' });
-    if (campaign.status === 'sending') {
-      return res.status(400).json({ error: 'Campaign is already sending.' });
-    }
-
-    // Get active accounts for rotation
-    const accounts = await db.prepare(
-      "SELECT id FROM accounts WHERE status = 'active'"
-    ).all();
-    if (accounts.length === 0) {
-      return res.status(400).json({ error: 'No active sender accounts. Add at least one Gmail account first.' });
-    }
-
-    // Get contacts for this campaign's list
-    const contacts = await db.prepare(
-      'SELECT email, fields FROM contacts WHERE list_name = ? ORDER BY id ASC'
-    ).all(campaign.contact_list);
-
-    const existingQueueRows = await db.prepare(
-      'SELECT recipient_email, account_id, fields FROM queue WHERE campaign_id = ? AND status IN (\'pending\', \'sending\')'
-    ).all(req.params.id);
-    const plan = resolveLaunchRecipientPlan({
-      existingQueueRows,
-      recipients: req.body.recipients || req.body.contacts || [],
-      contacts,
+    const { status, body } = await launchCampaign(await getDb(), {
+      userId: ownerId(req),
+      campaignId: req.params.id,
+      recipients: req.body?.recipients || req.body?.contacts || [],
     });
-
-    if (!plan.useExistingQueue && campaign.send_order === 'random') {
-      plan.recipients = shuffleArray(plan.recipients);
-    }
-
-    if (!plan.recipients || plan.recipients.length === 0) {
-      return res.status(400).json({ error: 'No recipients available for launch. Add contacts or provide recipients in the request.' });
-    }
-
-    const content = createDefaultCampaignContent(campaign.subject, campaign.body_html, campaign.body_plain);
-
-    // Check if there are steps. Fetch the first step if it exists
-    const firstStep = await db.prepare('SELECT * FROM campaign_steps WHERE campaign_id = ? AND step_number = 1').get(req.params.id);
-
-    // Populate queue and recipients tracking table
-    const launchTx = db.transaction(async (txDb) => {
-      // Clear any existing queue items for this campaign
-      await txDb.prepare('DELETE FROM queue WHERE campaign_id = ?').run(req.params.id);
-
-      // Reset recipients status tracker for this campaign
-      await txDb.prepare('DELETE FROM campaign_recipients WHERE campaign_id = ?').run(req.params.id);
-
-      await txDb.prepare(`
-        UPDATE campaigns
-        SET subject = ?, body_html = ?, body_plain = ?
-        WHERE id = ?
-      `).run(content.subject, content.body_html, content.body_plain, req.params.id);
-
-      const now = new Date();
-      let currentScheduledTime = now.getTime();
-
-      for (let index = 0; index < plan.recipients.length; index++) {
-        const recipient = plan.recipients[index];
-        const recipientEmail = recipient.recipient_email || recipient.email || '';
-        const accountId = recipient.account_id ?? accounts[index % accounts.length]?.id ?? null;
-        if (!recipientEmail) continue;
-
-        // Random spacing between 30 and 90 seconds (in milliseconds)
-        const spacingSeconds = Math.floor(Math.random() * (90 - 30 + 1)) + 30;
-        if (index > 0) {
-          currentScheduledTime += spacingSeconds * 1000;
-        }
-
-        const scheduledAt = new Date(currentScheduledTime);
-
-        // Seed campaign_recipients
-        await txDb.prepare(`
-          INSERT INTO campaign_recipients (campaign_id, recipient_email, status, current_step)
-          VALUES (?, ?, 'active', 1)
-        `).run(req.params.id, recipientEmail);
-
-        // Queue Step 1
-        await txDb.prepare(`
-          INSERT INTO queue (campaign_id, recipient_email, account_id, status, scheduled_at, fields, step_number, campaign_step_id)
-          VALUES (?, ?, ?, 'pending', ?, ?, 1, ?)
-        `).run(req.params.id, recipientEmail, accountId, scheduledAt.toISOString(), recipient.fields || null, firstStep ? firstStep.id : null);
-      }
-
-      // Update campaign status
-      await txDb.prepare(`
-        UPDATE campaigns
-        SET status = 'sending', total_contacts = ?, sent_count = 0, failed_count = 0
-        WHERE id = ?
-      `).run(plan.recipients.length, req.params.id);
-    });
-
-    await launchTx();
-
-    // Attempt to kick off immediate processing; capture any error to return to the client
-    let processingStarted = true;
-    let processingError = null;
-    try {
-      await processNextItem();
-    } catch (processErr) {
-      processingStarted = false;
-      processingError = processErr && processErr.message ? processErr.message : String(processErr);
-      logger.warn({ err: processErr, campaignId: req.params.id }, 'Launch queued campaign but immediate processing failed');
-    }
-
-    res.json({
-      success: true,
-      message: `Campaign launched. ${plan.recipients.length} emails queued across ${accounts.length} account(s).`,
-      processing_started: processingStarted,
-      processing_error: processingError,
-      recipients_count: plan.recipients.length,
-      accounts_count: accounts.length,
-    });
+    res.status(status).json(body);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-/** Pause a running campaign. */
-router.post('/:id/pause', async (req, res) => {
+router.post('/:id/pause', forCampaign(async (db, c) => {
+  const { changes } = await db.prepare("UPDATE campaigns SET status = 'paused' WHERE id = ? AND status = 'sending'").run(c.id);
+  if (!changes && c.status !== 'paused') throw new Refused('Only a campaign that is sending can be paused.');
+  return { success: true };
+}));
+
+/** Resume a paused campaign. What came due while it was paused is due from now, not overdue. */
+router.post('/:id/resume', forCampaign(async (db, c) => {
+  if (c.status === 'sending') return { success: true };
+  if (c.status !== 'paused') throw new Refused('Only a paused campaign can be resumed.');
+  const now = new Date().toISOString();
+  await db.prepare("UPDATE queue SET scheduled_at = ? WHERE campaign_id = ? AND status = 'pending' AND scheduled_at < ?").run(now, c.id, now);
+  await db.prepare("UPDATE campaigns SET status = 'sending' WHERE id = ? AND status = 'paused'").run(c.id);
+  await completeCampaignIfNoActiveQueue(db, c.id);
+  return { success: true };
+}));
+
+const waitingIn = async (db, id) => Number((await db.prepare("SELECT COUNT(*) AS n FROM queue WHERE campaign_id = ? AND status IN ('pending', 'sending')").get(id)).n);
+
+/** Send what this campaign has due right now, and say how it went. */
+async function sendDue(db, c) {
+  let result = { sent: 0, failed: 0, error: null };
+  let problem = null;
   try {
-    const db = await getDb();
-    await db.prepare("UPDATE campaigns SET status = 'paused' WHERE id = ?").run(req.params.id);
-    res.json({ success: true });
+    result = await processNextItem({ userId: c.user_id, campaignId: c.id });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    problem = err && err.message ? err.message : String(err);
+    logger.warn({ err, campaignId: c.id }, 'Sending what is due failed');
   }
-});
+  return {
+    success: true,
+    processing_started: !problem,
+    processing_error: problem,
+    sent: result.sent,
+    failed: result.failed,
+    send_error: result.error ? explainSmtpError(result.error) : null,
+    waiting: await waitingIn(db, c.id),
+  };
+}
 
-/** Resume a paused campaign. */
-router.post('/:id/resume', async (req, res) => {
-  try {
-    const db = await getDb();
-    await db.prepare("UPDATE campaigns SET status = 'sending' WHERE id = ?").run(req.params.id);
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
+router.post('/:id/retry-processing', forCampaign(async (db, c) => {
+  if (c.status !== 'sending') throw new Refused('This campaign isn’t sending.');
+  if (await waitingIn(db, c.id) === 0) throw new Refused('Nothing is waiting to go out in this campaign.');
+  return sendDue(db, c);
+}));
 
-/** Retry immediate processing for a campaign's queued items. */
-router.post('/:id/retry-processing', async (req, res) => {
-  try {
-    const db = await getDb();
-    const campaign = await db.prepare('SELECT id FROM campaigns WHERE id = ?').get(req.params.id);
-    if (!campaign) return res.status(404).json({ error: 'Campaign not found.' });
+/**
+ * Put this campaign's failed emails back in line with fresh tries. Ones whose
+ * mailbox was removed go out from another. A paused campaign stays paused.
+ */
+router.post('/:id/retry-all', forCampaign(async (db, c) => {
+  if (c.status === 'draft') throw new Refused('Launch the campaign first.');
+  const requeued = await db.transaction(async (tx) => {
+    await shareOut(tx, c.id, await chosenMailboxes(tx, c.user_id, c.sender_ids), "status = 'failed' AND (account_id IS NULL OR account_id NOT IN (SELECT id FROM accounts))");
+    const { changes } = await tx.prepare("UPDATE queue SET status = 'pending', retry_count = 0, error = NULL, scheduled_at = ? WHERE campaign_id = ? AND status = 'failed'").run(new Date().toISOString(), c.id);
+    if (changes > 0) await tx.prepare("UPDATE campaigns SET failed_count = 0, status = CASE WHEN status = 'completed' THEN 'sending' ELSE status END WHERE id = ?").run(c.id);
+    return changes;
+  })();
+  if (!requeued) throw new Refused('No email in this campaign has failed.');
+  return { requeued, ...(await sendDue(db, c)) };
+}));
 
-    const pendingRow = await db.prepare("SELECT COUNT(*) as total FROM queue WHERE campaign_id = ? AND status IN ('pending','sending')").get(req.params.id);
-    if (!pendingRow || pendingRow.total === 0) {
-      return res.status(400).json({ error: 'No pending queue items for this campaign to process.' });
-    }
+router.get('/:id/summary', forCampaign((db, c) => campaignSummary(db, c)));
 
-    let processingStarted = true;
-    let processingError = null;
-    try {
-      await processNextItem();
-    } catch (err) {
-      processingStarted = false;
-      processingError = err && err.message ? err.message : String(err);
-      logger.warn({ err, campaignId: req.params.id }, 'Retry processing failed');
-    }
+router.get('/:id/preview', forCampaign((db, c, req) => campaignPreviews(db, c, {
+  number: whole(req.query.step, 1, 100),
+  count: whole(req.query.count, 3, 10),
+})));
 
-    res.json({ success: true, processing_started: processingStarted, processing_error: processingError });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
+router.get('/:id/activity', forCampaign((db, c, req) => campaignActivity(db, c.id, {
+  before: whole(req.query.before, 0, Number.MAX_SAFE_INTEGER),
+  limit: whole(req.query.limit, 50, 200),
+})));
 
-/** Retry processing repeatedly until pending queue for this campaign is drained or safety limit reached. */
-router.post('/:id/retry-all', async (req, res) => {
-  const maxIterations = parseInt(req.body.max_iterations, 10) || 50;
-  const maxSeconds = parseInt(req.body.max_seconds, 10) || 30;
+router.get('/:id/recipients', forCampaign((db, c, req) => campaignPeople(db, c.id, {
+  search: String(req.query.q || ''),
+  state: String(req.query.status || ''),
+  limit: whole(req.query.limit, 50, 200),
+  offset: whole(req.query.offset, 0, Number.MAX_SAFE_INTEGER),
+})));
 
-  try {
-    const db = await getDb();
-    const campaign = await db.prepare('SELECT id, status FROM campaigns WHERE id = ?').get(req.params.id);
-    if (!campaign) return res.status(404).json({ error: 'Campaign not found.' });
+router.get('/:id/recipients/:email', forCampaign(async (db, c, req) => {
+  const person = await campaignPerson(db, c.id, req.params.email);
+  if (!person) throw new Refused('This person isn’t in the campaign.', 404);
+  return person;
+}));
 
-    // Requeue any permanently failed items to pending for a fresh attempt
-    const nowIso = new Date().toISOString();
-    await db.prepare("UPDATE queue SET status = 'pending', retry_count = 0, scheduled_at = ? WHERE campaign_id = ? AND status = 'failed'").run(nowIso, req.params.id);
-
-    // If campaign is not sending, set it to sending so the scheduler can process it
-    if (campaign.status !== 'sending') {
-      await db.prepare("UPDATE campaigns SET status = 'sending' WHERE id = ?").run(req.params.id);
-    }
-
-    let iterations = 0;
-    const start = Date.now();
-    let processedCount = 0;
-    let lastError = null;
-
-    while (iterations < maxIterations && ((Date.now() - start) / 1000) < maxSeconds) {
-      const pendingRow = await db.prepare("SELECT COUNT(*) as total FROM queue WHERE campaign_id = ? AND status = 'pending' AND scheduled_at <= ?").get(req.params.id, new Date().toISOString());
-      if (!pendingRow || pendingRow.total === 0) break;
-
-      const before = pendingRow.total;
-      try {
-        await processNextItem();
-      } catch (err) {
-        lastError = err && err.message ? err.message : String(err);
-        logger.warn({ err, campaignId: req.params.id }, 'retry-all: processNextItem failed');
-        break;
-      }
-
-      const afterRow = await db.prepare("SELECT COUNT(*) as total FROM queue WHERE campaign_id = ? AND status = 'pending' AND scheduled_at <= ?").get(req.params.id, new Date().toISOString());
-      const after = afterRow ? afterRow.total : 0;
-      processedCount += Math.max(0, before - after);
-      iterations++;
-    }
-
-    const remainingRow = await db.prepare("SELECT COUNT(*) as total FROM queue WHERE campaign_id = ? AND status IN ('pending','sending')").get(req.params.id);
-    const remaining = remainingRow ? remainingRow.total : 0;
-
-    res.json({ success: true, processed_count: processedCount, remaining_pending: remaining, iterations, processing_error: lastError });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-/** Preview campaign email templates with resolved spintax and dynamic fields */
-router.get('/:id/preview', async (req, res) => {
-  try {
-    const db = await getDb();
-    const campaign = await db.prepare('SELECT * FROM campaigns WHERE id = ?').get(req.params.id);
-    if (!campaign) return res.status(404).json({ error: 'Campaign not found.' });
-
-    // Retrieve active accounts for display name / sender email preview
-    const accounts = await db.prepare("SELECT * FROM accounts WHERE status = 'active'").all();
-    const defaultAccount = accounts.length > 0 ? accounts[0] : { email: 'no-sender@peakxender.com', display_name: 'System Default' };
-
-    // Get up to 3 sample contacts to show different personalization outputs
-    const count = parseInt(req.query.count, 10) || 3;
-    const contacts = await db.prepare(
-      'SELECT * FROM contacts WHERE list_name = ? LIMIT ?'
-    ).all(campaign.contact_list, count);
-
-    // Support previewing a specific step
-    const stepNum = parseInt(req.query.step, 10) || 1;
-    const step = await db.prepare('SELECT * FROM campaign_steps WHERE campaign_id = ? AND step_number = ?').get(req.params.id, stepNum);
-    const subject = step ? step.subject : campaign.subject;
-    const body_html = step ? step.body_html : campaign.body_html;
-
-    const mockContacts = contacts.length > 0 ? contacts : [
-      { email: 'john@example.com', fields: JSON.stringify({ first_name: 'John', store_name: 'John\'s Shop' }) },
-      { email: 'jane@example.com', fields: JSON.stringify({ first_name: 'Jane', store_name: 'Jane\'s Boutique' }) }
-    ];
-    
-    const previews = mockContacts.map((c, index) => {
-      const acc = accounts[index % accounts.length] || defaultAccount;
-      return {
-        recipient_email: c.email,
-        sender_email: acc.email,
-        subject: personalise(subject, c.email, c.fields, acc.display_name),
-        body_html: personalise(body_html, c.email, c.fields, acc.display_name)
-      };
-    });
-
-    res.json(previews);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-/** Get recipients tracking status for a campaign */
-router.get('/:id/recipients', async (req, res) => {
-  try {
-    const db = await getDb();
-    const recipients = await db.prepare(`
-      SELECT recipient_email, status, current_step, last_sent_at, created_at
-      FROM campaign_recipients
-      WHERE campaign_id = ?
-      ORDER BY created_at DESC
-    `).all(req.params.id);
-    res.json(recipients);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-/** Update status of a campaign recipient (e.g. mark as Replied or Unsubscribed) */
-router.post('/:id/recipients/status', async (req, res) => {
-  const { email, status } = req.body;
-  if (!email || !status) {
-    return res.status(400).json({ error: 'recipient email and status are required.' });
-  }
-
-  try {
-    const db = await getDb();
-    const tx = db.transaction(async (txDb) => {
-      await txDb.prepare(`
-        UPDATE campaign_recipients
-        SET status = ?
-        WHERE campaign_id = ? AND recipient_email = ?
-      `).run(status, req.params.id, email);
-
-      if (status === 'replied' || status === 'unsubscribed') {
-        // Cancel all pending/sending queue items for this recipient in this campaign
-        await txDb.prepare(`
-          DELETE FROM queue
-          WHERE campaign_id = ? AND recipient_email = ? AND status IN ('pending', 'sending')
-        `).run(req.params.id, email);
-      }
-    });
-
-    await tx();
-
-    // Finalize campaign if no active queue items remain after recipient status change.
-    await completeCampaignIfNoActiveQueue(db, req.params.id);
-
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
+/** Someone replied (they get no more of this campaign) or wants no more emails at all. */
+router.post('/:id/recipients/status', forCampaign(async (db, c, req) => {
+  const { email, status } = req.body || {};
+  if (!['replied', 'unsubscribed'].includes(status)) throw new Refused('Someone can be marked as replied or unsubscribed.');
+  const address = String(email || '').toLowerCase();
+  const { changes } = await db.prepare('UPDATE campaign_recipients SET status = ? WHERE campaign_id = ? AND LOWER(recipient_email) = ?').run(status, c.id, address);
+  if (!changes) throw new Refused('This person isn’t in the campaign.', 404);
+  if (status === 'unsubscribed') await optOut(db, c.user_id, address, 'manual');
+  else await db.prepare("DELETE FROM queue WHERE campaign_id = ? AND LOWER(recipient_email) = ? AND status = 'pending'").run(c.id, address);
+  await completeCampaignIfNoActiveQueue(db, c.id);
+  return { success: true };
+}));
 
 module.exports = router;

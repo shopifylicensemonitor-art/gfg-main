@@ -8,7 +8,7 @@ import { navigateToRoute } from "./lib/router";
 import clarity from "@microsoft/clarity";
 
 // Lazy-load non-critical routes for faster initial load
-const Index = lazy(() => import("./pages/Index"));
+const QuickSend = lazy(() => import("./pages/QuickSend"));
 const Help = lazy(() => import("./pages/Help"));
 const Privacy = lazy(() => import("./pages/Privacy"));
 const Terms = lazy(() => import("./pages/Terms"));
@@ -22,11 +22,16 @@ const Login = lazy(() => import("./pages/Login"));
 // Peak Xender Integrated Pages
 const Accounts = lazy(() => import("./pages/Accounts"));
 const Campaigns = lazy(() => import("./pages/Campaigns"));
+const CampaignDetail = lazy(() => import("./pages/CampaignDetail"));
+const CampaignEdit = lazy(() => import("./pages/CampaignEdit"));
 const Templates = lazy(() => import("./pages/Templates"));
 const Contacts = lazy(() => import("./pages/Contacts"));
 const Logs = lazy(() => import("./pages/Logs"));
-const AISettings = lazy(() => import("./pages/AISettings"));
+const Settings = lazy(() => import("./pages/Settings"));
 const Inbox = lazy(() => import("./pages/Inbox"));
+const Account = lazy(() => import("./pages/Account"));
+const Admin = lazy(() => import("./pages/Admin"));
+const UiPreview = lazy(() => import("./pages/UiPreview"));
 
 const Blog = lazy(() => import("./pages/Blog"));
 const BlogPost = lazy(() => import("./pages/BlogPost"));
@@ -67,10 +72,12 @@ function captureLoginToken() {
   const token = params.get("token");
   if (!token) return;
   localStorage.setItem("auth_token", token);
+  // Lets the app open your chosen start page once your layout has loaded.
+  sessionStorage.setItem("peak:just-signed-in", "1");
   params.delete("token");
   const query = params.toString();
   const path = window.location.pathname === "/" || window.location.pathname === "/login"
-    ? "/send"
+    ? "/dashboard"
     : window.location.pathname;
   window.history.replaceState({}, "", `${path}${query ? `?${query}` : ""}${window.location.hash}`);
 }
@@ -84,7 +91,8 @@ const App = () => {
   useEffect(() => {
     initCapacitor();
     
-    // Initialize Microsoft Clarity tracking in production environments
+    // Microsoft Clarity shows how people use the pages. index.html hides the text on
+    // signed-in pages from it, as the Privacy Policy says.
     if (import.meta.env.PROD) {
       clarity.init(CLARITY_PROJECT_ID);
     }
@@ -112,7 +120,7 @@ const App = () => {
               path="/send" 
               element={
                 <ProtectedRoute>
-                  <Index />
+                  <QuickSend />
                 </ProtectedRoute>
               } 
             />
@@ -140,14 +148,10 @@ const App = () => {
                 </ProtectedRoute>
               } 
             />
-            <Route 
-              path="/campaigns" 
-              element={
-                <ProtectedRoute>
-                  <Campaigns requirePin={requirePin} />
-                </ProtectedRoute>
-              } 
-            />
+            <Route path="/campaigns" element={<ProtectedRoute><Campaigns /></ProtectedRoute>} />
+            <Route path="/campaigns/new" element={<ProtectedRoute><CampaignEdit /></ProtectedRoute>} />
+            <Route path="/campaigns/:id/edit" element={<ProtectedRoute><CampaignEdit /></ProtectedRoute>} />
+            <Route path="/campaigns/:id" element={<ProtectedRoute><CampaignDetail /></ProtectedRoute>} />
             <Route 
               path="/templates" 
               element={
@@ -172,14 +176,9 @@ const App = () => {
                 </ProtectedRoute>
               } 
             />
-            <Route 
-              path="/ai-settings" 
-              element={
-                <ProtectedRoute>
-                  <AISettings />
-                </ProtectedRoute>
-              } 
-            />
+            <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
+            <Route path="/settings/:section" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
+            <Route path="/ai-settings" element={<Navigate to="/settings/ai" replace />} />
             <Route 
               path="/inbox" 
               element={
@@ -188,6 +187,17 @@ const App = () => {
                 </ProtectedRoute>
               } 
             />
+
+            <Route path="/account" element={<ProtectedRoute><Account /></ProtectedRoute>} />
+            <Route path="/admin" element={<ProtectedRoute><Admin /></ProtectedRoute>} />
+            <Route path="/profile" element={<Navigate to="/account" replace />} />
+            {/* Other names for pages that already exist */}
+            <Route path="/home" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/quick-send" element={<Navigate to="/send" replace />} />
+            <Route path="/direct-send" element={<Navigate to="/send" replace />} />
+            <Route path="/contacts/import" element={<Navigate to="/contacts?import=1" replace />} />
+            {/* Hidden: the design system's building blocks */}
+            <Route path="/ui" element={<ProtectedRoute><UiPreview /></ProtectedRoute>} />
 
             <Route path="*" element={<NotFound />} />
           </Routes>

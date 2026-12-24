@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { toast } from '@/hooks/use-toast';
+import { PageHeading } from '@/components/PageHeader';
 import { 
   TrendingUp, 
   Trash2, 
@@ -139,14 +140,7 @@ export default function Tracker() {
       />
       <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div className="space-y-1">
-              <h1 className="text-2xl font-black tracking-tight text-foreground sm:text-3xl">
-                Outreach Tracker Logs
-              </h1>
-              <p className="text-xs text-muted-foreground sm:text-sm">
-                A persistent record of emails triggered through mailto links and BCC batches.
-              </p>
-            </div>
+            <PageHeading description="Every email you sent through mailto links and BCC batches." />
             
             <div className="flex gap-2 shrink-0">
               <Button
@@ -223,6 +217,7 @@ export default function Tracker() {
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                 <Input
                   type="text"
+                  aria-label="Search the tracker"
                   placeholder="Search logs by email, name..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -235,7 +230,7 @@ export default function Tracker() {
                   variant={typeFilter === 'all' ? 'secondary' : 'ghost'}
                   size="sm"
                   className={`h-7 text-[10px] sm:text-xs flex-1 sm:flex-initial px-3 font-semibold ${
-                    typeFilter === 'all' ? 'text-primary' : 'text-muted-foreground'
+                    typeFilter === 'all' ? 'text-secondary-foreground' : 'text-muted-foreground'
                   }`}
                   onClick={() => setTypeFilter('all')}
                 >
@@ -245,7 +240,7 @@ export default function Tracker() {
                   variant={typeFilter === 'individual' ? 'secondary' : 'ghost'}
                   size="sm"
                   className={`h-7 text-[10px] sm:text-xs flex-1 sm:flex-initial px-3 font-semibold ${
-                    typeFilter === 'individual' ? 'text-primary' : 'text-muted-foreground'
+                    typeFilter === 'individual' ? 'text-secondary-foreground' : 'text-muted-foreground'
                   }`}
                   onClick={() => setTypeFilter('individual')}
                 >
@@ -255,7 +250,7 @@ export default function Tracker() {
                   variant={typeFilter === 'bcc' ? 'secondary' : 'ghost'}
                   size="sm"
                   className={`h-7 text-[10px] sm:text-xs flex-1 sm:flex-initial px-3 font-semibold ${
-                    typeFilter === 'bcc' ? 'text-primary' : 'text-muted-foreground'
+                    typeFilter === 'bcc' ? 'text-secondary-foreground' : 'text-muted-foreground'
                   }`}
                   onClick={() => setTypeFilter('bcc')}
                 >
@@ -354,7 +349,7 @@ export default function Tracker() {
                   <p className="text-[10px] text-muted-foreground/60 max-w-xs mt-1 leading-normal">
                     {searchQuery.trim() || typeFilter !== 'all'
                       ? "Try tweaking your search terms or filters."
-                      : "Outreach history logs appear here automatically as soon as you trigger client-side sending from the Home page."}
+                      : "Emails you open in your own mail app from Quick Send appear here."}
                   </p>
                 </div>
               )}
@@ -364,7 +359,7 @@ export default function Tracker() {
             <div className="flex items-center gap-2 text-[10px] text-muted-foreground/80 bg-muted/20 border border-border/10 p-2.5 rounded-lg select-none shrink-0 leading-normal">
               <AlertCircle className="h-4 w-4 text-primary shrink-0" />
               <span>
-                <strong>Note</strong>: Sent history tracking relies entirely on local storage in your browser for absolute data privacy. It registers a log whenever you click a mailto link or trigger a BCC batch.
+                <strong>Note</strong>: This list is kept only in this browser, so clearing browser data removes it. An email is added when you open it in your mail app, on its own or in a BCC batch.
               </span>
             </div>
           </div>

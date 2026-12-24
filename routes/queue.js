@@ -11,10 +11,17 @@ const express = require('express');
 const router = express.Router();
 const { getDb } = require('../db');
 const { isSchedulerEnabled } = require('../lib/schedulerFlag');
+const { ownerId, requireOwned } = require('../lib/ownership');
+const { withoutTracking } = require('../lib/tracking');
+const { explainSmtpError } = require('../lib/smtpConfig');
+const { isoOrNull } = require('../lib/dashboard');
+
+// /:campaignId routes work only on the signed-in user's campaigns.
+router.param('campaignId', requireOwned('campaigns', { notFound: 'Campaign not found.' }));
 
 /** Get recent logs across all campaigns. */
 router.get('/logs/recent', async (req, res) => {
-  const limit = parseInt(req.query.limit) || 50;
+  const limit = Math.min(parseInt(req.query.limit) || 50, 500);
   try {
     const db = await getDb();
     const logs = await db.prepare(`
@@ -27,19 +34,26 @@ router.get('/logs/recent', async (req, res) => {
         l.queue_id,
         (SELECT id FROM queue WHERE campaign_id = l.campaign_id AND recipient_email = l.recipient_email LIMIT 1)
       )
+      WHERE l.user_id = ?
       ORDER BY l.created_at DESC
       LIMIT ?
-    `).all(limit);
-    res.json(logs);
+    `).all(ownerId(req), limit);
+    res.json(logs.map((l) => ({
+      ...l,
+      created_at: isoOrNull(l.created_at),
+      reason: ['failed', 'retry', 'error'].includes(l.status) ? explainSmtpError(l.message) || null : null,
+      final_body: withoutTracking(l.final_body),
+    })));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
 /** Get queue diagnostics for the current system. */
-router.get('/diagnostics', async (_req, res) => {
+router.get('/diagnostics', async (req, res) => {
   try {
     const db = await getDb();
+    const userId = ownerId(req);
     const summary = await db.prepare(`
       SELECT
         SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
@@ -47,7 +61,8 @@ router.get('/diagnostics', async (_req, res) => {
         SUM(CASE WHEN status = 'sent' THEN 1 ELSE 0 END) AS sent,
         SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed
       FROM queue
-    `).get();
+      WHERE user_id = ?
+    `).get(userId);
 
     const recentFailures = await db.prepare(`
       SELECT q.id, q.campaign_id, q.recipient_email, q.error, q.status,
@@ -55,10 +70,10 @@ router.get('/diagnostics', async (_req, res) => {
              c.name AS campaign_name
       FROM queue q
       LEFT JOIN campaigns c ON c.id = q.campaign_id
-      WHERE q.status = 'failed'
+      WHERE q.status = 'failed' AND q.user_id = ?
       ORDER BY q.id DESC
       LIMIT 10
-    `).all();
+    `).all(userId);
 
     res.json({
       summary: {

@@ -9,7 +9,7 @@ export function Footer() {
         <div className="space-y-3 text-center md:text-left">
           <p className="text-sm font-semibold tracking-tight text-foreground/90">Peak Xender</p>
           <p className="text-xs text-muted-foreground max-w-xs mx-auto md:mx-0 leading-relaxed">
-            Lightning-fast bulk email outreach tool designed for speed and simplicity. 100% client-side and privacy-focused.
+            Bulk email outreach tool designed for speed and simplicity.
           </p>
           <p className="text-[10px] text-muted-foreground/60 pt-2">
             Accelerated email outreach v3.4.0
@@ -20,7 +20,7 @@ export function Footer() {
         <div className="flex flex-col items-center md:items-start space-y-3">
           <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground/80">Navigation</h4>
           <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-center md:text-left">
-            <Link to="/send" className="text-xs text-muted-foreground hover:text-primary transition-colors flex items-center gap-1.5 justify-center md:justify-start">
+            <Link to="/" className="text-xs text-muted-foreground hover:text-primary transition-colors flex items-center gap-1.5 justify-center md:justify-start">
               <Home className="h-3 w-3" /> Home
             </Link>
             <Link to="/dashboard" className="text-xs text-muted-foreground hover:text-primary transition-colors flex items-center gap-1.5 justify-center md:justify-start">

@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from '@/hooks/use-toast';
 import { Layout, Plus, Trash2, Edit, ChevronDown, ChevronUp, Save, Eye, Sparkles, FileText, Info } from 'lucide-react';
+import { PageHeading } from '@/components/PageHeader';
 
 interface TemplatesProps {
   requirePin?: (label: string, action: () => void) => void;
@@ -162,14 +163,7 @@ export default function Templates({ requirePin }: TemplatesProps) {
       />
       <div className="space-y-6 font-sans">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <h1 className="text-2xl font-black tracking-tight text-foreground sm:text-3xl flex items-center gap-2">
-                Outreach Templates Library
-              </h1>
-              <p className="text-xs text-muted-foreground sm:text-sm">
-                Design responsive, highly-converting HTML and plain-text layouts.
-              </p>
-            </div>
+            <PageHeading description="Reusable HTML and plain-text emails for campaigns and Quick Send." />
             {!showForm && (
               <Button
                 onClick={handleOpenNewForm}
@@ -182,8 +176,8 @@ export default function Templates({ requirePin }: TemplatesProps) {
           </div>
 
           {/* Guidelines Banner */}
-          <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 flex gap-3 text-xs text-primary leading-relaxed shadow-sm">
-            <Info className="h-5 w-5 shrink-0 mt-0.5 text-primary" />
+          <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 flex gap-3 text-xs text-foreground leading-relaxed shadow-sm">
+            <Info className="h-5 w-5 shrink-0 mt-0.5 text-link" />
             <div className="space-y-1">
               <p className="font-bold">Avoid spam folders using rotating content</p>
               <p>
@@ -324,6 +318,7 @@ export default function Templates({ requirePin }: TemplatesProps) {
                             onClick={() => handleOpenEditForm(t)}
                             className="h-8 w-8 text-muted-foreground hover:text-primary rounded-lg border border-border/20"
                             title="Edit"
+                            aria-label={`Edit ${t.name}`}
                           >
                             <Edit className="h-4 w-4" />
                           </Button>
@@ -333,6 +328,7 @@ export default function Templates({ requirePin }: TemplatesProps) {
                             onClick={() => handleDelete(t.id, t.name)}
                             className="h-8 w-8 text-destructive/80 hover:text-destructive hover:bg-destructive/10 rounded-lg border border-destructive/20"
                             title="Delete"
+                            aria-label={`Delete ${t.name}`}
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>
@@ -340,6 +336,8 @@ export default function Templates({ requirePin }: TemplatesProps) {
                             size="icon"
                             variant="ghost"
                             onClick={() => setExpandedId(isExpanded ? null : t.id)}
+                            aria-label={isExpanded ? `Hide ${t.name}` : `Show ${t.name}`}
+                            aria-expanded={isExpanded}
                             className="h-8 w-8 text-muted-foreground rounded-lg border border-border/20"
                           >
                             {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}

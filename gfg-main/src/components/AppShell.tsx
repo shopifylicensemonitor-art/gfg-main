@@ -1,44 +1,79 @@
-import { useState, ReactNode } from 'react';
+import { useState, useEffect, ReactNode } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { loadPreferences, startPage, usePreferences, getPreferences } from '@/lib/preferences';
 import { Sidebar } from './Sidebar';
 import { TopBar } from './TopBar';
 import { MobileBottomNav } from './MobileBottomNav';
+import { QuickCreate } from './QuickCreate';
+import { CommandSearch } from './CommandSearch';
 
 interface AppShellProps {
   children: ReactNode;
 }
 
+const COLLAPSE_KEY = 'peak:sidebar-collapsed';
+
+/**
+ * The frame around every signed-in page.
+ * Phones and tablets: slim top bar, bottom tabs and a + button.
+ * Desktop: the grouped sidebar (icon-only when collapsed, remembered), content
+ * capped at 1,200px wide.
+ */
 export function AppShell({ children }: AppShellProps) {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => {
+    try { return localStorage.getItem(COLLAPSE_KEY) === '1'; } catch { return false; }
+  });
+  const [searchOpen, setSearchOpen] = useState(false);
+  const prefs = usePreferences();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+
+  // Density (Settings → Layout).
+  useEffect(() => {
+    document.documentElement.dataset.density = prefs.density === 'compact' ? 'compact' : 'comfortable';
+  }, [prefs.density]);
+
+  // Right after signing in, open the chosen start page (once the account's layout has loaded).
+  useEffect(() => {
+    if (sessionStorage.getItem('peak:just-signed-in') !== '1') return;
+    sessionStorage.removeItem('peak:just-signed-in');
+    loadPreferences().then(() => {
+      const target = startPage(getPreferences());
+      if (pathname === '/dashboard' && target !== '/dashboard') navigate(target, { replace: true });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    try { localStorage.setItem(COLLAPSE_KEY, isSidebarCollapsed ? '1' : '0'); } catch { /* private mode */ }
+  }, [isSidebarCollapsed]);
 
   return (
     <div className="min-h-screen bg-background text-foreground flex">
-      {/* Fixed Sidebar for Layout */}
       <Sidebar
         isOpen={isMobileSidebarOpen}
         onClose={() => setIsMobileSidebarOpen(false)}
         collapsed={isSidebarCollapsed}
-        onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
+        onToggleCollapse={() => setIsSidebarCollapsed(c => !c)}
       />
 
-      {/* Main Container */}
-      <div
-        className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ${
-          isSidebarCollapsed ? 'lg:pl-[68px]' : 'lg:pl-64'
-        }`}
-      >
-        {/* TopBar */}
-        <TopBar onOpenSidebar={() => setIsMobileSidebarOpen(true)} />
+      <div className={`flex-1 flex flex-col min-w-0 transition-[padding] duration-200 ${isSidebarCollapsed ? 'lg:pl-[68px]' : 'lg:pl-64'}`}>
+        <TopBar onOpenSidebar={() => setIsMobileSidebarOpen(true)} onOpenSearch={() => setSearchOpen(true)} />
 
-        {/* Content Area — pb-20 on mobile for bottom nav clearance */}
-        <main id="main-content" className="flex-1 overflow-x-hidden overflow-y-auto px-3 sm:px-6 py-4 sm:py-6 max-w-5xl w-full mx-auto animate-fade-in pb-20 lg:pb-6">
+        {/* Phones: 16px sides, room below for the tabs and the + button. Desktop: 24–32px sides. */}
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="flex-1 w-full max-w-[1200px] mx-auto overflow-x-hidden supports-[overflow:clip]:overflow-x-clip px-4 pt-4 pb-[calc(var(--bottom-tabs-height)+var(--safe-area-bottom)+5rem)] sm:px-6 sm:pt-6 lg:px-8 lg:pb-8 outline-none animate-fade-in"
+        >
           {children}
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation */}
       <MobileBottomNav />
+      <QuickCreate />
+      <CommandSearch open={searchOpen} onOpenChange={setSearchOpen} />
     </div>
   );
 }
-

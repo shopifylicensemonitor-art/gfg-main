@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import type { ToastActionElement, ToastProps } from "@/components/ui/toast";
+import { errorText } from "@/lib/format";
 
 const TOAST_LIMIT = 1;
 const TOAST_REMOVE_DELAY = 1000000;
@@ -183,4 +184,7 @@ function useToast() {
   };
 }
 
-export { useToast, toast };
+/** Tell the user that something they did failed, and why. */
+const showError = (e: unknown) => toast({ variant: "destructive", title: "That didn’t work", description: errorText(e) });
+
+export { useToast, toast, showError };

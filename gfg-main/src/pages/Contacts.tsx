@@ -1,12 +1,15 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api, type ContactListInfo, type Contact, type VerifyResult, type VerifyResponse } from '../api';
 import { parseEmailsText } from '@/lib/emailParser';
 import { AppShell } from '@/components/AppShell';
 import { SEO } from '@/components/SEO';
+import { EmailBody } from '@/components/campaigns/EmailPreview';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from '@/hooks/use-toast';
 import { Users, Upload, Trash2, Plus, UserPlus, Search, ListFilter, AlertTriangle, FileSpreadsheet, Info, History, Mail, MessageSquare, CheckCircle2, ShieldAlert, X, ShieldCheck, ClipboardPaste } from 'lucide-react';
+import { PageHeading } from '@/components/PageHeader';
 
 const STATUS_STYLE: Record<VerifyResult['status'], string> = {
   valid: 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20',
@@ -122,6 +125,21 @@ export default function Contacts({ requirePin }: ContactsProps) {
       setLoadingHistory(false);
     }
   };
+
+  // The + menu links here with ?import=1: bring the import form into view.
+  const [searchParams, setSearchParams] = useSearchParams();
+  // Search links here with ?list=<name>: open that list.
+  useEffect(() => {
+    const list = searchParams.get('list');
+    if (!list) return;
+    setSelectedList(list);
+    setSearchParams({}, { replace: true });
+  }, [searchParams, setSearchParams]);
+  useEffect(() => {
+    if (searchParams.get('import') !== '1') return;
+    setSearchParams({}, { replace: true });
+    setTimeout(() => document.getElementById('import')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+  }, [searchParams, setSearchParams]);
 
   useEffect(() => {
     loadLists();
@@ -395,14 +413,7 @@ export default function Contacts({ requirePin }: ContactsProps) {
         noindex={true}
       />
       <div className="space-y-6">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-black tracking-tight text-foreground sm:text-3xl flex items-center gap-2">
-            Leads &amp; Contact Lists
-          </h1>
-          <p className="text-xs text-muted-foreground sm:text-sm">
-            Upload spreadsheets, divisions, and build targets for automated email campaigns.
-          </p>
-        </div>
+        <PageHeading description="Import lists, verify addresses and get them ready for a campaign." />
 
         {/* Grid Layout: Left import details, Right Lists explorer */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -411,7 +422,7 @@ export default function Contacts({ requirePin }: ContactsProps) {
           <div className="md:col-span-1 space-y-6">
             
             {/* CSV Upload Card */}
-            <Card className="glass-card border-border/10 shadow-lg">
+            <Card id="import" className="glass-card border-border/10 shadow-lg scroll-mt-20">
               <CardHeader className="pb-3 border-b border-border/5">
                 <CardTitle className="text-sm font-bold flex items-center gap-1.5">
                   <Upload className="h-4 w-4 text-primary" />
@@ -607,7 +618,7 @@ export default function Contacts({ requirePin }: ContactsProps) {
                         <span>{item.list_name}</span>
                         <span className={`text-[9px] px-1.5 py-0.5 rounded-full shrink-0 ${
                           selectedList === item.list_name 
-                            ? 'bg-primary-foreground text-primary font-black' 
+                            ? 'bg-white dark:!text-primary text-primary font-black' 
                             : 'bg-primary/10 text-primary border border-primary/20'
                         }`}>
                           {item.count}
@@ -800,10 +811,9 @@ export default function Contacts({ requirePin }: ContactsProps) {
                           {s.final_body && (
                             <div>
                               <span className="text-[10px] text-muted-foreground font-semibold uppercase block">Body Content</span>
-                              <div
-                                className="bg-background p-2.5 rounded-lg border border-border text-[11px] leading-relaxed max-h-32 overflow-y-auto text-foreground font-mono"
-                                dangerouslySetInnerHTML={{ __html: s.final_body }}
-                              />
+                              <div className="mt-1 max-h-60 overflow-y-auto rounded-lg border border-border">
+                                <EmailBody html={s.final_body} title={`Email: ${s.final_subject || 'No subject'}`} />
+                              </div>
                             </div>
                           )}
                           <div className="text-[9px] text-muted-foreground/60 pt-1 flex justify-between">

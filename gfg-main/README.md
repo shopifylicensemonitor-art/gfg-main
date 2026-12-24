@@ -4,7 +4,7 @@ Lightning-fast bulk email outreach tool designed for speed and simplicity.
 
 ## Features
 - **Bulk Generation**: Paste or upload emails and generate personalized drafts instantly.
-- **Privacy Focus**: Everything runs locally in your browser. No data sent to servers.
+- **Privacy**: Contacts, campaigns and mailboxes are kept in your account on the server. The Privacy Policy (`/privacy`) says what is kept and how to delete it.
 - **Smart Tracking**: Cumulative dashboards and daily activity trackers.
 - **Templates**: Save and reuse your best performing outreach messages.
 

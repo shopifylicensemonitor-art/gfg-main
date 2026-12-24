@@ -1,550 +1,310 @@
-import { useState, useEffect, useCallback } from 'react';
-import { api, type Campaign, type Account, type LogItem } from '../api';
-import { SEO } from '@/components/SEO';
+import type { ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { AlertTriangle, AtSign, Clock, Eye, Inbox, MousePointerClick, Pause, Play, Plus, RefreshCw, Send, SlidersHorizontal, XCircle } from 'lucide-react';
+import { api, type DashboardCampaign, type DashboardData } from '@/api';
 import { AppShell } from '@/components/AppShell';
+import { sendWaiting } from '@/components/campaigns/actions';
+import { SEO } from '@/components/SEO';
+import { SetupChecklist } from '@/components/dashboard/SetupChecklist';
+import { WeekChart } from '@/components/dashboard/WeekChart';
+import { attentionItems, type AttentionItem } from '@/components/dashboard/attention';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { 
-  Send, Flame, ShieldAlert, CheckCircle2, XCircle, Clock, 
-  RotateCw, AlertTriangle, Play, Pause, ChevronRight, BarChart3, Mail, TrendingUp, AlertCircle
-} from 'lucide-react';
-import { toast } from '@/hooks/use-toast';
+import { EmptyState } from '@/components/ui/empty-state';
+import { ListGroup, ListRow } from '@/components/ui/list-row';
+import { Progress } from '@/components/ui/progress';
+import { SkeletonRows, SkeletonTiles } from '@/components/ui/skeleton';
+import { StatGrid, StatTile } from '@/components/ui/stat-tile';
+import { StatusPill } from '@/components/ui/status-pill';
+import { showError } from '@/hooks/use-toast';
+import { useAction } from '@/hooks/useAction';
+import { useLive } from '@/hooks/useLive';
+import { useCurrentUser } from '@/lib/currentUser';
+import { count, percent } from '@/lib/format';
+import { dashboardLayout, setPreference, usePreferences } from '@/lib/preferences';
+import { timeAgo } from '@/lib/time';
+import { cn } from '@/lib/utils';
+
+function greeting(hour = new Date().getHours()) {
+  return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+}
+
+function Section({ title, link, children }: { title: string; link?: { label: string; to: string }; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="min-w-0">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="text-base font-semibold text-foreground">{title}</h2>
+        {link && <Link to={link.to} className="-my-3 flex items-center py-1 text-sm font-medium text-link hover:underline">{link.label}</Link>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** Sections that share a row on a computer, and how wide each one is. */
+const LISTS = ['campaigns', 'senders', 'latest'];
+function sideBySide(a: string, b: string | undefined): string | null {
+  if (!b) return null;
+  if (LISTS.includes(a) && LISTS.includes(b)) return 'lg:grid-cols-2';
+  if (a === 'chart' && b === 'latest') return 'lg:grid-cols-[3fr_2fr]';
+  if (a === 'latest' && b === 'chart') return 'lg:grid-cols-[2fr_3fr]';
+  return null;
+}
 
 export default function Dashboard() {
-  const [serverData, setServerData] = useState<{
-    stats: {
-      today_sent: number;
-      active_accounts: number;
-      pending: number;
-      active_campaigns: number;
-      failed: number;
-      opens?: number;
-      clicks?: number;
-    };
-    campaigns: Campaign[];
-    queue: {
-      id: number;
-      recipient_email: string;
-      campaign_name: string | null;
-      account_email: string | null;
-      status: string;
-    }[];
-  } | null>(null);
-  
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-  const [currentTime, setCurrentTime] = useState<string>('');
-  const [firstName, setFirstName] = useState<string>('');
+  const navigate = useNavigate();
+  const me = useCurrentUser();
+  const prefs = usePreferences();
+  const { data, error, reload: load } = useLive(api.getDashboardData);
+  const { busy, run } = useAction(load);
 
-  useEffect(() => {
-    api.getCurrentUser()
-      .then(u => setFirstName(((u as { name?: string })?.name || '').trim().split(/\s+/)[0] || ''))
-      .catch(() => setFirstName(''));
-  }, []);
-
-  const fetchDashboardData = useCallback(async () => {
-    try {
-      const [dashData, accountsData] = await Promise.all([
-        api.getDashboardData(),
-        api.getAccounts()
-      ]);
-      setServerData(dashData);
-      setAccounts(accountsData);
-      setError(null);
-    } catch (err: any) {
-      console.error(err);
-      setError(err.message || 'Could not connect to the Peak Xender API server.');
+  const toggleCampaign = (c: DashboardCampaign) => run(`campaign-${c.id}`, async () => {
+    if (c.status === 'sending') {
+      await api.pauseCampaign(c.id);
+      return `${c.name} paused`;
     }
-  }, []);
+    await api.resumeCampaign(c.id);
+    return `${c.name} resumed`;
+  });
 
-  useEffect(() => {
-    fetchDashboardData().finally(() => setLoading(false));
-    
-    // Poll data every 10 seconds for real-time dashboard feel
-    const interval = setInterval(fetchDashboardData, 10000);
-    return () => clearInterval(interval);
-  }, [fetchDashboardData]);
-
-  // Update current date/time display
-  useEffect(() => {
-    const updateTime = () => {
-      const options: Intl.DateTimeFormatOptions = { 
-        weekday: 'long', 
-        year: 'numeric', 
-        month: 'long', 
-        day: 'numeric' 
-      };
-      setCurrentTime(new Date().toLocaleDateString('en-US', options));
-    };
-    updateTime();
-    // Update at midnight
-    const timer = setInterval(updateTime, 60000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const handleToggleCampaign = async (id: number, currentStatus: string) => {
-    try {
-      if (currentStatus === 'sending') {
-        await api.pauseCampaign(id);
-        toast({ title: 'Campaign paused', description: 'Sending scheduled emails is suspended.' });
-      } else {
-        await api.resumeCampaign(id);
-        toast({ title: 'Campaign resumed', description: 'Scheduler will resume sending emails.' });
+  const applyFix = ({ id, fix }: AttentionItem) => {
+    if ('to' in fix) return navigate(fix.to);
+    return run(id, async () => {
+      if ('resumeMailbox' in fix) {
+        await api.resumeAccount(fix.resumeMailbox);
+        return 'Mailbox resumed';
       }
-      fetchDashboardData();
-    } catch (err: any) {
-      toast({
-        variant: 'destructive',
-        title: 'Operation failed',
-        description: err.message || 'Could not toggle campaign.'
-      });
+      return sendWaiting(fix.retryCampaign);
+    });
+  };
+
+  const attention = data ? attentionItems(data) : [];
+  const setup = data && !prefs.setup_hidden && Object.values(data.setup).includes(false) ? data.setup : null;
+
+  /** "Needs attention" when all is well, and empty lists while the checklist stands in for them. */
+  const isHidden = (id: string, d: DashboardData) => {
+    if (id === 'attention') return attention.length === 0;
+    if (!setup) return false;
+    return (id === 'campaigns' && d.progress.length === 0)
+      || (id === 'senders' && d.senders.length === 0)
+      || (id === 'latest' && d.latest.length === 0)
+      || (id === 'chart' && d.daily.every((day) => !day.sent && !day.failed));
+  };
+
+  const render = (id: string, d: DashboardData): ReactNode => {
+    switch (id) {
+      case 'today': {
+        const today = d.daily[d.daily.length - 1];
+        const sending = d.progress.filter((c) => c.status === 'sending').length;
+        const room = d.stats.room_today ? `room for ${d.stats.room_today.toLocaleString()} more` : 'today’s limit is used up';
+        return (
+          <Section key={id} title="Today">
+            <StatGrid>
+              <StatTile label="Sent today" value={today.sent.toLocaleString()} hint={d.senders.length ? room : undefined} icon={Send} onClick={() => navigate('/logs')} />
+              <StatTile label="Replies" value={d.stats.unread_replies.toLocaleString()} hint="unread" icon={Inbox} tone={d.stats.unread_replies ? 'good' : 'default'} onClick={() => navigate('/inbox')} />
+              <StatTile label="Waiting in queue" value={d.stats.pending.toLocaleString()} hint={sending ? `${count(sending, 'campaign')} sending` : 'nothing sending'} icon={Clock} onClick={() => navigate('/campaigns')} />
+              <StatTile label="Failed today" value={today.failed.toLocaleString()} icon={XCircle} tone={today.failed ? 'bad' : 'default'} onClick={() => navigate('/logs')} />
+            </StatGrid>
+          </Section>
+        );
+      }
+      case 'attention':
+        return (
+          <Section key={id} title="Needs attention">
+            <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+              {attention.map((item) => (
+                <li key={item.id} className="flex gap-3 px-4 py-3">
+                  <AlertTriangle aria-hidden="true" className={cn('mt-0.5 h-5 w-5 shrink-0', item.tone === 'bad' ? 'text-destructive' : 'text-warning')} />
+                  <div className="flex min-w-0 flex-1 flex-col items-start gap-3 sm:flex-row sm:items-center">
+                    <div className="w-full min-w-0 flex-1">
+                      <p className="break-words text-sm font-medium text-foreground">{item.title}</p>
+                      <p className="line-clamp-3 break-words text-xs text-muted-foreground">{item.detail}</p>
+                    </div>
+                    <Button size="sm" variant={item.tone === 'bad' ? 'default' : 'outline'} disabled={busy === item.id} onClick={() => applyFix(item)} aria-label={`${item.fix.label}: ${item.title}`}>
+                      {item.fix.label}
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Section>
+        );
+      case 'campaigns':
+        return (
+          <Section key={id} title="Active campaigns" link={{ label: 'All campaigns', to: '/campaigns' }}>
+            {d.progress.length === 0 ? (
+              <EmptyState icon={RefreshCw} title="Nothing is sending" description="Start a campaign and its progress shows here." action={<Button variant="cta" onClick={() => navigate('/campaigns/new')}><Plus /> New campaign</Button>} />
+            ) : (
+              <ListGroup>
+                {d.progress.map((c) => {
+                  const total = Math.max(c.total_contacts, c.reached);
+                  const done = percent(c.reached, total);
+                  const sending = c.status === 'sending';
+                  return (
+                    <ListRow
+                      key={c.id}
+                      onClick={() => navigate(`/campaigns/${c.id}`)}
+                      title={c.name}
+                      subtitle={[
+                        !sending && 'Paused',
+                        `${c.reached.toLocaleString()} of ${total.toLocaleString()} emailed`,
+                        c.replied > 0 && count(c.replied, 'reply', 'replies'),
+                        c.followups_waiting > 0 && `${count(c.followups_waiting, 'follow-up')} waiting`,
+                      ].filter(Boolean).join(' · ')}
+                      below={<Progress className="mt-2" value={done} muted={!sending} label={`${c.name}: ${done}% of people emailed`} />}
+                      trailing={
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="w-10 px-0 sm:w-auto sm:px-3"
+                          disabled={busy === `campaign-${c.id}`}
+                          onClick={(e) => { e.stopPropagation(); toggleCampaign(c); }}
+                          aria-label={`${sending ? 'Pause' : 'Resume'} ${c.name}`}
+                        >
+                          {sending ? <Pause /> : <Play />}
+                          <span className="hidden sm:inline">{sending ? 'Pause' : 'Resume'}</span>
+                        </Button>
+                      }
+                    />
+                  );
+                })}
+              </ListGroup>
+            )}
+          </Section>
+        );
+      case 'senders':
+        return (
+          <Section key={id} title="Senders" link={{ label: 'Manage', to: '/accounts' }}>
+            {d.senders.length === 0 ? (
+              <EmptyState icon={AtSign} title="No mailbox connected" description="Connect Gmail or an SMTP mailbox to start sending." action={<Button onClick={() => navigate('/accounts')}>Connect a mailbox</Button>} />
+            ) : (
+              <ListGroup>
+                {d.senders.map((s) => {
+                  const used = percent(s.daily_sent, s.today_limit);
+                  const blocked = s.status !== 'paused' && s.problem;
+                  return (
+                    <ListRow
+                      key={s.id}
+                      onClick={() => navigate('/accounts')}
+                      title={s.email}
+                      subtitle={[
+                        `${s.daily_sent.toLocaleString()} of ${s.today_limit.toLocaleString()} today`,
+                        s.ramp_day && `ramp day ${s.ramp_day} of ${s.ramp_days}`,
+                      ].filter(Boolean).join(' · ')}
+                      below={<Progress className="mt-2" value={used} muted={s.status !== 'active'} label={`${s.email}: ${used}% of today’s limit used`} />}
+                      trailing={blocked ? <StatusPill status="failed" label={s.problem === 'limit' ? 'Limited' : 'Can’t send'} /> : <StatusPill status={s.status} />}
+                    />
+                  );
+                })}
+              </ListGroup>
+            )}
+          </Section>
+        );
+      case 'chart':
+        return (
+          <Section key={id} title="Last 7 days">
+            {d.daily.every((day) => !day.sent && !day.failed) ? (
+              <EmptyState icon={Send} title="Nothing sent in the last 7 days" description="Your daily sends show here as a chart." />
+            ) : (
+              <div className="rounded-xl border border-border bg-card p-4">
+                <WeekChart days={d.daily} kind={prefs.chart_type === 'line' ? 'line' : 'bar'} onKindChange={(kind) => setPreference('chart_type', kind).catch(showError)} />
+              </div>
+            )}
+          </Section>
+        );
+      case 'latest':
+        return (
+          <Section key={id} title="Latest sends" link={{ label: 'See all', to: '/logs' }}>
+            {d.latest.length === 0 ? (
+              <EmptyState icon={Send} title="No emails yet" description="Emails from campaigns and Quick Send show here." />
+            ) : (
+              <ListGroup>
+                {d.latest.map((s) => (
+                  <ListRow
+                    key={s.id}
+                    title={s.recipient_email}
+                    subtitle={`${timeAgo(s.at)} · ${s.error || (s.status === 'replied' ? 'Your reply' : s.campaign_name || 'Quick Send')}`}
+                    trailing={<StatusPill status={s.status === 'replied' ? 'sent' : s.status} />}
+                  />
+                ))}
+              </ListGroup>
+            )}
+          </Section>
+        );
+      case 'opens':
+        return (
+          <Section key={id} title="Opens and clicks">
+            <StatGrid>
+              <StatTile label="Opens" value={d.stats.opens.toLocaleString()} hint="an estimate" icon={Eye} />
+              <StatTile label="Clicks" value={d.stats.clicks.toLocaleString()} hint="an estimate" icon={MousePointerClick} />
+            </StatGrid>
+          </Section>
+        );
+      default:
+        return null;
     }
   };
 
-  const getStatusBadge = (status: string) => {
-    const s = status.toLowerCase();
-    if (s === 'sending') {
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-semibold text-indigo-400 border border-indigo-500/20">
-          <RotateCw className="h-3 w-3 animate-spin" /> Sending
-        </span>
-      );
+  const chosen = dashboardLayout(prefs.dashboard_sections).filter((s) => s.visible).map((s) => s.id);
+  const blocks: ReactNode[] = [];
+  if (data) {
+    const shown = chosen.filter((id) => !isHidden(id, data));
+    for (let i = 0; i < shown.length; i += 1) {
+      const columns = sideBySide(shown[i], shown[i + 1]);
+      if (columns) {
+        blocks.push(<div key={shown[i]} className={cn('grid gap-6 lg:items-start', columns)}>{render(shown[i], data)}{render(shown[i + 1], data)}</div>);
+        i += 1;
+      } else {
+        blocks.push(render(shown[i], data));
+      }
     }
-    if (s === 'paused') {
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-400 border border-amber-500/20">
-          <Clock className="h-3 w-3" /> Paused
-        </span>
-      );
-    }
-    if (s === 'completed') {
-      return (
-        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-400 border border-emerald-500/20">
-          <CheckCircle2 className="h-3 w-3" /> Completed
-        </span>
-      );
-    }
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full bg-slate-500/10 px-2 py-0.5 text-[10px] font-semibold text-slate-400 border border-slate-500/20">
-        Draft
-      </span>
-    );
-  };
+  }
 
-  // Safe metrics values with fallbacks
-  const todaySent = serverData?.stats.today_sent ?? 0;
-  const pendingCount = serverData?.stats.pending ?? 0;
-  const activeCount = serverData?.stats.active_accounts ?? 0;
-  const failedCount = serverData?.stats.failed ?? 0;
-
-  // Calculate Health percentage
-  const totalProcessed = todaySent + failedCount;
-  const hasSends = totalProcessed > 0;
-  const queueHealth = hasSends ? Math.round((todaySent / totalProcessed) * 100) : 100;
-
-  // Mock stable Bounce Rate based on total processed
-  const failureRate = hasSends ? ((failedCount / totalProcessed) * 100).toFixed(1) : '0.0';
-  const failureLevel = Number(failureRate) >= 5 ? 'high' : Number(failureRate) >= 2 ? 'medium' : 'low';
+  const firstName = (me?.name || '').trim().split(/\s+/)[0];
+  const date = new Date().toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 
   return (
     <AppShell>
-      <SEO
-        title="Dashboard - Peak Xender"
-        description="Premium analytics and background outbound delivery logs for email campaigns."
-        noindex={true}
-      />
-
+      <SEO title="Dashboard" description="Today at a glance: sends, replies, campaigns and mailboxes." noindex />
       <div className="space-y-6">
-        {/* Welcome Banner */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 p-5 rounded-2xl border border-border bg-card shadow-sm relative overflow-hidden">
-          <div className="absolute right-0 top-0 w-32 h-32 bg-primary/5 rounded-full blur-3xl pointer-events-none" />
-          <div className="space-y-1 z-10">
-            <h1 className="text-xl font-extrabold tracking-tight text-foreground sm:text-2xl">
-              {firstName ? `Welcome back, ${firstName}` : 'Welcome back'}
+        <header className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-1 items-baseline justify-between gap-3 sm:justify-start">
+            <h1 className="truncate text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+              {greeting()}{firstName && `, ${firstName}`}
             </h1>
-            <p className="text-xs text-muted-foreground">
-              Here's the latest performance update for your Peak Xender campaigns.
-            </p>
+            <p className="shrink-0 text-sm text-muted-foreground">{date}</p>
           </div>
-          <div className="text-[11px] font-semibold px-3 py-1.5 rounded-lg bg-muted text-muted-foreground border border-border shrink-0 z-10">
-            {currentTime || 'Loading date...'}
-          </div>
-        </div>
+          <Button asChild variant="outline" size="sm" className="hidden sm:inline-flex">
+            <Link to="/settings/layout"><SlidersHorizontal /> Edit layout</Link>
+          </Button>
+        </header>
 
-        {/* Error State Banner */}
-        {error && (
-          <div className="rounded-2xl border border-rose-500/20 bg-rose-500/5 p-4 flex gap-3 text-xs text-rose-500 leading-relaxed shadow-sm">
-            <AlertTriangle className="h-5 w-5 shrink-0 text-rose-500" />
-            <div>
-              <p className="font-bold">Automation API Offline</p>
-              <p className="mt-0.5">{error}</p>
-              <p className="mt-1.5 font-bold underline cursor-pointer" onClick={fetchDashboardData}>
-                Retry Connection
-              </p>
-            </div>
-          </div>
+        {error && data && (
+          <p role="status" className="flex flex-wrap items-center gap-x-2 rounded-xl border border-border bg-card px-4 py-2 text-sm text-muted-foreground">
+            <AlertTriangle aria-hidden="true" className="h-4 w-4 text-warning" /> Couldn’t refresh. These numbers may be out of date.
+            <button type="button" onClick={load} className="py-1 font-medium text-foreground underline underline-offset-2">Try again</button>
+          </p>
+        )}
+        {error && !data && (
+          <EmptyState icon={AlertTriangle} title="Couldn’t load your dashboard" description={error} action={<Button variant="outline" onClick={load}>Try again</Button>} />
+        )}
+        {!data && !error && (
+          <>
+            <SkeletonTiles />
+            <SkeletonRows rows={3} />
+          </>
         )}
 
-        {/* Metric Cards Row */}
-        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
-          {/* Emails Sent */}
-          <div className="glass-card flex flex-col justify-between p-4 rounded-xl border border-border relative overflow-hidden group hover:border-primary/40 transition-all">
-            <div className="flex justify-between items-start">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Emails Sent</span>
-              <div className="p-1.5 rounded-lg bg-primary/10 text-primary">
-                <Send className="h-4 w-4" />
-              </div>
-            </div>
-            <div className="mt-4">
-              <h3 className="text-2xl font-black text-foreground tracking-tight">{todaySent}</h3>
-              <div className="flex items-center gap-1 mt-1 text-[10px] text-muted-foreground font-semibold">
-                <span>Today · {pendingCount} waiting in queue</span>
-              </div>
-            </div>
-          </div>
+        {setup && <SetupChecklist setup={setup} onHide={() => setPreference('setup_hidden', true).catch(showError)} />}
+        {blocks}
 
-          {/* Queue Health */}
-          <div className="glass-card flex flex-col justify-between p-4 rounded-xl border border-border relative overflow-hidden group hover:border-primary/40 transition-all">
-            <div className="flex justify-between items-start">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Queue Health</span>
-              <div className={`p-1.5 rounded-lg ${queueHealth > 90 ? 'bg-emerald-500/10 text-emerald-500' : 'bg-rose-500/10 text-rose-500'}`}>
-                <CheckCircle2 className="h-4 w-4" />
-              </div>
-            </div>
-            <div className="mt-4">
-              <h3 className="text-2xl font-black text-foreground tracking-tight">{hasSends ? `${queueHealth}%` : '—'}</h3>
-              <div className="flex items-center gap-1.5 mt-1">
-                <span className={`h-1.5 w-1.5 rounded-full ${queueHealth > 90 ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-                <span className="text-[10px] text-muted-foreground font-semibold">
-                  {!hasSends ? 'No sends yet today' : queueHealth > 90 ? 'Healthy' : 'Attention required'}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Warm-up Status */}
-          <div className="glass-card flex flex-col justify-between p-4 rounded-xl border border-border relative overflow-hidden group hover:border-primary/40 transition-all">
-            <div className="flex justify-between items-start">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Active Senders</span>
-              <div className="p-1.5 rounded-lg bg-indigo-500/10 text-indigo-500">
-                <Flame className="h-4 w-4" />
-              </div>
-            </div>
-            <div className="mt-4">
-              <h3 className="text-2xl font-black text-foreground tracking-tight">{activeCount}</h3>
-              <div className="flex items-center gap-1 mt-1 text-[10px] text-indigo-400 font-semibold">
-                <span>{activeCount === 1 ? 'Account' : 'Accounts'} sending</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Bounce Rate */}
-          <div className="glass-card flex flex-col justify-between p-4 rounded-xl border border-border relative overflow-hidden group hover:border-primary/40 transition-all">
-            <div className="flex justify-between items-start">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Failure Rate</span>
-              <div className="p-1.5 rounded-lg bg-rose-500/10 text-rose-500">
-                <ShieldAlert className="h-4 w-4" />
-              </div>
-            </div>
-            <div className="mt-4">
-              <h3 className="text-2xl font-black text-foreground tracking-tight">{hasSends ? `${failureRate}%` : '—'}</h3>
-              <div className="flex items-center gap-1.5 mt-1">
-                <span className={`h-1.5 w-1.5 rounded-full ${failureLevel === 'high' ? 'bg-rose-500' : failureLevel === 'medium' ? 'bg-amber-500' : 'bg-emerald-500'}`} />
-                <span className="text-[10px] text-muted-foreground font-semibold">{!hasSends ? 'No sends yet today' : failureLevel === 'high' ? 'High — check senders' : failureLevel === 'medium' ? 'Watch closely' : 'Low'}</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Total Opens */}
-          <div className="glass-card flex flex-col justify-between p-4 rounded-xl border border-border relative overflow-hidden group hover:border-primary/40 transition-all animate-in fade-in">
-            <div className="flex justify-between items-start">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Total Opens</span>
-              <div className="p-1.5 rounded-lg bg-indigo-500/10 text-indigo-500">
-                <Mail className="h-4 w-4" />
-              </div>
-            </div>
-            <div className="mt-4">
-              <h3 className="text-2xl font-black text-foreground tracking-tight">{serverData?.stats.opens ?? 0}</h3>
-              <div className="flex items-center gap-1 mt-1 text-[10px] text-indigo-400 font-semibold font-mono">
-                <span>CTR opens logged</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Total Clicks */}
-          <div className="glass-card flex flex-col justify-between p-4 rounded-xl border border-border relative overflow-hidden group hover:border-primary/40 transition-all animate-in fade-in">
-            <div className="flex justify-between items-start">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Total Clicks</span>
-              <div className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-500">
-                <TrendingUp className="h-4 w-4" />
-              </div>
-            </div>
-            <div className="mt-4">
-              <h3 className="text-2xl font-black text-foreground tracking-tight">{serverData?.stats.clicks ?? 0}</h3>
-              <div className="flex items-center gap-1 mt-1 text-[10px] text-emerald-400 font-semibold font-mono">
-                <span>Outbound link clicks</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Chart Area */}
-        <Card className="border-border/80 bg-card">
-          <CardHeader className="pb-3 flex flex-row items-center justify-between">
-            <div>
-              <CardTitle className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Daily Performance</CardTitle>
-            </div>
-            <div className="flex items-center gap-4 text-[10px] font-semibold text-muted-foreground">
-              <div className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-indigo-500" />
-                <span>Delivered</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-rose-500" />
-                <span>Failed</span>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent>
-            {/* Custom SVG Mini Bar Chart */}
-            <div className="h-40 w-full flex items-end justify-between gap-1 pt-6 pb-2 border-b border-border/40">
-              {[24, 45, 12, 38, 70, 52, 90, 65, 40, 85, 110, todaySent].map((val, idx) => {
-                const max = 120;
-                const pct = Math.max(10, Math.min(100, (val / max) * 100));
-                const failPct = idx % 4 === 0 ? 5 : 0; // Simulated failures
-                return (
-                  <div key={idx} className="flex-1 flex flex-col justify-end h-full group relative">
-                    {/* Tooltip */}
-                    <div className="absolute -top-8 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-slate-900 border border-slate-800 rounded text-[9px] font-bold text-white opacity-0 group-hover:opacity-100 transition-opacity z-20 pointer-events-none whitespace-nowrap shadow-md">
-                      Sent: {val} (Fail: {failPct > 0 ? 1 : 0})
-                    </div>
-                    {/* Bar */}
-                    <div className="w-full flex flex-col rounded-t-sm overflow-hidden">
-                      <div className="bg-rose-500/80 w-full transition-all duration-500" style={{ height: `${failPct}%` }} />
-                      <div className="bg-indigo-500/80 group-hover:bg-indigo-400 w-full transition-all duration-500" style={{ height: `${pct}%` }} />
-                    </div>
-                    {/* Day label */}
-                    <span className="text-[9px] text-muted-foreground/50 text-center mt-2 group-hover:text-foreground transition-colors font-mono">
-                      H{idx + 1}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Campaign Progress Table & Live Dispatch Monitor */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Campaign Table (Span 2) */}
-          <div className="lg:col-span-2 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5">
-                <BarChart3 className="h-4 w-4 text-primary" /> Active Outbound Campaigns
-              </h2>
-            </div>
-            
-            <Card className="border-border/60 bg-card overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-border/40 text-[10px] font-bold text-muted-foreground uppercase bg-muted/20">
-                      <th className="p-3">Campaign Name</th>
-                      <th className="p-3">Status</th>
-                      <th className="p-3 text-right">Outreach</th>
-                      <th className="p-3 text-right">Opens</th>
-                      <th className="p-3 text-right">Clicks</th>
-                      <th className="p-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/20 text-xs">
-                    {!serverData?.campaigns || serverData.campaigns.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="p-8 text-center text-muted-foreground">
-                          No active outreach campaigns found.
-                        </td>
-                      </tr>
-                    ) : (
-                      serverData.campaigns.map(c => {
-                        const pct = c.total_contacts > 0 ? Math.round((c.sent_count / c.total_contacts) * 100) : 0;
-                        const sentCount = c.sent_count || 0;
-                        const opens = c.total_opens || 0;
-                        const clicks = c.total_clicks || 0;
-                        const openRate = sentCount > 0 ? ((opens / sentCount) * 100).toFixed(1) : '0.0';
-                        const clickRate = sentCount > 0 ? ((clicks / sentCount) * 100).toFixed(1) : '0.0';
-                        return (
-                          <tr key={c.id} className="hover:bg-muted/10 transition-colors">
-                            <td className="p-3 font-semibold text-foreground max-w-[150px] truncate">
-                              <div>{c.name}</div>
-                              <div className="text-[9px] text-muted-foreground font-mono truncate mt-0.5">
-                                Sub: {c.subject}
-                              </div>
-                            </td>
-                            <td className="p-3">{getStatusBadge(c.status)}</td>
-                            <td className="p-3 text-right">
-                              <div className="font-semibold text-foreground">{c.sent_count} / {c.total_contacts}</div>
-                              <div className="w-20 bg-muted h-1 rounded-full overflow-hidden ml-auto mt-1">
-                                <div className="bg-gradient-to-r from-primary to-indigo-400 h-full transition-all duration-300" style={{ width: `${pct}%` }} />
-                              </div>
-                            </td>
-                            <td className="p-3 text-right">
-                              <div className="font-semibold text-foreground">{opens}</div>
-                              <div className="text-[10px] text-indigo-400 font-semibold">{openRate}%</div>
-                            </td>
-                            <td className="p-3 text-right">
-                              <div className="font-semibold text-foreground">{clicks}</div>
-                              <div className="text-[10px] text-emerald-400 font-semibold">{clickRate}%</div>
-                            </td>
-                            <td className="p-3 text-right">
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                onClick={() => handleToggleCampaign(c.id, c.status)}
-                                className="h-7 w-7 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground"
-                                title={c.status === 'sending' ? 'Pause Campaign' : 'Resume Campaign'}
-                              >
-                                {c.status === 'sending' ? (
-                                  <Pause className="h-3.5 w-3.5" />
-                                ) : (
-                                  <Play className="h-3.5 w-3.5" />
-                                )}
-                              </Button>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
-          </div>
-
-          {/* Live Dispatch Monitor */}
-          <div className="space-y-3">
-            <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5">
-              <RotateCw className="h-4 w-4 text-primary animate-pulse" /> Dispatch Monitor
-            </h2>
-            <Card className="border-border/60 bg-card overflow-hidden">
-              <div className="p-0 max-h-[310px] overflow-y-auto divide-y divide-border/20">
-                {!serverData?.queue || serverData.queue.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-muted-foreground">
-                    Dispatch queue is currently idle.
-                  </div>
-                ) : (
-                  serverData.queue.map(item => (
-                    <div key={item.id} className="p-3 flex items-center justify-between text-xs hover:bg-muted/10 transition-colors">
-                      <div className="flex items-center gap-2 truncate">
-                        <span className="shrink-0">
-                          {item.status.toLowerCase() === 'sent' ? (
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-                          ) : item.status.toLowerCase() === 'failed' ? (
-                            <XCircle className="h-3.5 w-3.5 text-rose-500" />
-                          ) : (
-                            <Clock className="h-3.5 w-3.5 text-amber-500" />
-                          )}
-                        </span>
-                        <div className="truncate">
-                          <p className="font-semibold text-foreground truncate">{item.recipient_email}</p>
-                          <p className="text-[9px] text-muted-foreground truncate font-mono mt-0.5">
-                            {item.account_email || 'System'}
-                          </p>
-                        </div>
-                      </div>
-                      <span className={`text-[9px] font-bold uppercase ${
-                        item.status.toLowerCase() === 'sent' 
-                          ? 'text-emerald-500' 
-                          : item.status.toLowerCase() === 'failed' 
-                            ? 'text-rose-500' 
-                            : 'text-amber-500'
-                      }`}>
-                        {item.status}
-                      </span>
-                    </div>
-                  ))
-                )}
-              </div>
-            </Card>
-          </div>
-        </div>
-
-        {/* Warm-up Accounts Grid Section */}
-        <div className="space-y-3">
-          <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5">
-            <Flame className="h-4 w-4 text-primary" /> Active Warm-up Accounts
-          </h2>
-
-          {loading ? (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {[1, 2, 3].map(i => (
-                <div key={i} className="h-28 rounded-xl bg-card border border-border animate-pulse" />
-              ))}
-            </div>
-          ) : accounts.length === 0 ? (
-            <Card className="p-8 text-center border-border bg-card">
-              <Mail className="h-8 w-8 text-muted-foreground/50 mx-auto mb-2" />
-              <p className="text-xs text-muted-foreground">No warm-up accounts linked to Peak Xender.</p>
-            </Card>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {accounts.map(acc => {
-                // Generate a stable warm-up progress score based on account ID
-                const warmUpProgress = Math.min(100, Math.max(75, 80 + (acc.id * 4) % 21));
-                const isPaused = acc.status === 'paused';
-                return (
-                  <div 
-                    key={acc.id}
-                    className={`glass-card p-4 rounded-xl border transition-all duration-300 relative ${
-                      isPaused 
-                        ? 'border-border opacity-70' 
-                        : 'border-border hover:border-primary/40'
-                    }`}
-                  >
-                    <div className="flex justify-between items-start">
-                      <div className="flex items-center gap-2">
-                        <div className="h-7 w-7 rounded-full bg-primary/10 flex items-center justify-center text-primary shrink-0">
-                          <Mail className="h-4 w-4" />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-foreground truncate">{acc.display_name || 'Sender ID'}</p>
-                          <p className="text-[10px] text-muted-foreground truncate">{acc.email}</p>
-                        </div>
-                      </div>
-                      <Badge className={`text-[9px] font-bold px-1.5 h-4.5 border uppercase ${
-                        isPaused
-                          ? 'bg-amber-500/10 text-amber-500 border-amber-500/20'
-                          : 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20'
-                      }`}>
-                        {acc.status}
-                      </Badge>
-                    </div>
-
-                    <div className="mt-4 space-y-2">
-                      <div className="flex justify-between items-center text-[10px]">
-                        <span className="text-muted-foreground">Warm-up Score:</span>
-                        <span className="font-bold text-foreground">{warmUpProgress}%</span>
-                      </div>
-                      <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
-                        <div 
-                          className={`h-full rounded-full transition-all duration-500 ${
-                            isPaused ? 'bg-muted-foreground/50' : 'bg-gradient-to-r from-primary to-indigo-400'
-                          }`} 
-                          style={{ width: `${warmUpProgress}%` }} 
-                        />
-                      </div>
-                      <div className="flex justify-between text-[9px] text-muted-foreground/85 pt-1">
-                        <span>Today sends: {acc.daily_sent} / 250</span>
-                        <span>SMTP secure</span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        {data && chosen.length === 0 && (
+          <EmptyState icon={SlidersHorizontal} title="Every section is turned off" description="Choose what you want to see here." action={<Button asChild variant="outline"><Link to="/settings/layout">Edit layout</Link></Button>} />
+        )}
+        {data && chosen.length > 0 && (
+          <Button asChild variant="ghost" className="w-full text-muted-foreground sm:hidden">
+            <Link to="/settings/layout"><SlidersHorizontal /> Edit layout</Link>
+          </Button>
+        )}
       </div>
     </AppShell>
   );

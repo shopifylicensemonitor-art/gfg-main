@@ -4,6 +4,8 @@
 <head>
 <meta name="google-site-verification" content="dccIXBknxGadoTe5IqFadZtFriqlSanPeRizyHPZDlc" />
   <meta charset="UTF-8" />
+  <!-- Dark is the default: set it before anything paints so there is no white flash. -->
+  <script>try{var t=localStorage.getItem('bulk-email-theme');if(t==='system')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';if(t!=='light')document.documentElement.classList.add('dark')}catch(e){document.documentElement.classList.add('dark')}</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <!-- Google Fonts: Inter (UI) + Fira Code (Monospace Metrics) -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -28,17 +30,18 @@
   <meta name="twitter:description" content="Peak Xender is an automated email outreach and campaign management platform." />
   <meta name="twitter:image" content="https://send.peakconix.site/logo-light.jpg" />
 
-  <link rel="icon" type="image/png" href="/logo-light.jpg" />
+  <link rel="icon" type="image/png" href="/icon-192.png" />
   <link rel="manifest" href="/manifest.json" />
-  <meta name="theme-color" content="#6366f1" />
+  <meta name="theme-color" content="#04060b" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="apple-touch-icon" href="/logo-light.jpg" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
   <meta name="google-site-verification" content="f_hfBJEaDqn--6VYu9Aj7eRhWpiRISrw6jEWDDqVdjo" />
 </head>
 
-<body>
-  <a href="#main-content" class="sr-only focus:not-sr-only skip-link">Skip to main content</a>
+<!-- Microsoft Clarity must not see contacts, emails or replies: it gets no text at all, except on public pages that opt out with data-clarity-unmask. -->
+<body data-clarity-mask="true">
+  <a href="#main-content" class="skip-link">Skip to main content</a>
   <div id="root"></div>
   <script type="module" src="/src/main.tsx"></script>
   <script>

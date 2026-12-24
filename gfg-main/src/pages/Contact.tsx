@@ -1,12 +1,11 @@
 import { Button } from "@/components/ui/button";
-import { Link } from "react-router-dom";
-import { ArrowLeft, Mail, MessageCircle, Send, Sparkles, Instagram, Facebook } from "lucide-react";
+import { Mail, MessageCircle, Send, Sparkles, Instagram, Facebook } from "lucide-react";
 import { SEO } from "@/components/SEO";
-import { AppShell } from "@/components/AppShell";
+import { PageFrame, BackToDashboard } from "@/components/public/PageFrame";
 
 export default function Contact() {
   return (
-    <AppShell>
+    <PageFrame>
       <SEO
         title="Contact Support - Direct Feedback & Custom Coding"
         description="Get in touch with the Peak Xender team. Reach out via email support or direct WhatsApp chat for rapid feedback, business integrations, custom development, or general inquiries."
@@ -37,14 +36,9 @@ export default function Contact() {
           ]
         }}
       />
-      <div className="p-4 sm:p-8">
+      <div>
         <div className="mx-auto max-w-3xl space-y-10">
-              <Link to="/send">
-                <Button variant="ghost" className="pl-0 hover:pl-2 transition-all text-muted-foreground hover:text-foreground cursor-pointer">
-                  <ArrowLeft className="mr-2 h-4 w-4" />
-                  Back to Dashboard
-                </Button>
-              </Link>
+              <BackToDashboard />
  
               <div className="space-y-4">
                 <h1 className="text-4xl font-black tracking-tighter">Contact Us</h1>
@@ -137,6 +131,6 @@ export default function Contact() {
               </div>
             </div>
           </div>
-    </AppShell>
+    </PageFrame>
   );
 }

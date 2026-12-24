@@ -8,7 +8,7 @@ const CLEAN_BODY =
 
 describe('checkSpam', () => {
   it('rates a plain, personal email as good', () => {
-    const r = checkSpam('Wholesale orders at {{company}}', CLEAN_BODY, 'plain version');
+    const r = checkSpam('Wholesale orders at {{company}}', CLEAN_BODY);
     expect(r.rating).toBe('good');
     expect(r.issues.filter(i => i.severity === 'high')).toHaveLength(0);
   });
@@ -22,16 +22,22 @@ describe('checkSpam', () => {
   });
 
   it('does not treat placeholders or spintax as problems, but catches broken braces', () => {
-    const ok = checkSpam('{Hi|Hello} {{name}}', CLEAN_BODY, 'x');
+    const ok = checkSpam('{Hi|Hello} {{name}}', CLEAN_BODY);
     expect(ok.issues.map(i => i.id)).not.toContain('spintax-broken');
-    const broken = checkSpam('{Hi|Hello {{name}}', CLEAN_BODY, 'x');
+    const broken = checkSpam('{Hi|Hello {{name}}', CLEAN_BODY);
     expect(broken.issues.map(i => i.id)).toContain('spintax-broken');
   });
 
   it('flags link shorteners and fake reply prefixes', () => {
-    const r = checkSpam('Re: our chat', CLEAN_BODY.replace('</p>', ' https://bit.ly/abc</p>'), 'x');
+    const r = checkSpam('Re: our chat', CLEAN_BODY.replace('</p>', ' https://bit.ly/abc</p>'));
     const ids = r.issues.map(i => i.id);
     expect(ids).toContain('links-shortener');
     expect(ids).toContain('subject-fake-reply');
+  });
+
+  it('lets a follow-up be a short reply', () => {
+    const body = '<p>Did you see my last email?</p><p><a href="{{unsubscribe_link}}">Stop these</a></p>';
+    expect(checkSpam('Re: Wholesale orders', body, { reply: true }).issues).toEqual([]);
+    expect(checkSpam('Re: Wholesale orders', body).issues.map(i => i.id)).toEqual(['subject-fake-reply', 'body-short']);
   });
 });

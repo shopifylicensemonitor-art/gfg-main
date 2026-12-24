@@ -12,7 +12,7 @@ const express = require('express');
 const router = express.Router();
 const { getDb } = require('../db');
 const logger = require('../logger');
-const { verifyUnsubscribeToken } = require('../lib/unsubscribe');
+const { verifyUnsubscribeToken, optOut } = require('../lib/unsubscribe');
 
 function page(title, text, extra = '') {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -21,26 +21,37 @@ function page(title, text, extra = '') {
 <body><div class="c"><h2>${title}</h2><p>${text}</p>${extra}</div></body></html>`;
 }
 
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/** The sender's company name (Settings → General), if they set one. */
+async function companyFor(queueId) {
+  try {
+    const db = await getDb();
+    const row = await db.prepare(`SELECT s.value FROM queue q JOIN user_settings s ON s.user_id = q.user_id AND s.key = 'COMPANY_NAME' WHERE q.id = ?`).get(queueId);
+    const name = row && String(row.value || '').trim();
+    return name ? escapeHtml(name.slice(0, 80)) : '';
+  } catch (_) {
+    return '';
+  }
+}
+
+/** Opts out whoever got this email. Resolves to their address, or null if we don't know the email. */
 async function recordUnsubscribe(id, source) {
   const db = await getDb();
-  const item = await db.prepare('SELECT recipient_email, campaign_id FROM queue WHERE id = ?').get(id);
-  if (!item || !item.recipient_email) return null;
-  const email = String(item.recipient_email).toLowerCase();
-  const exists = await db.prepare('SELECT email FROM unsubscribes WHERE email = ?').get(email);
-  if (!exists) await db.prepare('INSERT INTO unsubscribes (email, source) VALUES (?, ?)').run(email, source);
-  await db.prepare("UPDATE campaign_recipients SET status = 'unsubscribed' WHERE LOWER(recipient_email) = ?").run(email);
-  await db.prepare("DELETE FROM queue WHERE LOWER(recipient_email) = ? AND status = 'pending'").run(email);
-  return email;
+  const item = await db.prepare('SELECT recipient_email, user_id FROM queue WHERE id = ?').get(id);
+  if (!item || !item.recipient_email || !item.user_id) return null;
+  return optOut(db, item.user_id, item.recipient_email, source);
 }
 
 /** Unsubscribe page: GET only shows a button, so link scanners cannot unsubscribe people. */
-router.get('/unsubscribe/:id', (req, res) => {
+router.get('/unsubscribe/:id', async (req, res) => {
   const { id } = req.params;
   if (!verifyUnsubscribeToken(id, req.query.t)) {
     return res.status(400).send(page('Link not valid', 'This unsubscribe link is invalid or incomplete.'));
   }
   const action = `${req.baseUrl}/unsubscribe/${encodeURIComponent(id)}?t=${encodeURIComponent(req.query.t)}`;
-  res.send(page('Unsubscribe', 'Stop receiving these emails?',
+  const company = await companyFor(id);
+  res.send(page('Unsubscribe', company ? `Stop receiving emails from ${company}?` : 'Stop receiving these emails?',
     `<form method="POST" action="${action}"><button type="submit">Unsubscribe</button></form>`));
 });
 
@@ -53,7 +64,8 @@ router.post('/unsubscribe/:id', async (req, res) => {
   try {
     const email = await recordUnsubscribe(id, req.body && req.body['List-Unsubscribe'] ? 'one-click' : 'link');
     if (!email) return res.status(404).send(page('Not found', 'We could not find this email.'));
-    res.send(page('Unsubscribed', 'You will not receive further emails from this sender.'));
+    const company = await companyFor(id);
+    res.send(page('Unsubscribed', company ? `You will not receive further emails from ${company}.` : 'You will not receive further emails from this sender.'));
   } catch (err) {
     logger.error({ err, queueItemId: id }, 'Unsubscribe failed');
     res.status(500).send(page('Something went wrong', 'Please try again later.'));
@@ -95,12 +107,23 @@ router.get('/click/:id', async (req, res) => {
     return res.status(400).send('Invalid redirect URL. Only http and https URLs are allowed.');
   }
 
+  // Only redirect to a link that really was in this email. Otherwise anyone
+  // could use this address to send people to any website (spam and phishing
+  // like to hide behind a trusted domain).
+  let item;
   try {
     const db = await getDb();
-    await db.prepare('UPDATE queue SET clicks_count = clicks_count + 1 WHERE id = ?').run(id);
+    item = await db.prepare('SELECT final_body FROM queue WHERE id = ?').get(id);
+    if (item && String(item.final_body || '').includes(encodeURIComponent(url))) {
+      await db.prepare('UPDATE queue SET clicks_count = clicks_count + 1 WHERE id = ?').run(id);
+    } else {
+      item = null;
+    }
   } catch (err) {
-    logger.error({ err, queueItemId: id, url }, 'Error registering click on queue item');
+    logger.error({ err, queueItemId: id }, 'Error registering click on queue item');
+    item = null;
   }
+  if (!item) return res.status(404).send(page('Link not found', 'This link is not valid.'));
 
   res.redirect(url);
 });

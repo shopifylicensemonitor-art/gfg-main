@@ -5,9 +5,11 @@ import { SEO } from '@/components/SEO';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from '@/hooks/use-toast';
-import { Mail, Plus, Trash2, RefreshCw, Play, Pause, User, Sparkles, CheckCircle2, AlertTriangle, Info, Server } from 'lucide-react';
+import { Mail, Plus, Trash2, RefreshCw, Play, Pause, User, Sparkles, CheckCircle2, AlertTriangle, Info, Server, Gauge } from 'lucide-react';
+import { SendingPaceDialog } from '@/components/SendingPaceDialog';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { PageHeading, StatCard } from '@/components/PageHeader';
 
 interface AccountsProps {
   requirePin?: (label: string, action: () => void) => void;
@@ -21,10 +23,17 @@ function apiOrigin(): string {
   }
 }
 
+/** 90 -> "1.5 min", 45 -> "45 s" */
+function formatGap(seconds?: number): string {
+  const s = seconds ?? 0;
+  return s >= 60 ? `${Math.round((s / 60) * 10) / 10} min` : `${s} s`;
+}
+
 export default function Accounts({ requirePin }: AccountsProps) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [editingName, setEditingName] = useState<Record<number, string>>({});
+  const [pacingAccount, setPacingAccount] = useState<Account | null>(null);
   const [savingNameId, setSavingNameId] = useState<number | null>(null);
 
   // SMTP Form State
@@ -328,14 +337,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
       />
       <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <h1 className="text-2xl font-black tracking-tight text-foreground sm:text-3xl flex items-center gap-2">
-                Sender Accounts Rotation
-              </h1>
-              <p className="text-xs text-muted-foreground sm:text-sm">
-                Connect and manage multiple Gmail and custom SMTP accounts to distribute sending volumes.
-              </p>
-            </div>
+            <PageHeading description="Connect Gmail or SMTP mailboxes and set each one's daily limit and pace." />
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 onClick={handleConnect}
@@ -357,37 +359,27 @@ export default function Accounts({ requirePin }: AccountsProps) {
             </div>
           </div>
 
-          {/* Aggregate Quota Metrics */}
+          {/* Totals */}
           <div className="grid grid-cols-3 gap-3">
-            <Card className="glass-card border-border/10">
-              <CardContent className="p-4 text-center space-y-1">
-                <span className="text-2xl sm:text-3xl font-black tracking-tight text-foreground">{accounts.length}</span>
-                <p className="text-[10px] sm:text-xs font-bold text-muted-foreground uppercase tracking-widest">Total Accounts</p>
-              </CardContent>
-            </Card>
-            <Card className="glass-card border-border/10">
-              <CardContent className="p-4 text-center space-y-1">
-                <span className="text-2xl sm:text-3xl font-black tracking-tight text-primary">{activeCount}</span>
-                <p className="text-[10px] sm:text-xs font-bold text-muted-foreground uppercase tracking-widest">Active Rotation</p>
-              </CardContent>
-            </Card>
-            <Card className="glass-card border-border/10">
-              <CardContent className="p-4 text-center space-y-1">
-                <span className="text-2xl sm:text-3xl font-black tracking-tight text-foreground">{totalSentToday}</span>
-                <p className="text-[10px] sm:text-xs font-bold text-muted-foreground uppercase tracking-widest">Total Sent Today</p>
-              </CardContent>
-            </Card>
+            <StatCard label="Mailboxes" value={accounts.length} icon={Mail} />
+            <StatCard label="Sending" value={activeCount} hint={accounts.length - activeCount ? `${accounts.length - activeCount} paused` : 'All active'} icon={Play} tone="good" />
+            <StatCard
+              label="Sent today"
+              value={totalSentToday}
+              hint={`of ${accounts.filter(a => a.status === 'active').reduce((n, a) => n + (a.today_limit ?? a.daily_limit ?? 450), 0)} allowed`}
+              icon={Gauge}
+            />
           </div>
 
           {/* Info Banner */}
-          <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 flex gap-3 text-xs text-primary leading-relaxed shadow-sm">
-            <Info className="h-5 w-5 shrink-0 text-primary mt-0.5" />
+          <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 flex gap-3 text-xs text-foreground leading-relaxed shadow-sm">
+            <Info className="h-5 w-5 shrink-0 text-link mt-0.5" />
             <div className="space-y-1.5">
-              <p className="font-bold">Automated Round-Robin Sending Mechanics</p>
+              <p className="font-bold">How sending is shared</p>
               <p>
-                Outgoing emails are automatically load-balanced across all <strong>active</strong> senders. 
-                Gmail accounts have a strict sending limit: 500 emails/day for free Gmail accounts, and 2,000/day for Google Workspace. 
-                Pause accounts to preserve sender reputation, or reset counters manually if desired.
+                Campaign emails take turns across all <strong>active</strong> mailboxes. Each mailbox follows its own pace:
+                a gradual ramp-up while it is new, a random gap between emails, and its daily limit
+                (Gmail allows about 500 a day; Google Workspace about 2,000). Use <strong>Pace</strong> on a mailbox to change these.
               </p>
             </div>
           </div>
@@ -440,12 +432,21 @@ export default function Accounts({ requirePin }: AccountsProps) {
                           {acct.last_reset ? ` · Reset: ${new Date(acct.last_reset).toLocaleDateString()}` : ''}
                           {acct.type === 'smtp' && ` · SMTP: ${acct.smtp_host}:${acct.smtp_port}`}
                         </p>
+                        <p className="text-[10px] text-muted-foreground flex items-center gap-1">
+                          <Gauge className="h-3 w-3" />
+                          Today's limit {acct.today_limit ?? acct.daily_limit ?? 450}
+                          {acct.ramping && acct.ramp_day
+                            ? ` of ${acct.daily_limit} · ramp day ${acct.ramp_day} of ${acct.ramp_days}`
+                            : ''}
+                          {` · ${acct.min_gap_seconds === acct.max_gap_seconds ? formatGap(acct.min_gap_seconds) : `${formatGap(acct.min_gap_seconds)}–${formatGap(acct.max_gap_seconds)}`} between emails`}
+                        </p>
                         
                         {/* Display Name Input */}
                         <div className="flex items-center gap-1.5">
                           <User className="h-3.5 w-3.5 text-muted-foreground" />
                           <input
                             type="text"
+                            aria-label="Display name"
                             placeholder="Set display name (e.g. Sales Team)"
                             value={editingName[acct.id] || ''}
                             onChange={e => setEditingName({ ...editingName, [acct.id]: e.target.value })}
@@ -473,6 +474,15 @@ export default function Accounts({ requirePin }: AccountsProps) {
 
                     {/* Right: Actions */}
                     <div className="flex flex-wrap items-center gap-2 self-end md:self-center">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setPacingAccount(acct)}
+                        className="h-8 gap-1 rounded-lg text-xs font-semibold"
+                      >
+                        <Gauge className="h-3.5 w-3.5" />
+                        <span>Pace</span>
+                      </Button>
                       <Button
                         size="sm"
                         variant="outline"
@@ -521,6 +531,8 @@ export default function Accounts({ requirePin }: AccountsProps) {
             </CardContent>
           </Card>
       </div>
+
+      <SendingPaceDialog account={pacingAccount} onClose={() => setPacingAccount(null)} onSaved={loadAccounts} />
 
       {/* SMTP Configuration Dialog */}
       <Dialog open={showSmtpModal} onOpenChange={setShowSmtpModal}>

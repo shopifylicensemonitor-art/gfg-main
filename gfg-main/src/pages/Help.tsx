@@ -1,10 +1,10 @@
-import { AppShell } from '@/components/AppShell';
+import { PageFrame, BackToDashboard } from '@/components/public/PageFrame';
 import { SEO } from '@/components/SEO';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
-    ArrowLeft, Zap, Upload, Search, FlaskConical,
+    Zap, Upload, Search, FlaskConical,
     AlertTriangle, HelpCircle, CheckCircle2, XCircle, Clock,
     Download, BarChart3, Keyboard, Shield
 } from 'lucide-react';
@@ -12,7 +12,7 @@ import { Link } from 'react-router-dom';
 
 export default function Help() {
     return (
-        <AppShell>
+        <PageFrame>
             <SEO
                 title="Full Guide & FAQ - Bulk Email Outreach Tips"
                 description="Learn how to master Peak Xender. Read step-by-step guides on bulk email uploads, custom variable replacements, performance optimization, keyboard shortcuts, and FAQs."
@@ -32,7 +32,7 @@ export default function Help() {
                       'name': 'Is my data uploaded to any server?',
                       'acceptedAnswer': {
                         '@type': 'Answer',
-                        'text': 'No. All processing happens 100% client-side. No data ever leaves your machine.'
+                        'text': 'Yes. Your contacts, campaigns and mailboxes are kept in your account on our server, so a campaign carries on while your computer is off. The list you are working on in Quick Send is saved there too. The Privacy Policy says what we keep and how to delete it.'
                       }
                     },
                     {
@@ -72,7 +72,7 @@ export default function Help() {
                       'name': 'How long is analytics data stored?',
                       'acceptedAnswer': {
                         '@type': 'Answer',
-                        'text': 'Daily activity is stored for 37 days (30 days for the monthly view + 7-day buffer). Older data is automatically pruned.'
+                        'text': 'Quick Send keeps its daily counts in your browser for about two months, and the list of emails you opened until you clear it. Campaign results are kept in your account until you delete them.'
                       }
                     },
                     {
@@ -97,12 +97,7 @@ export default function Help() {
             <div className="space-y-10">
                 {/* Back & Title */}
                 <div className="flex flex-col gap-2">
-                    <Link to="/send">
-                        <Button variant="ghost" size="sm" className="w-fit -ml-2 text-muted-foreground hover:text-foreground">
-                            <ArrowLeft className="mr-2 h-4 w-4" />
-                            Back to Dashboard
-                        </Button>
-                    </Link>
+                    <BackToDashboard />
                     <h1 className="text-3xl font-black tracking-tighter sm:text-4xl mt-2">
                         Complete User Guide
                     </h1>
@@ -110,30 +105,19 @@ export default function Help() {
                 </div>
 
                 {/* Quick Navigation */}
-                <nav className="flex flex-wrap gap-2 border-b border-border pb-4">
-                    <a href="#whats-new" className="text-sm text-primary hover:underline">What's New</a>
-                    <span className="text-muted-foreground">•</span>
-                    <a href="#getting-started" className="text-sm text-primary hover:underline">Getting Started</a>
-                    <span className="text-muted-foreground">•</span>
-                    <a href="#personalization" className="text-sm text-primary hover:underline">Personalization</a>
-                    <span className="text-muted-foreground">•</span>
-                    <a href="#search" className="text-sm text-primary hover:underline">Search & Filter</a>
-                    <span className="text-muted-foreground">•</span>
-                    <a href="#file-upload" className="text-sm text-primary hover:underline">File Uploads</a>
-                    <span className="text-muted-foreground">•</span>
-                    <a href="#analytics" className="text-sm text-primary hover:underline">Analytics</a>
-                    <span className="text-muted-foreground">•</span>
-                    <a href="#export" className="text-sm text-primary hover:underline">Export</a>
-                    <span className="text-muted-foreground">•</span>
-                    <a href="#pwa" className="text-sm text-primary hover:underline">Install as App</a>
-                    <span className="text-muted-foreground">•</span>
-                    <a href="#shortcuts" className="text-sm text-primary hover:underline">Shortcuts</a>
-                    <span className="text-muted-foreground">•</span>
-                    <a href="#performance" className="text-sm text-primary hover:underline">Performance</a>
-                    <span className="text-muted-foreground">•</span>
-                    <a href="#troubleshooting" className="text-sm text-primary hover:underline">Troubleshooting</a>
-                    <span className="text-muted-foreground">•</span>
-                    <a href="#faq" className="text-sm text-primary hover:underline">FAQ</a>
+                <nav aria-label="On this page" className="-mx-2 flex flex-wrap border-b border-border pb-4">
+                    <a href="#whats-new" className="inline-flex min-h-[44px] items-center px-2 text-sm text-link hover:underline lg:min-h-0 lg:py-1">What's New</a>
+                    <a href="#getting-started" className="inline-flex min-h-[44px] items-center px-2 text-sm text-link hover:underline lg:min-h-0 lg:py-1">Getting Started</a>
+                    <a href="#personalization" className="inline-flex min-h-[44px] items-center px-2 text-sm text-link hover:underline lg:min-h-0 lg:py-1">Personalization</a>
+                    <a href="#search" className="inline-flex min-h-[44px] items-center px-2 text-sm text-link hover:underline lg:min-h-0 lg:py-1">Search & Filter</a>
+                    <a href="#file-upload" className="inline-flex min-h-[44px] items-center px-2 text-sm text-link hover:underline lg:min-h-0 lg:py-1">File Uploads</a>
+                    <a href="#analytics" className="inline-flex min-h-[44px] items-center px-2 text-sm text-link hover:underline lg:min-h-0 lg:py-1">Analytics</a>
+                    <a href="#export" className="inline-flex min-h-[44px] items-center px-2 text-sm text-link hover:underline lg:min-h-0 lg:py-1">Export</a>
+                    <a href="#pwa" className="inline-flex min-h-[44px] items-center px-2 text-sm text-link hover:underline lg:min-h-0 lg:py-1">Install as App</a>
+                    <a href="#shortcuts" className="inline-flex min-h-[44px] items-center px-2 text-sm text-link hover:underline lg:min-h-0 lg:py-1">Shortcuts</a>
+                    <a href="#performance" className="inline-flex min-h-[44px] items-center px-2 text-sm text-link hover:underline lg:min-h-0 lg:py-1">Performance</a>
+                    <a href="#troubleshooting" className="inline-flex min-h-[44px] items-center px-2 text-sm text-link hover:underline lg:min-h-0 lg:py-1">Troubleshooting</a>
+                    <a href="#faq" className="inline-flex min-h-[44px] items-center px-2 text-sm text-link hover:underline lg:min-h-0 lg:py-1">FAQ</a>
                 </nav>
 
                 {/* What's New in v3.4.0 */}
@@ -337,7 +321,7 @@ export default function Help() {
                                     <p>Donut chart with your top active days and percentage breakdown over 30 days.</p>
                                 </div>
                             </div>
-                            <p className="text-xs text-muted-foreground/70">Analytics data is stored locally for 37 days and automatically pruned.</p>
+                            <p className="text-xs text-muted-foreground/70">These counts are kept in this browser for about two months.</p>
                         </CardContent>
                     </Card>
                 </section>
@@ -460,7 +444,7 @@ export default function Help() {
                                 </div>
                                 <div>
                                     <h4 className="font-bold">Sent status resets</h4>
-                                    <p className="text-muted-foreground">Clearing browser data or using incognito resets all data. Peak Xender stores everything locally.</p>
+                                    <p className="text-muted-foreground">Quick Send keeps its sent marks in this browser, so clearing browser data or using a private window resets them. Campaigns aren't affected.</p>
                                 </div>
                             </div>
                         </CardContent>
@@ -479,7 +463,7 @@ export default function Help() {
                         <CardContent className="pt-4 space-y-4 text-sm">
                             <div>
                                 <h4 className="font-bold">Is my data uploaded to any server?</h4>
-                                <p className="text-muted-foreground">No. All processing happens 100% client-side. No data ever leaves your machine.</p>
+                                <p className="text-muted-foreground">Yes. Your contacts, campaigns and mailboxes are kept in your account on our server, so a campaign carries on while your computer is off. The list you are working on in Quick Send is saved there too. The <Link to="/privacy" className="font-medium text-link hover:underline">Privacy Policy</Link> says what we keep and how to delete it.</p>
                             </div>
                             <div>
                                 <h4 className="font-bold">How is "Sent" status tracked?</h4>
@@ -499,7 +483,7 @@ export default function Help() {
                             </div>
                             <div>
                                 <h4 className="font-bold">How long is analytics data stored?</h4>
-                                <p className="text-muted-foreground">Daily activity is stored for 37 days (30 days for the monthly view + 7-day buffer). Older data is automatically pruned.</p>
+                                <p className="text-muted-foreground">Quick Send keeps its daily counts in your browser for about two months, and the list of emails you opened until you clear it. Campaign results are kept in your account until you delete them.</p>
                             </div>
                             <div>
                                 <h4 className="font-bold">Why were spaces showing as "+" in my emails?</h4>
@@ -520,6 +504,6 @@ export default function Help() {
                     </Button>
                 </div>
             </div>
-        </AppShell>
+        </PageFrame>
     );
 }

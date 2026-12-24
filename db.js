@@ -51,7 +51,7 @@ function createPgAdapter() {
     if (
       /^INSERT\s/i.test(trimmed) &&
       !/RETURNING\s/i.test(trimmed) &&
-      !/INSERT\s+INTO\s+(campaign_recipients|settings|device_states)\b/i.test(trimmed)
+      !/INSERT\s+INTO\s+(campaign_recipients|settings|device_states|user_settings|user_ai_rules|suppressions)\b/i.test(trimmed)
     ) {
       return trimmed.replace(/;?\s*$/, ' RETURNING id');
     }
@@ -179,26 +179,38 @@ function createSqliteAdapter() {
   const os = require('os');
 
   const isServerless = !!(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL);
-  const DB_PATH = isServerless 
-    ? path.join(os.tmpdir(), 'mailflow.db') 
-    : path.join(__dirname, 'mailflow.db');
+  // Tests get their own file: they must never open the database a running
+  // server is using (that once emptied it). SQLITE_PATH overrides both.
+  const underTest = !!process.env.NODE_TEST_CONTEXT;
+  const DB_PATH = process.env.SQLITE_PATH
+    ? path.resolve(process.env.SQLITE_PATH)
+    : underTest
+      ? path.join(os.tmpdir(), `peakx-test-${process.pid}.db`)
+      : isServerless
+        ? path.join(os.tmpdir(), 'mailflow.db')
+        : path.join(__dirname, 'mailflow.db');
   let rawDb = null;
 
   // Debounced async save to avoid blocking the event loop on every write.
   let saveTimer = null;
-  let saveInProgress = null;
+  let lastSave = Promise.resolve();
 
-  async function doSave() {
-    if (!rawDb) return;
-    try {
-      const data = rawDb.export();
-      saveInProgress = fs.promises.writeFile(DB_PATH, Buffer.from(data));
-      await saveInProgress;
-    } catch (err) {
-      console.warn('SQLite disk save skipped (read-only filesystem or serverless context):', err.message);
-    } finally {
-      saveInProgress = null;
-    }
+  // Saves take turns: on a slow disk the next one used to start while this one
+  // was still writing the same temp file.
+  function doSave() {
+    lastSave = lastSave.then(async () => {
+      if (!rawDb) return;
+      try {
+        // Write a temp file, then swap it in. Writing in place empties the file
+        // first, so a crash or kill mid-save used to leave a 0-byte database.
+        const tmpPath = `${DB_PATH}.tmp`;
+        await fs.promises.writeFile(tmpPath, Buffer.from(rawDb.export()));
+        await fs.promises.rename(tmpPath, DB_PATH);
+      } catch (err) {
+        console.warn('SQLite disk save skipped (read-only filesystem or serverless context):', err.message);
+      }
+    });
+    return lastSave;
   }
 
   function scheduleSave(delay = 1000) {
@@ -217,11 +229,9 @@ function createSqliteAdapter() {
       clearTimeout(saveTimer);
       saveTimer = null;
       // ensure one final save
-      await doSave();
+      doSave();
     }
-    if (saveInProgress) {
-      await saveInProgress;
-    }
+    await lastSave;
   }
 
   return (async () => {
@@ -240,14 +250,33 @@ function createSqliteAdapter() {
       }
     });
 
-    if (fs.existsSync(DB_PATH)) {
+    const backupPath = `${DB_PATH}.bak`;
+    const sizeOf = (p) => (fs.existsSync(p) ? fs.statSync(p).size : -1);
+
+    // An empty file is a damaged database, not a new one: keep it aside and
+    // fall back to the last good copy instead of starting over silently.
+    if (sizeOf(DB_PATH) === 0) {
+      const aside = `${DB_PATH}.empty-${Date.now()}`;
+      fs.renameSync(DB_PATH, aside);
+      console.warn(`SQLite file was empty; moved it to ${aside}.`);
+      if (sizeOf(backupPath) > 0) {
+        fs.copyFileSync(backupPath, DB_PATH);
+        console.warn(`Restored the database from ${backupPath}.`);
+      }
+    }
+
+    if (sizeOf(DB_PATH) > 0) {
       const fileBuffer = fs.readFileSync(DB_PATH);
       rawDb = new SQL.Database(fileBuffer);
+      // Last good copy from this start, used if the main file is ever damaged.
+      try { fs.copyFileSync(DB_PATH, backupPath); } catch (err) { console.warn('SQLite backup skipped:', err.message); }
       console.log('SQLite database loaded from disk.');
     } else {
       rawDb = new SQL.Database();
       console.log('New SQLite database created.');
     }
+
+    let lastTransaction = Promise.resolve();
 
     const wrapped = {
       _isPg: false,
@@ -322,24 +351,37 @@ function createSqliteAdapter() {
         };
       },
 
+      // There is one connection, so transactions take turns (a second BEGIN is
+      // an error). Never start one inside another: it would wait for itself.
       transaction(fn) {
-        return async (...args) => {
-          rawDb.run('BEGIN TRANSACTION');
-          try {
-            const result = await fn(wrapped, ...args);
-            rawDb.run('COMMIT');
-            scheduleSave();
-            return result;
-          } catch (err) {
-            rawDb.run('ROLLBACK');
-            throw err;
-          }
+        return (...args) => {
+          const run = lastTransaction.then(async () => {
+            rawDb.run('BEGIN TRANSACTION');
+            try {
+              const result = await fn(wrapped, ...args);
+              rawDb.run('COMMIT');
+              scheduleSave();
+              return result;
+            } catch (err) {
+              rawDb.run('ROLLBACK');
+              throw err;
+            }
+          });
+          lastTransaction = run.catch(() => {});
+          return run;
         };
       },
     };
 
+    /** Save now, and make that the last good copy too. */
+    async function saveWithBackup() {
+      scheduleSave();
+      await flushSave();
+      try { fs.copyFileSync(DB_PATH, backupPath); } catch (err) { console.warn('SQLite backup skipped:', err.message); }
+    }
+
     // Expose flushSave as `save` for compatibility (returns a Promise)
-    return { rawDb, wrapped, save: flushSave };
+    return { rawDb, wrapped, save: flushSave, saveWithBackup };
   })();
 }
 
@@ -404,6 +446,9 @@ const SQLITE_DDL = `
     content_variations TEXT,
     content_mode TEXT DEFAULT 'single',
     send_order TEXT DEFAULT 'series',
+    time_zone TEXT,
+    send_days TEXT,
+    sender_ids TEXT,
     created_at TEXT DEFAULT (datetime('now'))
   );
 
@@ -578,6 +623,10 @@ const PG_DDL = `
     failed_count INTEGER DEFAULT 0,
     content_variations TEXT,
     content_mode TEXT DEFAULT 'single',
+    send_order TEXT DEFAULT 'series',
+    time_zone TEXT,
+    send_days TEXT,
+    sender_ids TEXT,
     created_at TIMESTAMPTZ DEFAULT NOW()
   );
 
@@ -701,6 +750,29 @@ const PG_DDL = `
 // Initialisation
 // ============================================================================
 
+const { applyOwnershipSchema, claimLegacyData } = require('./lib/ownership');
+const { encryptSavedSecrets } = require('./lib/secrets');
+
+/** Give data from before accounts existed to the first admin (runs once). */
+async function runLegacyClaim(db) {
+  try {
+    const result = await claimLegacyData(db);
+    if (result.migrated) console.log('Existing data moved into the admin account', JSON.stringify(result.moved));
+  } catch (err) {
+    console.error('Moving existing data into the admin account failed:', err.message);
+  }
+}
+
+/** Encrypt passwords and keys that aren't yet. Returns how many changed. */
+async function runEncryption(db) {
+  try {
+    return await encryptSavedSecrets(db);
+  } catch (err) {
+    console.error('Encrypting saved passwords and keys failed:', err.message);
+    return 0; // they still work as they are; the next start tries again
+  }
+}
+
 ready = (async () => {
   const forceSqlite = process.env.USE_SQLITE === 'true';
   const hasPgUrl = !!process.env.DATABASE_URL;
@@ -742,6 +814,23 @@ ready = (async () => {
         await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS campaign_step_id INTEGER;");
       } catch (_) {}
       try {
+        await adapter.exec("ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS send_order TEXT DEFAULT 'series';");
+        // Sending days and their time zone, and the mailboxes a campaign may use
+        for (const col of ['time_zone', 'send_days', 'sender_ids']) {
+          await adapter.exec(`ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS ${col} TEXT;`);
+        }
+      } catch (_) {}
+      try {
+        // Follow-up threading: our Message-ID for each send, the Gmail thread, and what it replies to
+        await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS sent_message_id TEXT;");
+        // Sending pace per mailbox: ramp-up and random gaps between sends
+        for (const [col, type] of [['ramp_enabled', 'INTEGER DEFAULT 1'], ['ramp_start', 'INTEGER DEFAULT 20'], ['ramp_days', 'INTEGER DEFAULT 21'], ['ramp_started_at', 'TEXT'], ['min_gap_seconds', 'INTEGER DEFAULT 60'], ['max_gap_seconds', 'INTEGER DEFAULT 180'], ['next_send_at', 'TEXT']]) {
+          await adapter.exec(`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS ${col} ${type};`);
+        }
+        await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS thread_id TEXT;");
+        await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS in_reply_to TEXT;");
+      } catch (_) {}
+      try {
         await adapter.exec("ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS message_id TEXT;");
       } catch (_) {}
       try {
@@ -754,6 +843,9 @@ ready = (async () => {
       try {
         await adapter.exec(INDEX_DDL);
       } catch (_) {}
+      await applyOwnershipSchema(adapter, true);
+      await runLegacyClaim(adapter);
+      await runEncryption(adapter);
       console.log('PostgreSQL database initialised successfully.');
       return adapter;
     } catch (err) {
@@ -761,10 +853,19 @@ ready = (async () => {
     }
   }
 
+  // A SaaS keeps every customer's data in one shared Postgres database. On a
+  // live host a SQLite file is private to one server instance and is lost on
+  // restart, so refuse to run there instead of quietly losing data.
+  const isLiveHost = process.env.NODE_ENV === 'production'
+    || !!(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL);
+  if (isLiveHost && process.env.ALLOW_SQLITE_IN_PRODUCTION !== 'true') {
+    throw new Error('DATABASE_URL (PostgreSQL) is required on a live host. Set DATABASE_URL, or ALLOW_SQLITE_IN_PRODUCTION=true for a single-server test.');
+  }
+
   // Fallback to SQLite if Postgres is disabled, unavailable, or misconfigured.
   {
     console.log('Using local SQLite database...');
-    const { wrapped } = await createSqliteAdapter();
+    const { wrapped, saveWithBackup } = await createSqliteAdapter();
     await wrapped.exec(SQLITE_DDL);
     try {
       await wrapped.exec("ALTER TABLE accounts ADD COLUMN daily_limit INTEGER DEFAULT 450;");
@@ -799,12 +900,29 @@ ready = (async () => {
     try {
       await wrapped.exec("ALTER TABLE campaigns ADD COLUMN send_order TEXT DEFAULT 'series';");
     } catch (_) {}
+    // Sending days and their time zone, and the mailboxes a campaign may use
+    for (const col of ['time_zone', 'send_days', 'sender_ids']) {
+      try {
+        await wrapped.exec(`ALTER TABLE campaigns ADD COLUMN ${col} TEXT;`);
+      } catch (_) {}
+    }
     try {
       await wrapped.exec("ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS message_id TEXT;");
     } catch (_) {}
     try {
       await wrapped.exec("ALTER TABLE inbox_messages ADD COLUMN thread_id TEXT;");
     } catch (_) {}
+    // Sending pace per mailbox: ramp-up and random gaps between sends
+    for (const [col, type] of [['ramp_enabled', 'INTEGER DEFAULT 1'], ['ramp_start', 'INTEGER DEFAULT 20'], ['ramp_days', 'INTEGER DEFAULT 21'], ['ramp_started_at', 'TEXT'], ['min_gap_seconds', 'INTEGER DEFAULT 60'], ['max_gap_seconds', 'INTEGER DEFAULT 180'], ['next_send_at', 'TEXT']]) {
+      try {
+        await wrapped.exec(`ALTER TABLE accounts ADD COLUMN ${col} ${type};`);
+      } catch (_) {}
+    }
+    for (const col of ['sent_message_id', 'thread_id', 'in_reply_to']) {
+      try {
+        await wrapped.exec(`ALTER TABLE queue ADD COLUMN ${col} TEXT;`);
+      } catch (_) {}
+    }
     try {
       await wrapped.exec("ALTER TABLE inbox_messages ADD COLUMN rfc_message_id TEXT;");
     } catch (_) {}
@@ -844,6 +962,13 @@ ready = (async () => {
     try {
       await wrapped.exec(INDEX_DDL);
     } catch (_) {}
+    await applyOwnershipSchema(wrapped, false);
+    await runLegacyClaim(wrapped);
+    if (await runEncryption(wrapped)) {
+      // A SQLite file keeps overwritten text until it is rebuilt.
+      await wrapped.exec('VACUUM');
+      await saveWithBackup();
+    }
     console.log('SQLite database initialised successfully.');
     return wrapped;
   }
