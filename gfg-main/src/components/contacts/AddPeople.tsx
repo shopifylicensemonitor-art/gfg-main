@@ -53,6 +53,7 @@ export function AddPeople({ open, onOpenChange, lists, list, onAdded }: AddPeopl
     ? (isAddress(one.email.trim()) ? [{ email: one.email.trim(), fields: one.name.trim() ? { first_name: one.name.trim() } : {} }] : [])
     : found.people.filter((p) => p.ok);
   const bad = found.people.length - found.people.filter((p) => p.ok).length;
+  const unknown = found.unknown?.length ?? 0;
   const target = (to === NEW ? name : to).trim();
   const busy = done !== null;
 
@@ -64,6 +65,7 @@ export function AddPeople({ open, onOpenChange, lists, list, onAdded }: AddPeopl
       if (people.people.length === 0) throw new Error('There are no email addresses in that file. Choose another one, or paste the addresses.');
       setFileName(chosen.name);
       setFound(people);
+      if (people.unknown?.length) setColumnsOpen(true);
       if (!name) setName(chosen.name.replace(/\.[^.]+$/, '').slice(0, 120));
     } catch (e) {
       setError(errorText(e));
@@ -142,6 +144,7 @@ export function AddPeople({ open, onOpenChange, lists, list, onAdded }: AddPeopl
           <div className="flex items-center gap-3 rounded-xl bg-muted/50 px-4 py-3">
             <div role="status" className="min-w-0 flex-1">
               <p className="text-sm font-semibold text-foreground">{count(good.length, 'person', 'people')} found</p>
+              {unknown > 0 && <p className="mt-0.5 text-xs text-foreground">{count(unknown, 'column')} we don’t know. All are kept; say what they are.</p>}
               {(bad > 0 || found.duplicates > 0) && (
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   Left out: {[bad > 0 && count(bad, 'broken address', 'broken addresses'), found.duplicates > 0 && count(found.duplicates, 'duplicate')].filter(Boolean).join(' and ')}
@@ -178,6 +181,7 @@ export function AddPeople({ open, onOpenChange, lists, list, onAdded }: AddPeopl
           onOpenChange={setColumnsOpen}
           table={found.table}
           columns={found.columns}
+          unknown={found.unknown}
           onSave={(columns) => { setFound({ table: found.table, columns, ...peopleIn(found.table!, columns) }); rememberColumns(columns); }}
         />
       )}

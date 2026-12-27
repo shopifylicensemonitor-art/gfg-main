@@ -130,7 +130,17 @@ test('Quick Send never swaps a paused mailbox for another, and can be checked be
   assert.equal(await count(), before, 'nothing is left behind');
 
   const stranger = await call(ann, 'POST', '/api/campaigns/quick-send/test', { ...email, to: 'someone@else.example' });
-  assert.equal(stranger.status, 400, 'a test only goes to yourself');
+  assert.equal(stranger.status, 500, 'it really tries to send (the fake mailbox then refuses)');
+  // To someone else: one real address, nobody who opted out, and 20 a day (one went above).
+  const { resolveTestTarget } = require('../lib/testSend');
+  const box = Number((await db.prepare("INSERT INTO accounts (email, type, status, user_id) VALUES ('ann-test@example.com', 'smtp', 'active', ?)").run(ann.id)).lastInsertRowid);
+  const target = (to) => resolveTestTarget(db, { user: { id: ann.id, email: 'ann@example.com' } }, { to });
+  for (const bad of ['nope', 'a@b.example, c@d.example', 'a@b.example\r\nBcc: c@d.example']) await assert.rejects(target(bad), /complete email address/);
+  await assert.rejects(target('gone@example.com'), /asked not to be emailed/);
+  for (let i = 0; i < 19; i += 1) assert.equal((await target('Someone@Else.example')).to, 'someone@else.example');
+  await assert.rejects(target('someone@else.example'), /20 tests a day/);
+  assert.equal((await target('')).to, 'ann@example.com', 'yourself always works');
+  await db.prepare('DELETE FROM accounts WHERE id = ?').run(box);
   await db.prepare('DELETE FROM accounts WHERE id IN (?, ?)').run(paused, bens);
 });
 
@@ -184,19 +194,19 @@ test('campaign summary counts per step and overall', async () => {
   assert.equal((await call(ben, 'GET', `/api/campaigns/${camp.id}/summary`)).status, 404);
 });
 
-test('test sends only go to your own addresses', async () => {
+test('a test goes to one address, from your own mailbox', async () => {
   const db = await getDb();
   const camp = await db.prepare("SELECT id FROM campaigns WHERE name = 'Skip test'").get();
-  const stranger = await call(ann, 'POST', `/api/campaigns/${camp.id}/test`, { to: 'stranger@example.com' });
+  const stranger = await call(ann, 'POST', `/api/campaigns/${camp.id}/test`, { to: 'stranger@example' });
   assert.equal(stranger.status, 400);
-  assert.match(stranger.body.error, /own address/);
+  assert.match(stranger.body.error, /complete email address/);
   const noStep = await call(ann, 'POST', `/api/campaigns/${camp.id}/test`, { step_number: 9 });
   assert.equal(noStep.status, 400);
   // To yourself it really tries to send (the fake mailbox then refuses).
   const own = await call(ann, 'POST', `/api/campaigns/${camp.id}/test`, {});
   assert.equal(own.status, 500);
   const tpl = await call(ann, 'POST', '/api/templates', { name: 'T', subject: 'S', body_html: '<p>x</p>' });
-  assert.equal((await call(ann, 'POST', `/api/templates/${tpl.body.id}/test`, { to: 'stranger@example.com' })).status, 400);
+  assert.equal((await call(ann, 'POST', `/api/templates/${tpl.body.id}/test`, { to: 'stranger@example' })).status, 400);
   assert.equal((await call(ben, 'POST', `/api/templates/${tpl.body.id}/test`, {})).status, 404);
 });
 

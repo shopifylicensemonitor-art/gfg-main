@@ -390,6 +390,21 @@ export interface AIConfig {
   maskedApiKey?: string;
 }
 
+/** AI settings as typed. An empty key means the saved one, if it's for the same service. */
+export interface AIWanted {
+  provider: string;
+  apiKey: string;
+  baseUrl: string;
+  model: string;
+}
+
+export interface AIModel {
+  id: string;
+  name: string;
+  /** null when the service doesn't say. */
+  free: boolean | null;
+}
+
 export interface AIRules {
   knowledge?: string;
   initial?: string;
@@ -651,7 +666,7 @@ export const api = {
   quickSend: (data: QuickSendData) => apiFetch<LaunchResult>('/api/campaigns/quick-send', { method: 'POST', body: JSON.stringify(data) }),
   /** Who of these people can be emailed, and what's missing. Nothing is saved or sent. */
   reviewQuickSend: (data: QuickSendData) => apiFetch<CampaignReview & { emails: string[] }>('/api/campaigns/quick-send/review', { method: 'POST', body: JSON.stringify(data) }),
-  sendQuickTest: (email: { subject: string; body_html: string; account_id?: number; fields?: unknown }) =>
+  sendQuickTest: (email: { subject: string; body_html: string; account_id?: number; to?: string; fields?: unknown }) =>
     apiFetch<{ success: boolean; to: string; from: string }>('/api/campaigns/quick-send/test', { method: 'POST', body: JSON.stringify(email) }),
   getCampaignForm: (id: number) => apiFetch<CampaignForm>(`/api/campaigns/${id}/form`),
   getCampaignReview: (id: number) => apiFetch<CampaignReview>(`/api/campaigns/${id}/review`),
@@ -827,11 +842,11 @@ export const api = {
 
   // AI Integration
   getAIConfig: () => apiFetch<AIConfig>('/api/ai/config'),
-  saveAIConfig: (data: { provider: string; apiKey: string; baseUrl: string; model: string }) => apiFetch<{ success: boolean; message: string }>('/api/ai/config', {
-    method: 'POST',
-    body: JSON.stringify(data)
-  }),
-  testAIConnection: () => apiFetch<{ success: boolean; response?: string; error?: string }>('/api/ai/test', { method: 'POST' }),
+  saveAIConfig: (wanted: AIWanted) => apiFetch<{ success: boolean; message: string }>('/api/ai/config', { method: 'POST', body: JSON.stringify(wanted) }),
+  /** Tries these settings, saved or not. */
+  testAIConnection: (wanted: AIWanted) => apiFetch<{ success: boolean }>('/api/ai/test', { method: 'POST', body: JSON.stringify(wanted) }),
+  /** What this service offers for writing. */
+  getAIModels: (wanted: Omit<AIWanted, 'model'>) => apiFetch<{ models: AIModel[] }>('/api/ai/models', { method: 'POST', body: JSON.stringify(wanted) }),
   getAIRules: () => apiFetch<AIRules>('/api/ai/rules'),
   saveAIRules: (rules: AIRules) => apiFetch<{ success: boolean; message: string }>('/api/ai/rules', {
     method: 'POST',
@@ -875,8 +890,9 @@ export const api = {
   getInboxMessage: (id: number) => apiFetch<InboxMessageDetail>(`/api/inbox/${id}`),
   syncInbox: () => apiFetch<InboxCheck>('/api/inbox/sync', { method: 'POST' }),
   markInboxRead: (id: number, is_read = true) => apiFetch<{ success: boolean }>(`/api/inbox/${id}/read`, { method: 'POST', body: JSON.stringify({ is_read }) }),
-  replyToInboxMessage: (id: number, replyBody: string) => apiFetch<{ success: boolean; message: string }>(`/api/inbox/${id}/reply`, {
+  /** The answer as text, and with its formatting. */
+  replyToInboxMessage: (id: number, replyBody: string, replyHtml: string) => apiFetch<{ success: boolean; message: string }>(`/api/inbox/${id}/reply`, {
     method: 'POST',
-    body: JSON.stringify({ replyBody })
+    body: JSON.stringify({ replyBody, replyHtml })
   }),
 };

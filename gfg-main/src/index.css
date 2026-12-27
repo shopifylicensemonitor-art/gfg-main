@@ -197,6 +197,73 @@ a, button, input, select, textarea, [contenteditable="true"] { scroll-margin-blo
   --input: 240 2.2% 35.3%;
 }
 
+/* Eye care: paper instead of white, warm brown instead of black, softer words. */
+.eye-care {
+  --background: 41.4 54.7% 89.6%;
+  --foreground: 32 26% 17%;
+  --card: 42 71.4% 94.5%;
+  --card-foreground: 32 26% 17%;
+  --popover: 42 71.4% 94.5%;
+  --popover-foreground: 32 26% 17%;
+  --secondary: 40 40% 83%;
+  --secondary-foreground: 32 26% 17%;
+  --muted: 40 40% 83%;
+  --muted-foreground: 33 20% 31%;
+  --accent: 40 40% 83%;
+  --accent-foreground: 32 26% 17%;
+  --border: 39 30% 77%;
+  --input: 38 24% 66%;
+  --sidebar-background: 41.4 54.7% 89.6%;
+  --sidebar-foreground: 33 20% 31%;
+  --sidebar-accent: 40 40% 83%;
+  --sidebar-accent-foreground: 32 26% 17%;
+  --sidebar-border: 39 30% 77%;
+}
+.dark.eye-care {
+  --background: 33 24% 7%;
+  --foreground: 36 42% 85%;
+  --card: 32 21% 13.5%;
+  --card-foreground: 36 42% 85%;
+  --popover: 32 18% 18%;
+  --popover-foreground: 36 42% 85%;
+  --secondary: 32 18% 18%;
+  --secondary-foreground: 36 42% 85%;
+  --muted: 32 18% 18%;
+  --muted-foreground: 35 20% 68%;
+  --accent: 32 16% 23%;
+  --accent-foreground: 36 42% 85%;
+  --border: 32 15% 24%;
+  --input: 32 14% 32%;
+  --sidebar-background: 33 24% 7%;
+  --sidebar-foreground: 35 20% 68%;
+  --sidebar-accent: 32 21% 13.5%;
+  --sidebar-accent-foreground: 36 42% 85%;
+  --sidebar-border: 32 18% 18%;
+}
+.dark.eye-care .sheet-surface {
+  --background: 32 21% 13.5%;
+  --card: 32 18% 18%;
+  --muted: 32 16% 23%;
+  --border: 32 14% 30%;
+  --input: 32 13% 36%;
+}
+
+/* ── The page behind everything: mountain ridges from the logo, in your colour ── */
+:root { --ridge: 0.13; }
+.dark { --ridge: 0.2; }
+body::after {
+  content: "";
+  position: fixed;
+  inset: auto 0 0;
+  z-index: -1;
+  pointer-events: none;
+  height: min(46vh, 30rem);
+  background: hsl(var(--primary) / var(--ridge));
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 400' preserveAspectRatio='none'%3E%3Cpath opacity='.35' d='M0 400V250L185 151L320 224L521 62L640 237L830 117L960 229L1098 144L1280 226L1475 76L1600 246V400Z'/%3E%3Cpath opacity='.45' d='M0 400V310L91 230L229 301L349 160L457 302L566 186L686 297L807 214L914 292L1015 145L1143 302L1234 181L1371 302L1509 184L1600 306V400Z'/%3E%3Cpath opacity='.6' d='M0 400V365L97 315L160 359L240 304L320 358L420 286L480 357L571 308L640 364L705 310L800 360L887 299L960 352L1017 313L1120 352L1176 291L1280 355L1356 301L1440 362L1543 296L1600 353V400Z'/%3E%3C/svg%3E") bottom center / max(100%, 60rem) 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 400' preserveAspectRatio='none'%3E%3Cpath opacity='.35' d='M0 400V250L185 151L320 224L521 62L640 237L830 117L960 229L1098 144L1280 226L1475 76L1600 246V400Z'/%3E%3Cpath opacity='.45' d='M0 400V310L91 230L229 301L349 160L457 302L566 186L686 297L807 214L914 292L1015 145L1143 302L1234 181L1371 302L1509 184L1600 306V400Z'/%3E%3Cpath opacity='.6' d='M0 400V365L97 315L160 359L240 304L320 358L420 286L480 357L571 308L640 364L705 310L800 360L887 299L960 352L1017 313L1120 352L1176 291L1280 355L1356 301L1440 362L1543 296L1600 353V400Z'/%3E%3C/svg%3E") bottom center / max(100%, 60rem) 100% no-repeat;
+}
+@media print { body::after { display: none; } }
+
 /* ── Scrollbar Styling ──────────────────────────────────── */
 ::-webkit-scrollbar {
   width: 5px;

@@ -30,6 +30,17 @@ describe('reading people', () => {
     expect(readPeople('Email,City\na@shop.com,Lagos', { City: 'niche' }).columns).toEqual({ Email: 'email', City: 'niche' });
   });
 
+  it('never drops a column, and says which ones it doesn’t know', () => {
+    // Same detail twice, a title without Latin letters, a built-in name, and cells past the last title.
+    const found = readPeople('Email,Website,Company,Store name,Shop,名前,Date\na@shop.com,shop.com,Blue Ltd,Blue,Blue shop,Ada,12 May,VIP');
+    expect(found.columns).toEqual({ Email: 'email', Website: 'website', Company: 'company', 'Store name': 'store_name', Shop: 'shop', 名前: 'column_6', Date: 'date_2', Column_8: 'column_8' });
+    expect(Object.values(found.people[0].fields)).toEqual(['shop.com', 'Blue Ltd', 'Blue', 'Blue shop', 'Ada', '12 May', 'VIP']);
+    expect(found.unknown).toEqual(['Website', 'Company', 'Shop', '名前', 'Date', 'Column_8']);
+    // Told once, it doesn't ask again. One left out before is asked about, not dropped.
+    const again = readPeople('Email,City,Size\na@shop.com,Lagos,5', { City: 'city', Size: 'skip' });
+    expect([again.columns, again.unknown]).toEqual([{ Email: 'email', City: 'city', Size: 'size' }, ['Size']]);
+  });
+
   it('reads a table without a title row, and one with two address columns', () => {
     expect(readPeople('ada@shop.com,Ada\ntom@shop.com,Tom').people).toHaveLength(2);
     const { columns } = readPeople('Email,Owner email\na@shop.com,b@shop.com');

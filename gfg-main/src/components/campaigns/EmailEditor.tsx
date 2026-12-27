@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Send } from 'lucide-react';
+import { Copy, Send } from 'lucide-react';
 import type { Account, SamplePerson, Template } from '@/api';
 import { AiMenu } from '@/components/campaigns/AiMenu';
 import type { Email } from '@/components/campaigns/draft';
@@ -12,7 +12,7 @@ import { Button } from '@/components/ui/button';
 import { ConfirmSheet } from '@/components/ui/confirm-sheet';
 import { Input } from '@/components/ui/input';
 import { ToastAction } from '@/components/ui/toast';
-import { toast } from '@/hooks/use-toast';
+import { showError, toast } from '@/hooks/use-toast';
 import { asHtml, cleanHtml, hasText, isSimple } from '@/lib/emailHtml';
 import { placeholdersFor } from '@/lib/personalise';
 import { cn } from '@/lib/utils';
@@ -32,7 +32,7 @@ export interface EmailSetting {
   /** The active mailboxes it goes out from. */
   mailboxes: Account[];
   /** How a test goes out when there is no campaign, as in Quick Send. */
-  sendTest?: (email: { subject: string; body_html: string; account_id: number }) => Promise<{ to: string }>;
+  sendTest?: (email: { subject: string; body_html: string; account_id: number; to?: string }) => Promise<{ to: string }>;
 }
 
 export interface EmailEditorProps {
@@ -91,6 +91,8 @@ export function EmailEditor({ id, title, value, onChange, followUp = 0, shownSub
     onChange(field === code.current ? { body_html: next } : { subject: next });
     requestAnimationFrame(() => field.setSelectionRange(from + put.length, from + put.length));
   };
+
+  const copyCode = () => navigator.clipboard.writeText(value.body_html).then(() => { toast({ title: 'HTML copied' }); }, showError);
 
   const chips = inserts.map((i) => (
     <button
@@ -165,7 +167,10 @@ export function EmailEditor({ id, title, value, onChange, followUp = 0, shownSub
           )}
           {view === 'html' && (
             <>
-              <div className="flex overflow-x-auto border-b border-border px-1.5 py-1 [scrollbar-width:none] md:flex-wrap [&::-webkit-scrollbar]:hidden">{chips}</div>
+              <div className="flex overflow-x-auto border-b border-border px-1.5 py-1 [scrollbar-width:none] md:flex-wrap [&::-webkit-scrollbar]:hidden">
+                <Button type="button" size="sm" variant="ghost" className="h-11 shrink-0 lg:h-9" disabled={!value.body_html} onClick={copyCode}><Copy /> Copy HTML</Button>
+                {chips}
+              </div>
               <textarea
                 ref={code}
                 aria-labelledby={`${id}-message-label`}
@@ -184,7 +189,7 @@ export function EmailEditor({ id, title, value, onChange, followUp = 0, shownSub
       {hasText(value.body_html) && (
         <>
           <SpamCheck subject={shownSubject} html={value.body_html} reply={followUp > 0} />
-          <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => setTesting(true)}><Send /> Send me a test</Button>
+          <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => setTesting(true)}><Send /> Send a test</Button>
         </>
       )}
       <TestEmail open={testing} onOpenChange={setTesting} title={title} subject={shownSubject} html={value.body_html} setting={setting} />

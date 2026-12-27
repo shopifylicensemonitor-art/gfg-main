@@ -22,6 +22,10 @@ export interface Preferences {
   mobile_tabs?: string[];
   density?: Density;
   theme?: ThemePref;
+  /** The main colour, as #rrggbb. */
+  accent?: string;
+  /** Warmer, softer colours. */
+  eye_care?: boolean;
   start_page?: string;
   chart_type?: 'bar' | 'line';
   setup_hidden?: boolean;

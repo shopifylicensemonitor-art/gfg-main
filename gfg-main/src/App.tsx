@@ -5,6 +5,7 @@ import { lazy, Suspense, useEffect, useState, useCallback } from "react";
 import Landing from "./pages/Landing";
 import { initCapacitor, isNativePlatform } from "./lib/capacitor";
 import { navigateToRoute } from "./lib/router";
+import { startKeepingPlace } from "./lib/keepPlace";
 import clarity from "@microsoft/clarity";
 
 // Lazy-load non-critical routes for faster initial load
@@ -82,6 +83,7 @@ function captureLoginToken() {
   window.history.replaceState({}, "", `${path}${query ? `?${query}` : ""}${window.location.hash}`);
 }
 captureLoginToken();
+startKeepingPlace();
 
 const App = () => {
   const requirePin = useCallback((label: string, action: () => void) => {

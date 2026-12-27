@@ -151,12 +151,26 @@ test('a draft can be saved half-finished, and is never sent like that', async ()
   mail.received.length = 0;
   const res = await launch(ann, id);
   assert.equal(res.status, 400);
-  assert.deepEqual(res.body.problems.map((p) => [p.step, p.message]), [['email', 'Add a subject to the first email.'], ['email', 'Write the first email.']]);
+  assert.deepEqual(res.body.problems.map((p) => [p.step, p.message]), [['email', 'Write a subject or a message for the first email.']]);
   assert.deepEqual(mail.received, []);
   // Drafts from an earlier version of the app can hold its stand-in text.
   await db.prepare("UPDATE campaigns SET subject = 'Hi', body_html = '<p>This campaign is ready for editing.</p><p>Replace this placeholder content with your outreach message.</p>' WHERE id = ?").run(id);
   assert.equal((await launch(ann, id)).status, 400);
   assert.equal(await statusOf(id), 'draft');
+});
+
+test('an email goes out without a subject or without a message, and an empty part stays empty', async () => {
+  const ann = await owner();
+  const noSubject = await create(ann, { subject: '', steps: [followUp(2, 'second email')] });
+  assert.equal((await launch(ann, noSubject)).status, 200);
+  await laterOn(noSubject);
+  assert.deepEqual(await wentOut(noSubject), [': first email', ': second email']);
+
+  // Only a subject: neither the follow-up nor version B borrows the first email's text.
+  const noMessage = await create(ann, { steps: [{ ...followUp(2, ''), subject: 'Just this', body_html: '' }] });
+  assert.equal((await launch(ann, noMessage)).status, 200);
+  await laterOn(noMessage);
+  assert.deepEqual(await wentOut(noMessage), ['First: first email', 'Just this: ']);
 });
 
 test('only a draft can be launched: a finished campaign keeps its history and nobody is emailed twice', async () => {
@@ -213,7 +227,7 @@ test('Review shows what Launch then does', async () => {
   const ben = await makeUser();
   const empty = (await call(ben, 'POST', '/api/campaigns', { name: 'Empty', steps: [followUp(2, '')] })).body.id;
   const missing = (await call(ben, 'GET', `/api/campaigns/${empty}/review`)).body.problems;
-  assert.deepEqual(missing.map((p) => p.step), ['basics', 'basics', 'email', 'email', 'followups']);
+  assert.deepEqual(missing.map((p) => p.step), ['basics', 'basics', 'email', 'followups']);
 });
 
 test('a campaign only sends from the mailboxes chosen for it', async () => {
@@ -249,7 +263,7 @@ test('while a campaign is paused, its emails can change but not its people', asy
 
   const form = (await call(ann, 'GET', `/api/campaigns/${id}/form`)).body;
   const save = (changes) => call(ann, 'PUT', `/api/campaigns/${id}`, { ...form, ...changes });
-  for (const [changes, reason] of [[{ steps: [{ ...form.steps[0], body_html: '<p> </p>' }] }, /Follow-up 1 is empty/], [{ body_html: '' }, /Write the first email/]]) {
+  for (const [changes, reason] of [[{ steps: [{ ...form.steps[0], body_html: '<p> </p>' }] }, /Follow-up 1 is empty/], [{ subject: '', body_html: '' }, /Write a subject or a message/]]) {
     const res = await save(changes);
     assert.equal(res.status, 400);
     assert.match(res.body.error, reason);

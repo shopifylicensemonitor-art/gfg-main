@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { ListGroup } from '@/components/ui/list-row';
 import { SkeletonRows } from '@/components/ui/skeleton';
 import type { ChangeQuick } from '@/hooks/useQuickDraft';
+import { hasText } from '@/lib/emailHtml';
 import { count } from '@/lib/format';
 import { fieldLabel } from '@/lib/personalise';
 import type { Person } from '@/lib/quickPeople';
@@ -61,9 +62,13 @@ export function How(props: HowProps) {
       });
     }
   }
+  const edit = <Button size="sm" variant="outline" onClick={() => onStep('message')}>Edit</Button>;
+  const written = hasText(draft.body_html);
+  if (written && !draft.subject.trim()) notes.unshift({ text: 'This email has no subject.', action: edit });
+  if (!written && draft.subject.trim()) notes.unshift({ text: 'This email has no message, only a subject.', action: edit });
   const optOut = /\{\{\s*unsubscribe_link/i.test(draft.body_html);
-  if (app && !optOut) notes.push({ text: 'There’s no way to unsubscribe. Marketing email needs one in the US, UK and EU.', action: <Button size="sm" variant="outline" onClick={() => onStep('message')}>Edit</Button> });
-  if (!app && optOut) notes.push({ text: 'The unsubscribe link only works in emails Peak Xender sends, so it’s left out here. Add a line like “Reply stop and I won’t write again.”', action: <Button size="sm" variant="outline" onClick={() => onStep('message')}>Edit</Button> });
+  if (app && !optOut) notes.push({ text: 'There’s no way to unsubscribe. Marketing email needs one in the US, UK and EU.', action: edit });
+  if (!app && optOut) notes.push({ text: 'The unsubscribe link only works in emails Peak Xender sends, so it’s left out here. Add a line like “Reply stop and I won’t write again.”', action: edit });
 
   if (!app && !draft.mail.brand.trim() && /\{\{?\s*brand\s*\}/i.test(`${draft.subject} ${draft.body_html}`)) notes.push({ text: 'Your message uses {{brand}}, which is empty. Fill it in under “Copies and your name”.' });
 
@@ -147,9 +152,9 @@ export function How(props: HowProps) {
 
       {!app && review && ready.length > 0 && (
         <>
-          <ListGroup>
+          {ready.some((p) => !props.isOpened(p.email)) && <ListGroup>
             <Choice type="checkbox" checked={props.auto} onChange={(e) => props.onAuto(e.target.checked)} title="Open the next one when I come back" detail="After you press Send in your email app and return here" />
-          </ListGroup>
+          </ListGroup>}
           <OpenList people={ready} isOpened={props.isOpened} onOpen={props.onOpen} onUnmark={props.onUnmark} stopped={props.goalReached} />
         </>
       )}

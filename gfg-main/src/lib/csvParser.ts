@@ -102,6 +102,13 @@ export function parseCSV(text: string): ParsedCSV {
     });
   }
 
+  // Cells past the last title are a column too, just without a name.
+  for (const row of dataRows) {
+    for (let idx = rawHeaders.length; idx < row.length; idx++) {
+      if (row[idx]) while (rawHeaders.length <= idx) rawHeaders.push('');
+    }
+  }
+
   // Filter out empty headers and make sure they are unique
   const seenHeaders = new Set<string>();
   const headers = rawHeaders.map((header, idx) => {

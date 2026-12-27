@@ -6,7 +6,7 @@
  *   POST /api/inbox/sync       → look for new replies now
  *   GET  /api/inbox/:id        → one reply in full, with who wrote it and what an answer goes out from
  *   POST /api/inbox/:id/read   → { is_read } (true when left out)
- *   POST /api/inbox/:id/reply  → { replyBody }: answer in the same conversation
+ *   POST /api/inbox/:id/reply  → { replyBody, replyHtml? }: answer in the same conversation
  */
 
 const express = require('express');
@@ -486,6 +486,7 @@ router.post('/:id/read', async (req, res) => {
 router.post('/:id/reply', async (req, res) => {
   const replyBody = String((req.body && req.body.replyBody) || '').trim();
   if (!replyBody) return res.status(400).json({ error: 'Write your answer first.' });
+  const replyHtml = typeof req.body.replyHtml === 'string' ? req.body.replyHtml.trim().slice(0, 500_000) : '';
 
   try {
     const db = await getDb();
@@ -508,7 +509,7 @@ router.post('/:id/reply', async (req, res) => {
     await sendViaAccount(account, {
       to: msg.sender_email,
       subject,
-      html: `<p>${escaped}</p>`,
+      html: replyHtml || `<p>${escaped}</p>`,
       headers,
       threadId: sameGmailAccount ? msg.thread_id : undefined,
     });

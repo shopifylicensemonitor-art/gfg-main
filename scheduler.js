@@ -59,7 +59,8 @@ function getContent(campaign, queueItem) {
     const v = variations[index];
     return {
       subject: v.subject || subject,
-      body_html: v.body_html || body_html,
+      // A version with only a subject goes out like that, not with the first version's message.
+      body_html: v.body_html || (v.subject ? '' : body_html),
     };
   } catch {
     return { subject: subject, body_html: body_html };
@@ -375,9 +376,10 @@ async function processNextItem({ userId = null, campaignId = null } = {}) {
         }
 
         // A follow-up step may leave its subject empty on purpose (it then
-        // replies as "Re: ..."), so only its body falls back to the campaign.
+        // replies as "Re: ..."), or its message when it has a subject.
         const isFollowUpStep = Boolean(item.campaign_step_id) && (item.step_number || 1) > 1;
-        if (!body_html || (!subject && !isFollowUpStep)) {
+        const written = isFollowUpStep && Boolean(subject || body_html);
+        if (!written && (!body_html || !subject)) {
           const contentRes = getContent(item, item);
           if (!subject && !isFollowUpStep) subject = contentRes.subject;
           if (!body_html) body_html = contentRes.body_html;
@@ -385,15 +387,16 @@ async function processNextItem({ userId = null, campaignId = null } = {}) {
 
         // A follow-up with no subject of its own continues the thread as "Re: <previous subject>".
         let previousSubject = '';
+        let prev = null;
         if (item.in_reply_to) {
-          const prev = await db.prepare('SELECT final_subject FROM queue WHERE sent_message_id = ?').get(item.in_reply_to);
+          prev = await db.prepare('SELECT final_subject FROM queue WHERE sent_message_id = ?').get(item.in_reply_to);
           previousSubject = (prev && prev.final_subject) || '';
         }
         const details = { ...parseFields(item.fields), unsubscribe_link: unsubscribeLink(account.email, item.id, publicAddress()) };
         const fill = (text) => personalise(text, item.recipient_email, details, account.display_name);
         const finalSubject = followUpSubject(fill(subject), previousSubject, (item.step_number || 1) > 1)
-          || fill(getContent(item, item).subject);
-        const personalisedBody = fill(body_html);
+          || (prev ? '' : fill(getContent(item, item).subject) || '');
+        const personalisedBody = fill(body_html) || '';
         const finalBody = injectTracking(personalisedBody, item.id);
 
         const email = { subject: finalSubject, html: finalBody, text: htmlToText(personalisedBody) };

@@ -5,17 +5,18 @@ import { SEO } from '@/components/SEO';
 import { EmailBody } from '@/components/campaigns/EmailPreview';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Sheet } from '@/components/ui/sheet';
 import { toast } from '@/hooks/use-toast';
 import { FileText, RefreshCw, Send, CheckCircle, XCircle, AlertCircle, Filter, Calendar } from 'lucide-react';
 import { FilterChips } from '@/components/ui/filter-chips';
 import { PageHeading } from '@/components/PageHeader';
+import { useKept } from '@/lib/keepPlace';
 
 export default function Logs() {
   const [logs, setLogs] = useState<LogItem[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [limit, setLimit] = useState<number>(50);
+  const [statusFilter, setStatusFilter] = useKept<string>('status', 'all');
+  const [limit, setLimit] = useKept<number>('limit', 50);
   const [selectedLog, setSelectedLog] = useState<LogItem | null>(null);
   const [isPreviewOpen, setIsPreviewOpen] = useState<boolean>(false);
 
@@ -117,8 +118,9 @@ export default function Logs() {
                     <tbody className="divide-y divide-border/5">
                       {filteredLogs.map(log => {
                         const isSent = log.status.toLowerCase() === 'sent';
+                        const hasEmail = Boolean(log.final_subject || log.final_body);
                         return (
-                          <tr key={log.id} onClick={log.final_subject ? () => openLog(log) : undefined} className={`hover:bg-muted/5 font-medium transition-colors ${log.final_subject ? 'cursor-pointer' : ''}`}>
+                          <tr key={log.id} onClick={hasEmail ? () => openLog(log) : undefined} className={`hover:bg-muted/5 font-medium transition-colors ${hasEmail ? 'cursor-pointer' : ''}`}>
                             <td className="p-3 text-center">
                               {isSent ? (
                                 <CheckCircle className="h-4.5 w-4.5 text-success mx-auto" />
@@ -147,7 +149,7 @@ export default function Logs() {
                               </span>
                             </td>
                             <td className="p-3 text-center">
-                              {log.final_subject ? (
+                              {hasEmail ? (
                                 <Button
                                   size="icon"
                                   variant="ghost"
@@ -173,52 +175,19 @@ export default function Logs() {
           </Card>
       </div>
 
-      {/* Audit Log Email Preview Modal */}
-      <Dialog open={isPreviewOpen} onOpenChange={setIsPreviewOpen}>
-        <DialogContent className="max-w-3xl bg-background border-border p-6 rounded-2xl animate-in zoom-in-95 duration-200">
-          <DialogHeader className="pb-3 border-b border-border/40">
-            <DialogTitle className="flex items-center gap-2 text-lg font-bold tracking-tight">
-              <FileText className="h-5 w-5 text-primary" />
-              <span>The email that was sent</span>
-            </DialogTitle>
-            <p className="text-xs text-muted-foreground mt-1">
-              Below is the exact email content as rendered and dispatched to the recipient.
-            </p>
-          </DialogHeader>
-
-          {selectedLog && (
-            <div className="space-y-4 pt-4">
-              <div className="border border-border/60 bg-muted/5 rounded-xl overflow-hidden shadow-sm">
-                <div className="px-4 py-2.5 bg-muted/40 border-b border-border/40 grid grid-cols-2 gap-2 text-xs font-mono text-muted-foreground">
-                  <div>
-                    <span className="font-bold text-foreground">To: </span>
-                    <span>{selectedLog.recipient_email}</span>
-                  </div>
-                  <div className="text-right">
-                    <span className="font-bold text-foreground">From: </span>
-                    <span>{selectedLog.sender_email || '—'}</span>
-                  </div>
-                </div>
-
-                <div className="px-4 py-2.5 border-b border-border/20 text-xs font-bold text-foreground">
-                  <span className="text-muted-foreground font-mono mr-2">Subject:</span>
-                  {selectedLog.final_subject}
-                </div>
-
-                {selectedLog.final_body
-                  ? <EmailBody html={selectedLog.final_body} title={`Email to ${selectedLog.recipient_email}`} />
-                  : <p className="p-4 text-xs italic text-muted-foreground">No HTML content recorded.</p>}
-              </div>
-            </div>
-          )}
-
-          <div className="pt-3 border-t border-border/40 flex justify-end">
-            <Button onClick={() => setIsPreviewOpen(false)}>
-              Close
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <Sheet open={isPreviewOpen} onOpenChange={setIsPreviewOpen} title={selectedLog?.final_subject || 'No subject'} className="md:w-[560px]">
+        {selectedLog && (
+          <>
+            <dl className="mb-4 space-y-1 break-words text-sm">
+              <div><dt className="inline text-muted-foreground">To </dt><dd className="inline text-foreground">{selectedLog.recipient_email}</dd></div>
+              {selectedLog.sender_email && <div><dt className="inline text-muted-foreground">From </dt><dd className="inline text-foreground">{selectedLog.sender_email}</dd></div>}
+            </dl>
+            {selectedLog.final_body
+              ? <EmailBody html={selectedLog.final_body} title={`Email to ${selectedLog.recipient_email}`} />
+              : <p className="text-sm text-muted-foreground">This email had no message.</p>}
+          </>
+        )}
+      </Sheet>
     </AppShell>
   );
 }

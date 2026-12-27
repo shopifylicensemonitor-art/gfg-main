@@ -136,17 +136,36 @@ describe('sending from Peak Xender', () => {
   });
 });
 
+describe('an email without a subject or a message', () => {
+  it.each([['subject', { subject: '' }], ['message', { body_html: '' }]])('goes out without a %s, and says so first', async (what, gap) => {
+    on.getDeviceState.mockResolvedValue(saved(gap));
+    open('/send?step=send');
+    await ready('Send to 3 people');
+    expect(screen.getByText(new RegExp(`This email has no ${what}`))).toBeInTheDocument();
+  });
+
+  it('needs one of the two', async () => {
+    on.getDeviceState.mockResolvedValue(saved({ subject: '', body_html: '' }));
+    open('/send?step=send');
+    expect(await screen.findByText('Write a subject or a message.')).toBeInTheDocument();
+  });
+});
+
 describe('opening in my email app', () => {
   it('opens one after the other, written for each person', async () => {
     on.getDeviceState.mockResolvedValue(saved({ way: 'mail', mail: { ...newDraft().mail, brand: 'Brightlane' } }));
     open('/send?step=send');
     fireEvent.click(await ready('Open the first one'));
     expect(opened).toHaveBeenLastCalledWith('mailto:maya@cafe.example?subject=Hello%20Maya&body=Hi%20Maya%2C%20from%20Brightlane');
-    expect(screen.getByText('1 of 3 people opened')).toBeInTheDocument();
+    expect(screen.getByText('2 left to send')).toBeInTheDocument();
+    // Sent ones leave the list, and can be put back.
+    expect(screen.queryByText('maya@cafe.example')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Sent 1/ }));
+    expect(within(screen.getByRole('region', { name: 'Sent' })).getByText('maya@cafe.example')).toBeInTheDocument();
     fireEvent.click(await ready('Open the next one'));
     expect(opened.mock.lastCall![0]).toMatch(/^mailto:tom@gym/);
     fireEvent.click(await ready('Open the email to lena@door.example'));
-    expect(await button('All opened')).toBeDisabled();
+    expect(await button('All sent')).toBeDisabled();
     expect(JSON.parse(localStorage.getItem('peakx-outreach-logs')!)).toHaveLength(3);
     expect(on.quickSend).not.toHaveBeenCalled();
   });
@@ -163,7 +182,7 @@ describe('opening in my email app', () => {
       vi.useRealTimers();
     }
     await click('It didn’t');
-    expect(await screen.findByText('0 of 3 people opened')).toBeInTheDocument();
+    expect(await screen.findByText('3 left to send')).toBeInTheDocument();
   });
 
   it('opens the next one when you come back, and takes it back if the browser stops it', async () => {
@@ -182,7 +201,7 @@ describe('opening in my email app', () => {
     } finally {
       vi.useRealTimers();
     }
-    expect(await screen.findByText('1 of 3 people opened')).toBeInTheDocument();
+    expect(await screen.findByText('2 left to send')).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: /Open the next one when I come back/ })).not.toBeChecked();
   });
 

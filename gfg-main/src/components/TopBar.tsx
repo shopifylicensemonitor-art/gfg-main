@@ -155,7 +155,7 @@ export function TopBar({ onOpenSidebar, onOpenSearch }: TopBarProps) {
 
   return (
     <>
-    <header className="sticky top-0 z-50 flex h-14 lg:h-16 w-full items-center justify-between gap-2 border-b bg-background px-2 transition-colors sm:px-6" style={{ borderColor: scrolled ? 'hsl(var(--border))' : 'transparent' }}>
+    <header className="sticky top-0 z-50 flex h-14 lg:h-16 w-full items-center justify-between gap-2 border-b px-2 transition-colors sm:px-6" style={{ backgroundColor: scrolled ? 'hsl(var(--background))' : 'transparent', borderColor: scrolled ? 'hsl(var(--border))' : 'transparent' }}>
       {/* Left side: Hamburger menu & Search */}
       <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-3">
         <button

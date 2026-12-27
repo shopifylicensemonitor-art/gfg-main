@@ -128,8 +128,9 @@ test('AI keys and rules are per account', async () => {
   await call(ann, 'POST', '/api/ai/rules', { rules: { tone: 'Ann tone' } });
   const benRules = await json(await call(ben, 'GET', '/api/ai/rules'));
   assert.equal(JSON.stringify(benRules).includes('Ann tone'), false);
-  const bad = await call(ben, 'POST', '/api/ai/config', { provider: 'custom', apiKey: 'k', baseUrl: 'http://169.254.169.254/latest' });
-  assert.equal(bad.status, 400, 'customers cannot point the AI at private addresses');
+  const bad = await call(ben, 'POST', '/api/ai/config', { provider: 'custom', apiKey: 'k', model: 'm', baseUrl: 'http://169.254.169.254/latest' });
+  assert.equal(bad.status, 422, 'customers cannot point the AI at private addresses');
+  assert.equal(JSON.stringify(await json(await call(ben, 'GET', '/api/ai/config'))).includes('169.254'), false, 'and nothing is saved');
 });
 
 test('only platform admins change platform settings or open the admin area', async () => {

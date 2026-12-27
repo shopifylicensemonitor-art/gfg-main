@@ -23,7 +23,7 @@ export function SaveTemplate({ subject, html }: { subject: string; html: string 
     setBusy(true);
     setError(null);
     try {
-      await api.createTemplate({ name: name.trim(), subject: subject.trim() || name.trim(), body_html: html });
+      await api.createTemplate({ name: name.trim(), subject: subject.trim(), body_html: html });
       setOpen(false);
       toast({ title: 'Template saved', description: name.trim() });
     } catch (err) {

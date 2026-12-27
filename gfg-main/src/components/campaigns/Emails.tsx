@@ -9,10 +9,11 @@ import { FilterChips } from '@/components/ui/filter-chips';
 import { Skeleton } from '@/components/ui/skeleton';
 import { hasText } from '@/lib/emailHtml';
 import { errorText } from '@/lib/format';
+import { useKept } from '@/lib/keepPlace';
 
 /** Each email of a campaign, as a few of its people get it. */
 export function Emails({ campaignId, steps }: { campaignId: number; steps: number[] }) {
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useKept('email', 1);
   const [index, setIndex] = useState(0);
   const [previews, setPreviews] = useState<CampaignPreview[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -39,8 +40,8 @@ export function Emails({ campaignId, steps }: { campaignId: number; steps: numbe
       )}
       {error && <EmptyState title="Couldn’t load this email" description={error} action={<Button variant="outline" onClick={load}>Try again</Button>} />}
       {!previews && !error && <Skeleton className="h-64 w-full rounded-xl" />}
-      {shown && !hasText(shown.body_html) && <EmptyState icon={Mail} title="This email is still empty" />}
-      {shown && hasText(shown.body_html) && (
+      {shown && !hasText(shown.body_html) && !shown.subject && <EmptyState icon={Mail} title="This email is still empty" />}
+      {shown && (hasText(shown.body_html) || shown.subject) && (
         <>
           <div className="flex items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground">

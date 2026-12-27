@@ -1,13 +1,15 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api, type Account } from '../api';
 import { AppShell } from '@/components/AppShell';
 import { SEO } from '@/components/SEO';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from '@/hooks/use-toast';
-import { Mail, Plus, Trash2, RefreshCw, Play, Pause, User, CheckCircle2, AlertTriangle, Info, Server, Gauge } from 'lucide-react';
-import { SendingPaceDialog } from '@/components/SendingPaceDialog';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Mail, Plus, Trash2, RefreshCw, Play, Pause, User, AlertTriangle, Info, Server, Gauge } from 'lucide-react';
+import { SendingPaceSheet } from '@/components/SendingPaceSheet';
+import { SmtpSheet } from '@/components/SmtpSheet';
+import { openGoogleWindow } from '@/lib/googleWindow';
 import { Input } from '@/components/ui/input';
 import { ConfirmSheet, type ConfirmSheetProps } from '@/components/ui/confirm-sheet';
 import { PageHeading, StatCard } from '@/components/PageHeader';
@@ -32,22 +34,16 @@ function formatGap(seconds?: number): string {
 
 export default function Accounts({ requirePin }: AccountsProps) {
   const [question, setQuestion] = useState<Omit<ConfirmSheetProps, 'open' | 'onOpenChange'> | null>(null);
+  const [params, setParams] = useSearchParams();
+  /** Google's page is open: reload the list when we're back. */
+  const atGoogle = useRef(false);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [editingName, setEditingName] = useState<Record<number, string>>({});
   const [pacingAccount, setPacingAccount] = useState<Account | null>(null);
   const [savingNameId, setSavingNameId] = useState<number | null>(null);
 
-  // SMTP Form State
-  const [showSmtpModal, setShowSmtpModal] = useState<boolean>(false);
-  const [smtpEmail, setSmtpEmail] = useState<string>('');
-  const [smtpHost, setSmtpHost] = useState<string>('');
-  const [smtpPort, setSmtpPort] = useState<string>('587');
-  const [smtpUser, setSmtpUser] = useState<string>('');
-  const [smtpPass, setSmtpPass] = useState<string>('');
-  const [smtpSecure, setSmtpSecure] = useState<boolean>(false);
-  const [smtpDisplayName, setSmtpDisplayName] = useState<string>('');
-  const [smtpTesting, setSmtpTesting] = useState<boolean>(false);
+  const [showSmtp, setShowSmtp] = useState(false);
   // null = unknown yet; false = server has no Google OAuth keys
   const [googleConfigured, setGoogleConfigured] = useState<boolean | null>(null);
 
@@ -82,72 +78,61 @@ export default function Accounts({ requirePin }: AccountsProps) {
     const handleMessage = (event: MessageEvent) => {
       // The result page is served by our API; ignore messages from other sites.
       if (event.origin !== window.location.origin && event.origin !== apiOrigin()) return;
-      if (event.data?.type === 'GOOGLE_AUTH_SUCCESS') {
-        toast({
-          title: 'Gmail Connected!',
-          description: `Connected ${event.data.email} successfully.`
-        });
+      const { type, email, error } = event.data ?? {};
+      if (type === 'GOOGLE_AUTH_SUCCESS') {
+        toast({ title: 'Gmail connected', description: `${email} is ready to send.` });
         loadAccounts();
-      } else if (event.data?.type === 'GOOGLE_AUTH_ERROR') {
-        toast({
-          variant: 'destructive',
-          title: 'Gmail Connection Failed',
-          description: event.data.error || 'OAuth authorization failed.'
-        });
+      } else if (type === 'GOOGLE_AUTH_ERROR') {
+        toast({ variant: 'destructive', title: 'Gmail not connected', description: error });
       }
     };
 
+    // Some browsers cut the tie between Google's window and this page, and
+    // Back from Google brings this page back as it was: look again then.
+    const backFromGoogle = () => {
+      if (!atGoogle.current) return;
+      atGoogle.current = false;
+      setLoading(false);
+      loadAccounts();
+    };
+
     window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
+    window.addEventListener('focus', backFromGoogle);
+    window.addEventListener('pageshow', backFromGoogle);
+    return () => {
+      window.removeEventListener('message', handleMessage);
+      window.removeEventListener('focus', backFromGoogle);
+      window.removeEventListener('pageshow', backFromGoogle);
+    };
   }, []);
+
+  // Phones connect in this same tab and come back with a note in the address.
+  useEffect(() => {
+    if (params.get('gmail') !== 'connected') return;
+    toast({ title: 'Gmail connected', description: 'It’s ready to send.' });
+    setParams({}, { replace: true });
+  }, [params, setParams]);
 
   const handleConnect = () => {
     const action = async () => {
-      if (googleConfigured === false) {
-        toast({
-          variant: 'destructive',
-          title: 'Gmail sign-in is not set up on this server',
-          description: 'Use Connect SMTP with a Gmail app password instead (smtp.gmail.com, port 587). To enable this button, the server admin must add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.',
-        });
-        return;
-      }
-      // Open the window right away, while the click still counts as a user
-      // action, so popup blockers allow it; point it at Google once we have the URL.
-      const popup = window.open('', '_blank');
+      const notSetUp = () => toast({
+        variant: 'destructive',
+        title: 'Connect Gmail isn’t available yet',
+        description: 'Use Connect SMTP with a Gmail app password instead.',
+      });
+      if (googleConfigured === false) { notSetUp(); return; }
+      const google = openGoogleWindow();
+      setLoading(true);
       try {
-        setLoading(true);
-        toast({
-          title: 'Generating Google OAuth link...',
-          description: 'Please complete the login in the new window.'
-        });
-        const res = await api.getAuthUrl();
-        if (popup && !popup.closed) {
-          popup.location.href = res.url;
-        } else {
-          window.location.href = res.url;
-        }
-        
-        // Poll for updates every 3 seconds for 30 seconds
-        let attempts = 0;
-        const interval = setInterval(async () => {
-          attempts++;
-          await loadAccounts();
-          if (attempts > 10) clearInterval(interval);
-        }, 3000);
-        
-      } catch (e: any) {
-        if (popup && !popup.closed) popup.close();
-        const notConfigured = /not configured/i.test(e?.message || '');
-        toast({
-          variant: 'destructive',
-          title: notConfigured ? 'Gmail sign-in is not set up on this server' : 'Connection failed',
-          description: notConfigured
-            ? 'Use Connect SMTP with a Gmail app password instead (smtp.gmail.com, port 587). To enable this button, the server admin must add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.'
-            : e.message || 'Could not retrieve authentication link.'
-        });
-      } finally {
-        setLoading(false);
+        const { url } = await api.getAuthUrl();
+        atGoogle.current = google.go(url);
+      } catch (e) {
+        google.close();
+        const message = e instanceof Error ? e.message : '';
+        if (/not configured/i.test(message)) notSetUp();
+        else toast({ variant: 'destructive', title: 'Google didn’t open', description: message || 'Try again in a moment.' });
       }
+      setLoading(false);
     };
 
     if (requirePin) {
@@ -158,57 +143,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
   };
 
   const handleConnectSmtp = () => {
-    const action = async () => {
-      if (!smtpEmail || !smtpHost || !smtpUser || !smtpPass) {
-        toast({
-          variant: 'destructive',
-          title: 'Missing fields',
-          description: 'Please fill in all required fields (Email, Host, Username, Password).'
-        });
-        return;
-      }
-      try {
-        setSmtpTesting(true);
-        toast({
-          title: 'Verifying SMTP connection...',
-          description: 'Testing credentials and server connection.'
-        });
-        const res = await api.connectSmtp({
-          email: smtpEmail,
-          smtp_host: smtpHost,
-          smtp_port: parseInt(String(smtpPort)) || 587,
-          smtp_user: smtpUser,
-          smtp_pass: smtpPass,
-          smtp_secure: smtpSecure,
-          display_name: smtpDisplayName || undefined
-        });
-        if (res.success) {
-          toast({
-            title: 'SMTP Account Connected',
-            description: res.message || 'Successfully connected SMTP server.'
-          });
-          setShowSmtpModal(false);
-          // Reset form
-          setSmtpEmail('');
-          setSmtpHost('');
-          setSmtpPort('587');
-          setSmtpUser('');
-          setSmtpPass('');
-          setSmtpSecure(false);
-          setSmtpDisplayName('');
-          loadAccounts();
-        }
-      } catch (e: any) {
-        toast({
-          variant: 'destructive',
-          title: 'SMTP Connection failed',
-          description: e.message || 'Could not connect to SMTP server.'
-        });
-      } finally {
-        setSmtpTesting(false);
-      }
-    };
-
+    const action = () => setShowSmtp(true);
     if (requirePin) {
       requirePin('connect SMTP account', action);
     } else {
@@ -323,7 +258,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
                 <span>Connect Gmail</span>
               </Button>
               <Button
-                onClick={() => setShowSmtpModal(true)}
+                onClick={handleConnectSmtp}
                 disabled={loading}
                 variant="outline"
               >
@@ -368,7 +303,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
               {accounts.length === 0 ? (
                 <div className="text-center p-12 text-muted-foreground text-xs space-y-2">
                   <Mail className="h-8 w-8 mx-auto opacity-30 text-muted-foreground" />
-                  <p>No connected Gmail senders. Click "Connect Gmail Account" to link your first mailbox.</p>
+                  <p>No connected Gmail senders. Press Connect Gmail to add your first mailbox.</p>
                 </div>
               ) : (
                 accounts.map(acct => (
@@ -497,133 +432,9 @@ export default function Accounts({ requirePin }: AccountsProps) {
           </Card>
       </div>
 
-      <SendingPaceDialog account={pacingAccount} onClose={() => setPacingAccount(null)} onSaved={loadAccounts} />
+      <SendingPaceSheet account={pacingAccount} onClose={() => setPacingAccount(null)} onSaved={loadAccounts} />
 
-      {/* SMTP Configuration Dialog */}
-      <Dialog open={showSmtpModal} onOpenChange={setShowSmtpModal}>
-        <DialogContent className="sm:max-w-[480px] rounded-2xl border border-border/10 bg-background shadow-2xl p-6">
-          <DialogHeader className="space-y-1 text-left">
-            <DialogTitle className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
-              <Server className="h-5 w-5 text-primary" /> Connect Custom SMTP
-            </DialogTitle>
-            <DialogDescription className="text-xs text-muted-foreground">
-              Add any custom SMTP mailbox (e.g. Outlook, SendGrid, Amazon SES, or custom domains) to your sender pool.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="grid gap-4 py-4 text-xs sm:text-sm">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-muted-foreground">Display Name</label>
-                <Input
-                  placeholder="e.g. John Doe"
-                  value={smtpDisplayName}
-                  onChange={e => setSmtpDisplayName(e.target.value)}
-                  className="rounded-xl border-border/40 focus-visible:ring-primary h-10"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-muted-foreground">Sender Email*</label>
-                <Input
-                  type="email"
-                  placeholder="e.g. john@yourdomain.com"
-                  value={smtpEmail}
-                  onChange={e => setSmtpEmail(e.target.value)}
-                  className="rounded-xl border-border/40 focus-visible:ring-primary h-10"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-3">
-              <div className="col-span-2 space-y-1">
-                <label className="text-xs font-bold text-muted-foreground">SMTP Host*</label>
-                <Input
-                  placeholder="e.g. smtp.mailgun.org"
-                  value={smtpHost}
-                  onChange={e => setSmtpHost(e.target.value)}
-                  className="rounded-xl border-border/40 focus-visible:ring-primary h-10"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-muted-foreground">Port*</label>
-                <Input
-                  placeholder="e.g. 587"
-                  value={smtpPort}
-                  onChange={e => {
-                    const port = e.target.value.trim();
-                    setSmtpPort(port);
-                    if (port === '465') setSmtpSecure(true);
-                    if (port === '587' || port === '25') setSmtpSecure(false);
-                  }}
-                  className="rounded-xl border-border/40 focus-visible:ring-primary h-10"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-muted-foreground">SMTP Username*</label>
-                <Input
-                  placeholder="e.g. john@yourdomain.com"
-                  value={smtpUser}
-                  onChange={e => setSmtpUser(e.target.value)}
-                  className="rounded-xl border-border/40 focus-visible:ring-primary h-10"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-muted-foreground">SMTP Password*</label>
-                <Input
-                  type="password"
-                  placeholder="••••••••"
-                  value={smtpPass}
-                  onChange={e => setSmtpPass(e.target.value)}
-                  className="rounded-xl border-border/40 focus-visible:ring-primary h-10"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <input
-                type="checkbox"
-                id="smtp-secure"
-                checked={smtpSecure}
-                onChange={e => {
-                  setSmtpSecure(e.target.checked);
-                  // Keep the port in step: SSL/TLS means 465, STARTTLS means 587
-                  if (e.target.checked && smtpPort === '587') setSmtpPort('465');
-                  if (!e.target.checked && smtpPort === '465') setSmtpPort('587');
-                }}
-                className="h-5 w-5 shrink-0 accent-primary"
-              />
-              <label htmlFor="smtp-secure" className="flex min-h-11 flex-1 cursor-pointer select-none items-center text-sm font-medium text-foreground">
-                Use SSL/TLS (needed for port 465)
-              </label>
-            </div>
-          </div>
-
-          <DialogFooter className="flex gap-2">
-            <Button
-              variant="outline"
-              onClick={() => setShowSmtpModal(false)}
-              className="w-full sm:w-auto"
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={handleConnectSmtp}
-              disabled={smtpTesting}
-              className="w-full sm:w-auto"
-            >
-              {smtpTesting ? (
-                <RefreshCw className="h-5 w-5 animate-spin" />
-              ) : (
-                <CheckCircle2 className="h-5 w-5" />
-              )}
-              <span>{smtpTesting ? 'Checking…' : 'Check and save'}</span>
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <SmtpSheet open={showSmtp} onOpenChange={setShowSmtp} onConnected={loadAccounts} />
       {question && <ConfirmSheet open onOpenChange={(open) => { if (!open) setQuestion(null); }} {...question} />}
     </AppShell>
   );

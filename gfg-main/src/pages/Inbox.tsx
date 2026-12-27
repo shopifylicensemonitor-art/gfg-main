@@ -18,6 +18,7 @@ import { useFullPage } from '@/hooks/useFullPage';
 import { useLive } from '@/hooks/useLive';
 import { count } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { useKept } from '@/lib/keepPlace';
 
 const PAGE = 30;
 /** The most the server gives at once. */
@@ -30,7 +31,7 @@ export default function Inbox() {
   const show = params.get('show') || 'all';
   const q = params.get('q') || '';
   const [typed, setTyped] = useState(q);
-  const [most, setMost] = useState(PAGE);
+  const [most, setMost] = useKept('shown', PAGE);
   const [checking, setChecking] = useState(false);
   useFullPage(openId !== null);
 
@@ -53,7 +54,7 @@ export default function Inbox() {
       }
       return p;
     }, { replace: true });
-  }, [setParams]);
+  }, [setParams, setMost]);
   useEffect(() => {
     if (typed.trim() === q) return;
     const timer = setTimeout(() => filter({ q: typed.trim() }), 300);
@@ -110,7 +111,7 @@ export default function Inbox() {
 
       {(openId !== null || (summary && summary.all > 0)) && (
         <div className="lg:grid lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] lg:items-start lg:gap-6 xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
-          <section aria-label="Replies" className={cn('space-y-3 lg:sticky lg:top-20 lg:-m-1 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:p-1', openId && 'hidden lg:block')}>
+          <section aria-label="Replies" data-keep-scroll="replies" className={cn('space-y-3 lg:sticky lg:top-20 lg:-m-1 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto lg:p-1', openId && 'hidden lg:block')}>
             <div className="relative">
               <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input type="search" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Name, address or subject" aria-label="Search replies" className="pl-9" />

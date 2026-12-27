@@ -29,14 +29,10 @@ const { loadLimits } = require('../lib/limits');
 const { recordEvent } = require('../lib/events');
 const { encrypt, decrypt } = require('../lib/secrets');
 const { htmlToText } = require('../lib/plainText');
+const { gmailResultPage } = require('../lib/simplePage');
 
 // Every /:id route below works only on a mailbox the signed-in user owns.
 router.param('id', requireOwned('accounts', { notFound: 'Account not found.' }));
-
-/** Escape text for the HTML pages the Gmail callback shows. */
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
 
 /**
  * Can this user add (or reconnect) this mailbox address?
@@ -259,16 +255,26 @@ router.post('/auth-url', (req, res) => {
   }
 });
 
+/** A reason worth showing the person as it is. */
+class ConnectError extends Error {}
+
 /** OAuth callback — exchange code for tokens, save account. */
 router.get('/callback', async (req, res) => {
   const { code } = req.query;
-  if (!code) return res.status(400).json({ error: 'No code provided.' });
+  // Cancel on Google's page comes back here without a code.
+  if (!code) return res.send(gmailResultPage({ result: 'cancelled' }));
 
   try {
     const userId = readConnectState(req.query.state);
-    if (!userId) throw new Error('This connection link expired or did not start from Peak Xender. Start again from Sender Accounts.');
+    if (!userId) throw new ConnectError('This took too long, or didn’t start in Peak Xender. Go back and press Connect Gmail again.');
     const oauth2 = getOAuth2Client(req);
     const { tokens } = await oauth2.getToken(code);
+    // Google lets people untick each permission and still finish. Without both,
+    // emails fail, or follow-ups go to people who already replied.
+    const granted = String(tokens.scope || '').split(' ').filter(Boolean);
+    if (granted.length && !['gmail.send', 'gmail.readonly'].every((name) => granted.includes(`https://www.googleapis.com/auth/${name}`))) {
+      throw new ConnectError('Google didn’t give both permissions. Try again and tick both Gmail boxes: one to send your emails, one to find the replies.');
+    }
     oauth2.setCredentials(tokens);
 
     // Fetch the email address
@@ -278,7 +284,7 @@ router.get('/callback', async (req, res) => {
 
     const db = await getDb();
     const check = await checkMailboxOwner(db, userId, email);
-    if (check.error) throw new Error(check.error);
+    if (check.error) throw new ConnectError(check.error);
     const existing = check.existing;
 
     if (existing) {
@@ -299,261 +305,15 @@ router.get('/callback', async (req, res) => {
     }
     await recordEvent(db, userId, existing ? 'mailbox.reconnected' : 'mailbox.connected', email);
 
-    // Return a beautiful self-closing HTML success page
-    res.send(`
-      <!DOCTYPE html>
-      <html lang="en">
-      <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Account Connected | Peak Xender</title>
-        <style>
-          body {
-            background: radial-gradient(circle at center, #0f172a, #020617);
-            color: #f8fafc;
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            min-height: 100vh;
-            margin: 0;
-            overflow: hidden;
-          }
-          .card {
-            background: rgba(15, 23, 42, 0.6);
-            backdrop-filter: blur(12px);
-            border: 1px solid rgba(99, 102, 241, 0.2);
-            border-radius: 24px;
-            padding: 40px;
-            text-align: center;
-            max-width: 400px;
-            width: 90%;
-            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
-            position: relative;
-          }
-          .card::before {
-            content: '';
-            position: absolute;
-            top: -2px; left: -2px; right: -2px; bottom: -2px;
-            background: linear-gradient(135deg, #6366f1, #a855f7, #ec4899);
-            border-radius: 26px;
-            z-index: -1;
-            opacity: 0.15;
-          }
-          .icon-container {
-            width: 72px;
-            height: 72px;
-            border-radius: 20px;
-            background: rgba(16, 185, 129, 0.1);
-            border: 1px solid rgba(16, 185, 129, 0.2);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin: 0 auto 24px;
-            color: #10b981;
-          }
-          h2 {
-            font-size: 22px;
-            font-weight: 800;
-            margin: 0 0 12px;
-            background: linear-gradient(to right, #ffffff, #cbd5e1);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-          }
-          p {
-            color: #94a3b8;
-            font-size: 14px;
-            line-height: 1.6;
-            margin: 0 0 24px;
-          }
-          .email {
-            font-family: monospace;
-            color: #818cf8;
-            background: rgba(129, 140, 248, 0.1);
-            padding: 4px 10px;
-            border-radius: 8px;
-            border: 1px solid rgba(129, 140, 248, 0.2);
-          }
-          .countdown {
-            font-size: 12px;
-            color: #64748b;
-          }
-          .btn {
-            background: linear-gradient(to right, #4f46e5, #7c3aed);
-            color: white;
-            border: none;
-            border-radius: 12px;
-            padding: 12px 24px;
-            font-weight: 600;
-            font-size: 14px;
-            cursor: pointer;
-            box-shadow: 0 10px 15px -3px rgba(79, 70, 229, 0.3);
-            transition: all 0.2s;
-          }
-          .btn:hover {
-            transform: translateY(-1px);
-            box-shadow: 0 12px 20px -3px rgba(79, 70, 229, 0.4);
-          }
-        </style>
-      </head>
-      <body>
-        <div class="card">
-          <div class="icon-container">
-            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
-              <polyline points="22 4 12 14.01 9 11.01"></polyline>
-            </svg>
-          </div>
-          <h2>Connection Successful</h2>
-          <p>The Gmail account <span class="email">${escapeHtml(email)}</span> has been connected to Peak Xender.</p>
-          <button class="btn" onclick="window.close()">Close Window</button>
-          <div class="countdown" style="margin-top: 20px;">Closing automatically in <span id="secs">4</span>s...</div>
-        </div>
-        <script>
-          var hasOpener = false;
-          try {
-            if (window.opener && !window.opener.closed) {
-              window.opener.postMessage({ type: 'GOOGLE_AUTH_SUCCESS', email: ${safeJson(email)} }, ${safeJson(process.env.FRONTEND_ORIGIN || '')} || window.location.origin);
-              hasOpener = true;
-            }
-          } catch (e) {}
-
-          var secs = 4;
-          var interval = setInterval(function () {
-            secs--;
-            document.getElementById('secs').textContent = secs;
-            if (secs <= 0) {
-              clearInterval(interval);
-              // Opened in the same window (no pop-up): go back to the app instead.
-              if (hasOpener) window.close(); else window.location.replace('/accounts');
-            }
-          }, 1000);
-        </script>
-      </body>
-      </html>
-    `);
+    res.send(gmailResultPage({ result: 'connected', email }));
   } catch (err) {
     const logger = require('../logger');
     logger.error({ err: err.message }, 'OAuth callback error');
     
-    // Return a beautiful self-closing HTML error page
-    res.send(`
-      <!DOCTYPE html>
-      <html lang="en">
-      <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Connection Failed | Peak Xender</title>
-        <style>
-          body {
-            background: radial-gradient(circle at center, #0f172a, #020617);
-            color: #f8fafc;
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            min-height: 100vh;
-            margin: 0;
-            overflow: hidden;
-          }
-          .card {
-            background: rgba(15, 23, 42, 0.6);
-            backdrop-filter: blur(12px);
-            border: 1px solid rgba(239, 68, 68, 0.2);
-            border-radius: 24px;
-            padding: 40px;
-            text-align: center;
-            max-width: 400px;
-            width: 90%;
-            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
-            position: relative;
-          }
-          .card::before {
-            content: '';
-            position: absolute;
-            top: -2px; left: -2px; right: -2px; bottom: -2px;
-            background: linear-gradient(135deg, #ef4444, #f97316);
-            border-radius: 26px;
-            z-index: -1;
-            opacity: 0.15;
-          }
-          .icon-container {
-            width: 72px;
-            height: 72px;
-            border-radius: 20px;
-            background: rgba(239, 68, 68, 0.1);
-            border: 1px solid rgba(239, 68, 68, 0.2);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            margin: 0 auto 24px;
-            color: #ef4444;
-          }
-          h2 {
-            font-size: 22px;
-            font-weight: 800;
-            margin: 0 0 12px;
-            background: linear-gradient(to right, #ffffff, #cbd5e1);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-          }
-          p {
-            color: #94a3b8;
-            font-size: 14px;
-            line-height: 1.6;
-            margin: 0 0 24px;
-          }
-          .error-msg {
-            font-family: monospace;
-            color: #f87171;
-            background: rgba(239, 68, 68, 0.05);
-            padding: 10px;
-            border-radius: 8px;
-            border: 1px solid rgba(239, 68, 68, 0.1);
-            word-break: break-all;
-            max-height: 120px;
-            overflow-y: auto;
-          }
-          .btn {
-            background: #334155;
-            color: white;
-            border: none;
-            border-radius: 12px;
-            padding: 12px 24px;
-            font-weight: 600;
-            font-size: 14px;
-            cursor: pointer;
-            transition: all 0.2s;
-          }
-          .btn:hover {
-            background: #475569;
-          }
-        </style>
-      </head>
-      <body>
-        <div class="card">
-          <div class="icon-container">
-            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10"></circle>
-              <line x1="12" y1="8" x2="12" y2="12"></line>
-              <line x1="12" y1="16" x2="12.01" y2="16"></line>
-            </svg>
-          </div>
-          <h2>Connection Failed</h2>
-          <p>We could not link your Gmail account at this time.</p>
-          <p class="error-msg">${escapeHtml(err.message)}</p>
-          <button class="btn" onclick="window.close()">Close Window</button>
-        </div>
-        <script>
-          try {
-            if (window.opener && !window.opener.closed) {
-              window.opener.postMessage({ type: 'GOOGLE_AUTH_ERROR', error: ${safeJson(String(err.message || 'OAuth authorization failed.'))} }, ${safeJson(process.env.FRONTEND_ORIGIN || '')} || window.location.origin);
-            }
-          } catch (e) {}
-        </script>
-      </body>
-      </html>
-    `);
+    res.send(gmailResultPage({
+      result: 'failed',
+      error: err instanceof ConnectError ? err.message : 'Google didn’t finish the connection. Go back and try again.',
+    }));
   }
 });
 
@@ -779,11 +539,6 @@ router.post('/send-direct', async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
-
-/** JSON for embedding inside an inline <script>: no </script> break-outs. */
-function safeJson(value) {
-  return JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
-}
 
 /** "Name" <email> when the account has a display name. */
 function formatFrom(account) {

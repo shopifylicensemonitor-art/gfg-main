@@ -17,6 +17,7 @@ import { showError, toast } from '@/hooks/use-toast';
 import { useLive } from '@/hooks/useLive';
 import { checkedText, checkList } from '@/lib/checkList';
 import { count } from '@/lib/format';
+import { useKept } from '@/lib/keepPlace';
 
 type Filter = 'all' | VerifyStatus | 'unchecked';
 type Ask = Pick<ConfirmSheetProps, 'title' | 'message' | 'confirmLabel' | 'onConfirm'>;
@@ -35,9 +36,9 @@ interface ListPeopleProps {
 /** Everyone on one list: find, check and take off. */
 export function ListPeople({ info, onAdd, onChanged, onDeleted }: ListPeopleProps) {
   const list = info.list_name;
-  const [filter, setFilter] = useState<Filter>('all');
-  const [q, setQ] = useState('');
-  const [most, setMost] = useState(PAGE);
+  const [filter, setFilter] = useKept<Filter>(`${list}:filter`, 'all');
+  const [q, setQ] = useKept(`${list}:search`, '');
+  const [most, setMost] = useKept(`${list}:shown`, PAGE);
   const [person, setPerson] = useState<ContactPerson | null>(null);
   const [picked, setPicked] = useState<Set<number> | null>(null);
   const [checking, setChecking] = useState<{ done: number; of: number } | null>(null);
@@ -45,7 +46,7 @@ export function ListPeople({ info, onAdd, onChanged, onDeleted }: ListPeopleProp
   const [asking, setAsking] = useState(false);
 
   const { data, error, reload } = useLive(useCallback(() => api.getListPeople({ list, q, status: filter === 'all' ? undefined : filter, limit: most }), [list, q, filter, most]));
-  const search = useCallback((next: string) => { setQ(next); setMost(PAGE); }, []);
+  const search = useCallback((next: string) => { if (next === q) return; setQ(next); setMost(PAGE); }, [q, setQ, setMost]);
   const refresh = async () => { await Promise.all([reload(), onChanged()]); };
   const confirm = (next: Ask) => { setAsk(next); setAsking(true); };
 
@@ -119,7 +120,7 @@ export function ListPeople({ info, onAdd, onChanged, onDeleted }: ListPeopleProp
       <p role="status" className="sr-only">{progress}</p>
 
       <div className="space-y-3">
-        <SearchField label="Find someone" onSearch={search} />
+        <SearchField start={q} label="Find someone" onSearch={search} />
         <FilterChips label="Which people" chips={chips} value={filter} onChange={(v) => { setFilter(v as Filter); setMost(PAGE); }} />
         {filter === 'invalid' && info.invalid > 0 && !q && picked === null && (
           <Button type="button" variant="outline" onClick={() => askRemove({ status: 'invalid' }, `Take ${count(info.invalid, 'invalid address', 'invalid addresses')} off?`)}><Trash2 /> Take {info.invalid === 1 ? 'it' : `all ${info.invalid.toLocaleString()}`} off the list</Button>

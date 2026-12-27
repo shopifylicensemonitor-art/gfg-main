@@ -60,7 +60,12 @@ function notesOf(draft: CampaignDraft, review: CampaignReview) {
       fix: 'email',
     });
   }
-  for (const e of emailsOf(draft).filter((e) => hasText(e.html))) {
+  for (const e of emailsOf(draft)) {
+    if (!hasText(e.html)) {
+      if (e.subject.trim()) notes.push({ text: `${e.title} has no message, only a subject.`, fix: e.step });
+      continue;
+    }
+    if (!e.subject.trim()) notes.push({ text: `${e.title} has no subject.`, fix: e.step });
     const { issues, rating } = checkSpam(e.subject, e.html, { reply: e.reply });
     const optOut = issues.some((i) => i.id === 'no-unsubscribe');
     if (optOut && !e.reply) notes.push({ text: `${e.title}: there’s no way to unsubscribe. Marketing email needs one in the US, UK and EU.`, fix: e.step });
@@ -93,7 +98,7 @@ interface ReviewProps {
   onEdit: (step: StepId) => void;
 }
 
-/** The last step: what happens when you launch, what's still missing, and a test for yourself. */
+/** The last step: what happens when you launch, what's still missing, and a test. */
 export function Review({ draft, setting, review, error, onReload, onEdit }: ReviewProps) {
   const [shown, setShown] = useState<number | null>(null);
   const emails = emailsOf(draft);
@@ -160,15 +165,15 @@ export function Review({ draft, setting, review, error, onReload, onEdit }: Revi
 
       <section aria-label="Emails">
         <h3 className="text-sm font-semibold text-foreground">{emails.length > 1 ? 'Emails' : 'Email'}</h3>
-        <p className="mb-2 mt-0.5 text-xs text-muted-foreground">Open {emails.length > 1 ? 'one' : 'it'} to preview it or send yourself a test.</p>
+        <p className="mb-2 mt-0.5 text-xs text-muted-foreground">Open {emails.length > 1 ? 'one' : 'it'} to preview it or send a test.</p>
         <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
           {emails.map((e, i) => (
-            <button key={e.title} type="button" onClick={() => setShown(i)} disabled={!hasText(e.html)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:hover:bg-transparent">
+            <button key={e.title} type="button" onClick={() => setShown(i)} disabled={!hasText(e.html) && !e.subject.trim()} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:hover:bg-transparent">
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium text-foreground">{e.title}</span>
-                <span className="block truncate text-xs text-muted-foreground">Day {e.day}: {e.subject || 'no subject yet'}</span>
+                <span className="block truncate text-xs text-muted-foreground">Day {e.day}: {e.subject || 'no subject'}</span>
               </span>
-              {hasText(e.html)
+              {hasText(e.html) || e.subject.trim()
                 ? <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 : <span className="shrink-0 text-sm text-muted-foreground">Empty</span>}
             </button>

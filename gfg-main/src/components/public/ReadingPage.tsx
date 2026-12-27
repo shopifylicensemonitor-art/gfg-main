@@ -53,7 +53,7 @@ export function ReadingPage({ title, intro, updated, sections }: ReadingPageProp
   );
 
   return (
-    <div data-clarity-unmask="true" className="min-h-screen bg-background text-foreground">
+    <div data-clarity-unmask="true" className="min-h-screen text-foreground">
       <PublicHeader signedIn={signedIn} buttonOnPhones />
 
       <main id="main-content" className="mx-auto max-w-6xl px-4 pb-16 pt-6 sm:px-6 lg:grid lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-16 lg:pb-24 lg:pt-16">

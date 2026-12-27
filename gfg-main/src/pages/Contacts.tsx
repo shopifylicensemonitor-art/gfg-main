@@ -82,7 +82,7 @@ export default function Contacts() {
 
       {data && (
         <div className="lg:grid lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] lg:items-start lg:gap-6">
-          <nav aria-label="Lists" className={cn('space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto', isOpen && 'hidden lg:block')}>
+          <nav aria-label="Lists" data-keep-scroll="lists" className={cn('space-y-4 lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto', isOpen && 'hidden lg:block')}>
             {data.lists.length === 0
               ? <EmptyState icon={Users} title="No lists yet" description="Upload a spreadsheet, paste addresses or add someone by hand." />
               : (

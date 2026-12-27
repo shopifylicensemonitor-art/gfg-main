@@ -13,9 +13,17 @@ describe('the simple email editor', () => {
     expect(cleanHtml('<a href="javascript:x()">a</a><a href=" JAVASCRIPT:x()">b</a><a href="{{unsubscribe_link}}">c</a>')).toBe('<a>a</a><a>b</a><a href="{{unsubscribe_link}}">c</a>');
   });
 
+  it('keeps the looks the formatting buttons give, and no others', () => {
+    const html = '<p style="text-align: center;"><u>Hi</u> <s>old</s> <span style="color: rgb(180, 35, 24); font-family: Georgia, serif;">sale</span></p>';
+    expect(cleanHtml(html)).toBe(html);
+    expect(isSimple(html)).toBe(true);
+    expect(cleanHtml('<p style="color: red; position: fixed; background-image: url(x)">Hi</p>')).toBe('<p style="color: red">Hi</p>');
+    expect(cleanHtml('<span style="color: url(javascript:x)">Hi</span>')).toBe('Hi');
+  });
+
   it('turns pasted tables and sections into lines', () => {
     expect(cleanHtml('<table><tr><td>A</td><td>B</td></tr><tr><td>C</td></tr></table>')).toBe('<div>A B </div><div>C </div>');
-    expect(cleanHtml('<section><span style="color:red">Red</span></section>')).toBe('<div>Red</div>');
+    expect(cleanHtml('<section><span style="color:red">Red</span></section>', { looks: false })).toBe('<div>Red</div>');
   });
 
   it('keeps what was bold in Google Docs, and only that', () => {
@@ -25,7 +33,7 @@ describe('the simple email editor', () => {
 
   it.each([
     ['a table layout', '<table><tr><td>Hi</td></tr></table>'],
-    ['its own styles', '<p style="color:red">Hi</p>'],
+    ['its own styles', '<p style="padding:20px">Hi</p>'],
     ['a style sheet', '<style>p{color:red}</style><p>Hi</p>'],
     ['a whole page', '<html><body><p>Hi</p></body></html>'],
     ['a comment', '<p>Hi</p><!-- keep me -->'],

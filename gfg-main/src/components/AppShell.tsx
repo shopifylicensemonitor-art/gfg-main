@@ -50,7 +50,7 @@ export function AppShell({ children }: AppShellProps) {
   }, [isSidebarCollapsed]);
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex">
+    <div className="min-h-screen text-foreground flex">
       <Sidebar
         isOpen={isMobileSidebarOpen}
         onClose={() => setIsMobileSidebarOpen(false)}

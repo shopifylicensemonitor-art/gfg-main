@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api, type Account, type CampaignForm, type CampaignReview } from '@/api';
 import { Toaster } from '@/components/ui/toaster';
 import '@/test/quickQueries';
+import * as openMail from '@/lib/openMail';
 import CampaignEdit from './CampaignEdit';
 
 vi.mock('@/components/AppShell', () => ({ AppShell: ({ children }: { children: ReactNode }) => <main>{children}</main> }));
@@ -205,11 +206,27 @@ describe('review and launch', () => {
     on.sendCampaignTest.mockResolvedValue({ success: true, message: '', to: 'ada@brightlane.example', from: 'ada@brightlane.example' });
     open('/campaigns/7/edit?step=email');
     type(await screen.findByLabelText('Subject'), 'Not saved yet');
-    await click('Send me a test');
+    await click('Send a test');
     const sheet = await screen.findByRole('dialog');
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Send me a test' }));
+    type(within(sheet).getByLabelText('Send the test to'), 'cy@friend.example');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Send test' }));
     expect(await screen.findByText('Test sent')).toBeInTheDocument();
-    expect(on.sendCampaignTest).toHaveBeenCalledWith(7, { subject: 'Not saved yet', body_html: '<p>Hi {{first_name}}</p>', account_id: 1 });
+    expect(on.sendCampaignTest).toHaveBeenCalledWith(7, { subject: 'Not saved yet', body_html: '<p>Hi {{first_name}}</p>', account_id: 1, to: 'cy@friend.example' });
+  });
+
+  it('opens the test in your own email app instead, when you choose that', async () => {
+    const mail = vi.spyOn(openMail, 'openMail').mockImplementation(() => {});
+    open('/campaigns/7/edit?step=email');
+    type(await screen.findByLabelText('Subject'), 'Prices');
+    await click('Send a test');
+    const sheet = await screen.findByRole('dialog');
+    fireEvent.click(within(sheet).getByRole('radio', { name: /In my email app/ }));
+    type(within(sheet).getByLabelText('Send the test to'), 'cy@friend.example');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Open in my email app' }));
+    const link = decodeURIComponent(mail.mock.calls[0][0]);
+    expect(link).toMatch(/^mailto:cy@friend\.example\?subject=\[Test\] Prices&body=Hi /);
+    expect(link).not.toMatch(/<p>|\{\{/);
+    expect(on.sendCampaignTest).not.toHaveBeenCalled();
   });
 });
 

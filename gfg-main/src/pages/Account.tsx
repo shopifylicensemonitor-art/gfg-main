@@ -19,6 +19,7 @@ const EVENT_LABELS: Record<string, string> = {
   'session.revoked_all': 'Signed out other devices',
   'mailbox.connected': 'Mailbox connected',
   'mailbox.reconnected': 'Mailbox reconnected',
+  'test.sent': 'Test email sent',
   'mailbox.removed': 'Mailbox removed',
   'campaign.created': 'Campaign created',
   'campaign.launched': 'Campaign launched',

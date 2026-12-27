@@ -3,10 +3,12 @@ import { AppShell } from '@/components/AppShell';
 import { SEO } from '@/components/SEO';
 import { PageHeading } from '@/components/PageHeader';
 import { Button } from '@/components/ui/button';
+import { ConfirmSheet } from '@/components/ui/confirm-sheet';
 import { Input } from '@/components/ui/input';
 import { toast } from '@/hooks/use-toast';
 import { api, type AdminOverview, type AdminUser } from '@/api';
 import { useCurrentUser } from '@/lib/currentUser';
+import { useKept } from '@/lib/keepPlace';
 
 function Stat({ label, value }: { label: string; value: number | string }) {
   return (
@@ -51,8 +53,10 @@ export default function Admin() {
   const me = useCurrentUser();
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [users, setUsers] = useState<AdminUser[]>([]);
-  const [query, setQuery] = useState('');
-  const [open, setOpen] = useState<number | null>(null);
+  const [query, setQuery] = useKept('search', '');
+  const [open, setOpen] = useKept<number | null>('open', null);
+  const [suspending, setSuspending] = useState<AdminUser | null>(null);
+  const [reason, setReason] = useState('');
 
   const load = async () => {
     try {
@@ -66,15 +70,9 @@ export default function Admin() {
   useEffect(() => { load(); }, []);
 
   const suspend = async (u: AdminUser) => {
-    const reason = window.prompt(`Suspend ${u.email}? Their sending stops and they are signed out. Reason (shown in their history):`, '');
-    if (reason === null) return;
-    try {
-      await api.suspendUser(u.id, reason);
-      toast({ title: `${u.email} suspended` });
-      load();
-    } catch (err) {
-      toast({ title: 'Could not suspend', description: err instanceof Error ? err.message : String(err), variant: 'destructive' });
-    }
+    await api.suspendUser(u.id, reason.trim());
+    toast({ title: `${u.email} suspended` });
+    load();
   };
 
   const restore = async (u: AdminUser) => {
@@ -135,7 +133,7 @@ export default function Admin() {
                   <Button variant="outline" size="sm" onClick={() => setOpen(open === u.id ? null : u.id)}>Limits</Button>
                   {u.id !== me?.id && (u.status === 'suspended'
                     ? <Button size="sm" onClick={() => restore(u)}>Restore</Button>
-                    : <Button variant="destructive" size="sm" onClick={() => suspend(u)}>Suspend</Button>)}
+                    : <Button variant="destructive" size="sm" onClick={() => { setReason(''); setSuspending(u); }}>Suspend</Button>)}
                 </div>
               </div>
               {open === u.id && <LimitsEditor user={u} onSaved={load} />}
@@ -143,6 +141,21 @@ export default function Admin() {
           ))}
         </ul>
       </div>
+      <ConfirmSheet
+        open={!!suspending}
+        onOpenChange={(o) => { if (!o) setSuspending(null); }}
+        title="Suspend this account?"
+        message={
+          <>
+            <p className="break-words">{suspending?.email} is signed out and their sending stops. You can restore them later.</p>
+            <label htmlFor="suspend-reason" className="mb-1.5 mt-4 block font-medium text-foreground">Reason <span className="font-normal text-muted-foreground">(optional)</span></label>
+            <Input id="suspend-reason" value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby="suspend-reason-hint" />
+            <p id="suspend-reason-hint" className="mt-1.5 text-xs">Shown in their history.</p>
+          </>
+        }
+        confirmLabel="Suspend"
+        onConfirm={async () => { if (suspending) await suspend(suspending); }}
+      />
     </AppShell>
   );
 }

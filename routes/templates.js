@@ -43,8 +43,8 @@ router.get('/:id', async (req, res) => {
 /** Create a template. */
 router.post('/', async (req, res) => {
   const { name, subject, body_html, body_plain } = req.body;
-  if (!name || !subject) {
-    return res.status(400).json({ error: 'name and subject are required.' });
+  if (!name) {
+    return res.status(400).json({ error: 'Give the template a name.' });
   }
 
   try {
@@ -52,7 +52,7 @@ router.post('/', async (req, res) => {
     const result = await db.prepare(`
       INSERT INTO templates (name, subject, body_html, body_plain, user_id)
       VALUES (?, ?, ?, ?, ?)
-    `).run(name, subject, body_html || '', body_plain || '', ownerId(req));
+    `).run(name, subject || '', body_html || '', body_plain || '', ownerId(req));
     res.json({ success: true, id: result.lastInsertRowid });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -67,7 +67,7 @@ router.put('/:id', async (req, res) => {
     await db.prepare(`
       UPDATE templates SET name = ?, subject = ?, body_html = ?, body_plain = ?
       WHERE id = ? AND user_id = ?
-    `).run(name, subject, body_html || '', body_plain || '', req.params.id, ownerId(req));
+    `).run(name, subject || '', body_html || '', body_plain || '', req.params.id, ownerId(req));
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });

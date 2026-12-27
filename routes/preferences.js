@@ -18,6 +18,8 @@ const KEYS = new Set([
   'hidden_nav',         // menu items you hid
   'density',            // comfortable | compact
   'theme',              // dark | light | system
+  'accent',             // the main colour, as #rrggbb
+  'eye_care',           // true: warmer, softer colours
   'goal_alarm',         // Goal & Alarm settings
   'targets',            // daily / weekly targets
   'chart_type',         // chart style on the Dashboard

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ArrowDown, ArrowUp, Monitor, Moon, Sun } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, Check, Monitor, Moon, Pipette, Sun } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
@@ -10,6 +10,7 @@ import {
   ALWAYS_SHOWN, DASHBOARD_SECTIONS, dashboardLayout, mobileTabs, resetPreference, setPreference, startPage,
   usePreferences, type DashboardSection, type Density, type Preferences, type ThemePref,
 } from '@/lib/preferences';
+import { COLOURS } from '@/lib/look';
 import { cn } from '@/lib/utils';
 import { SettingsCard } from './AccountSettingsForms';
 
@@ -64,9 +65,41 @@ function Choice<T extends string>({ label, value, options, onChange }: {
   );
 }
 
+/** The main colour: ready-made ones, or your own. */
+function Colours({ value, onChange }: { value: string; onChange: (hex: string) => void }) {
+  const own = !COLOURS.some((c) => c.hex === value.toLowerCase());
+  const [picking, setPicking] = useState<string | null>(null);
+  const waiting = useRef<ReturnType<typeof setTimeout>>();
+  // The picker reports every step of a drag; only where it rests is saved.
+  const pick = (hex: string) => {
+    setPicking(hex);
+    clearTimeout(waiting.current);
+    waiting.current = setTimeout(() => { onChange(hex); setPicking(null); }, 300);
+  };
+  const ring = 'flex h-9 w-9 items-center justify-center rounded-full text-white ring-offset-2 ring-offset-card';
+  return (
+    <div role="radiogroup" aria-label="Colour" className="grid grid-cols-5 gap-y-3 sm:flex sm:flex-wrap sm:gap-x-1">
+      {COLOURS.map(({ name, hex }) => {
+        const on = !own && value.toLowerCase() === hex;
+        return (
+          <button key={hex} type="button" role="radio" aria-checked={on} onClick={() => onChange(hex)} className="group flex min-h-16 flex-col items-center gap-1 rounded-control text-xs text-muted-foreground focus-visible:outline-none sm:w-[3.75rem]">
+            <span className={cn(ring, on && 'ring-2 ring-foreground', 'group-focus-visible:ring-2 group-focus-visible:ring-ring')} style={{ backgroundColor: hex }}>{on && <Check aria-hidden="true" className="h-4 w-4" />}</span>
+            <span className={cn(on && 'font-medium text-foreground')}>{name}</span>
+          </button>
+        );
+      })}
+      <label className="group relative flex min-h-16 cursor-pointer flex-col items-center gap-1 text-xs text-muted-foreground sm:w-[3.75rem]">
+        <span className={cn(ring, own ? 'ring-2 ring-foreground' : 'border border-border !text-foreground', 'group-focus-within:ring-2 group-focus-within:ring-ring')} style={own ? { backgroundColor: picking ?? value } : undefined}><Pipette aria-hidden="true" className="h-4 w-4" /></span>
+        <span className={cn(own && 'font-medium text-foreground')}>My own</span>
+        <input type="color" aria-label="My own colour" value={picking ?? value} onChange={(e) => pick(e.target.value)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+      </label>
+    </div>
+  );
+}
+
 export function LayoutSettings() {
   const prefs = usePreferences();
-  const { choice, setChoice } = useTheme();
+  const { choice, setChoice, accent, eyeCare } = useTheme();
   const sections = dashboardLayout(prefs.dashboard_sections);
   const hidden = new Set(prefs.hidden_nav || []);
   const tabs = mobileTabs(prefs);
@@ -118,6 +151,17 @@ export function LayoutSettings() {
             { value: 'system', label: 'Match my device', icon: Monitor },
           ]}
         />
+      </SettingsCard>
+
+      <SettingsCard title="Colour" description="For buttons, links and the page background. It gets lighter or darker by itself where words need it.">
+        <Colours value={accent} onChange={(hex) => savePref('accent', hex)} />
+      </SettingsCard>
+
+      <SettingsCard title="Eye care">
+        <label className="flex min-h-11 cursor-pointer items-center justify-between gap-4">
+          <span className="text-sm text-muted-foreground">Warmer, softer colours with less blue, for long or late hours. Works with dark and light.</span>
+          <Switch checked={eyeCare} onCheckedChange={(on) => savePref('eye_care', on)} aria-label="Eye care" />
+        </label>
       </SettingsCard>
 
       <SettingsCard title="Density" description="Compact fits more rows on the screen.">

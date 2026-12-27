@@ -3,8 +3,8 @@ import { Search } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 
 /** A search box that asks once you pause typing. */
-export function SearchField({ label, onSearch }: { label: string; onSearch: (q: string) => void }) {
-  const [typed, setTyped] = useState('');
+export function SearchField({ label, start = '', onSearch }: { label: string; start?: string; onSearch: (q: string) => void }) {
+  const [typed, setTyped] = useState(start);
   useEffect(() => {
     const timer = setTimeout(() => onSearch(typed.trim()), 300);
     return () => clearTimeout(timer);

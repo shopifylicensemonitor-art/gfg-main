@@ -13,7 +13,7 @@ const LINKS = [
 /** Top of the public pages. The home page has its own button on phones, within thumb reach, so there this is only the logo. */
 export function PublicHeader({ signedIn, buttonOnPhones = false }: { signedIn: boolean; buttonOnPhones?: boolean }) {
   return (
-    <header className="z-40 bg-background lg:sticky lg:top-0 lg:border-b lg:border-border">
+    <header className="z-40 lg:sticky lg:bg-background lg:top-0 lg:border-b lg:border-border">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-6 px-4 sm:px-6">
         <Link to="/" className="flex items-center gap-2.5 text-base font-semibold text-foreground">
           <LogoMark />

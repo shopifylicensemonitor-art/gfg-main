@@ -1,15 +1,14 @@
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { QuickDraft } from '@/components/quicksend/draft';
 import { Button } from '@/components/ui/button';
 import { Choice } from '@/components/ui/choice';
-import { FilterChips } from '@/components/ui/filter-chips';
 import { Input } from '@/components/ui/input';
 import { ListGroup, ListRow, type RowAction } from '@/components/ui/list-row';
 import type { ChangeQuick } from '@/hooks/useQuickDraft';
-import { count } from '@/lib/format';
 import { websiteOf, type Person } from '@/lib/quickPeople';
 import { cn } from '@/lib/utils';
+import { useKept } from '@/lib/keepPlace';
 
 const PAGE = 25;
 const SIZE_MOST = 100;
@@ -18,7 +17,7 @@ const SIZE_MOST = 100;
 export function MailSettings({ draft, onChange }: { draft: QuickDraft; onChange: ChangeQuick }) {
   const id = useId();
   const { mail } = draft;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useKept('copies-open', false);
   const [size, setSize] = useState(String(mail.size));
   const set = (next: Partial<QuickDraft['mail']>) => onChange((d) => ({ mail: { ...d.mail, ...next } }));
   const more = [mail.brand && 'your name', mail.cc && 'CC', mail.bcc && 'BCC', mail.myInbox && 'your inbox'].filter(Boolean).join(', ');
@@ -93,51 +92,62 @@ interface OpenListProps {
   stopped: boolean;
 }
 
-/** Everyone who gets it, with what you've opened so far. */
+/** Who's still waiting, and below it the ones you've sent. */
 export function OpenList({ people, isOpened, onOpen, onUnmark, stopped }: OpenListProps) {
-  const [filter, setFilter] = useState('all');
-  const [most, setMost] = useState(PAGE);
-  useEffect(() => { setMost(PAGE); }, [filter]);
-  const opened = people.filter((p) => isOpened(p.email));
-  const shown = filter === 'all' ? people : filter === 'opened' ? opened : people.filter((p) => !isOpened(p.email));
+  const [showSent, setShowSent] = useKept('sent-open', false);
+  const [most, setMost] = useKept('people-shown', { waiting: PAGE, sent: PAGE });
+  const sent = people.filter((p) => isOpened(p.email));
+  const waiting = people.filter((p) => !isOpened(p.email));
+
+  const list = (which: 'waiting' | 'sent', rows: Person[]) => (
+    <>
+      <ListGroup>
+        {rows.slice(0, most[which]).map((p) => {
+          const site = websiteOf(p);
+          const actions: RowAction[] = [
+            ...(which === 'sent' ? [{ label: 'Move back to waiting', onSelect: () => onUnmark([p]) }] : []),
+            ...(site ? [{ label: 'Visit website', onSelect: () => { window.open(site, '_blank', 'noopener'); } }] : []),
+          ];
+          return (
+            <ListRow
+              key={p.email}
+              title={p.fields.first_name || p.email}
+              subtitle={p.fields.first_name ? p.email : p.fields.store_name}
+              trailing={which === 'waiting' && <Button type="button" size="sm" variant="outline" disabled={stopped} onClick={() => onOpen(p)} aria-label={`Open the email to ${p.email}`}>Open</Button>}
+              actions={actions}
+            />
+          );
+        })}
+      </ListGroup>
+      {rows.length > most[which] && <Button type="button" variant="outline" className="mt-3 w-full" onClick={() => setMost({ ...most, [which]: most[which] + 100 })}>Show more</Button>}
+    </>
+  );
 
   return (
-    <section aria-label="People">
-      <div className="mb-2 flex items-center justify-between gap-3">
-        <h3 role="status" className="text-sm font-semibold text-foreground">{opened.length.toLocaleString()} of {count(people.length, 'person', 'people')} opened</h3>
-        {opened.length > 0 && <Button type="button" size="sm" variant="ghost" className="-mr-3" onClick={() => onUnmark(opened)}>Start again</Button>}
-      </div>
-      {opened.length > 0 && (
-        <FilterChips
-          className="mb-2"
-          label="Which people"
-          value={filter}
-          onChange={(v) => setFilter(v as string)}
-          chips={[{ value: 'all', label: 'All' }, { value: 'waiting', label: 'Not yet', count: people.length - opened.length }, { value: 'opened', label: 'Opened', count: opened.length }]}
-        />
+    <div className="space-y-6">
+      <section aria-label="Waiting">
+        <h3 role="status" className="mb-2 text-sm font-semibold text-foreground">{waiting.length > 0 ? `${waiting.length.toLocaleString()} left to send` : 'Nobody left to send to'}</h3>
+        {waiting.length > 0 && list('waiting', waiting)}
+      </section>
+      {sent.length > 0 && (
+        <section aria-label="Sent">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="min-w-0 flex-1">
+              <button type="button" aria-expanded={showSent} onClick={() => setShowSent(!showSent)} className="flex min-h-11 w-full items-center gap-2 rounded text-left text-sm font-semibold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                Sent <span className="font-normal text-muted-foreground">{sent.length.toLocaleString()}</span>
+                <ChevronDown aria-hidden="true" className={cn('h-4 w-4 text-muted-foreground transition-transform', showSent && 'rotate-180')} />
+              </button>
+            </h3>
+            {showSent && <Button type="button" size="sm" variant="ghost" className="-mr-3" onClick={() => onUnmark(sent)}>Move all back</Button>}
+          </div>
+          {showSent && (
+            <>
+              <p className="mb-2 text-xs text-muted-foreground">You opened these in your email app. Peak Xender can’t see if you pressed Send there.</p>
+              {list('sent', sent)}
+            </>
+          )}
+        </section>
       )}
-      {shown.length === 0 ? <p className="py-4 text-sm text-muted-foreground">Nobody here.</p> : (
-        <ListGroup>
-          {shown.slice(0, most).map((p) => {
-            const done = isOpened(p.email);
-            const site = websiteOf(p);
-            const actions: RowAction[] = [
-              ...(done ? [{ label: 'Mark as not opened', onSelect: () => onUnmark([p]) }] : []),
-              ...(site ? [{ label: 'Visit website', onSelect: () => { window.open(site, '_blank', 'noopener'); } }] : []),
-            ];
-            return (
-              <ListRow
-                key={p.email}
-                title={p.fields.first_name || p.email}
-                subtitle={p.fields.first_name ? p.email : p.fields.store_name}
-                trailing={done ? <span className="text-xs font-medium text-success">Opened</span> : <Button type="button" size="sm" variant="outline" disabled={stopped} onClick={() => onOpen(p)} aria-label={`Open the email to ${p.email}`}>Open</Button>}
-                actions={actions}
-              />
-            );
-          })}
-        </ListGroup>
-      )}
-      {shown.length > most && <Button type="button" variant="outline" className="mt-3 w-full" onClick={() => setMost(most + 100)}>Show more</Button>}
-    </section>
+    </div>
   );
 }

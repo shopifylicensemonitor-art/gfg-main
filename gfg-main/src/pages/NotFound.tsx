@@ -7,7 +7,7 @@ const NotFound = () => {
   const signedIn = Boolean(localStorage.getItem("auth_token"));
 
   return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground">
+    <div className="flex min-h-screen flex-col text-foreground">
       <SEO title="404 Page Not Found" description="The page you are looking for does not exist." noindex={true} />
       <PublicHeader signedIn={signedIn} />
       <main id="main-content" className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center px-4 pb-24 text-center">

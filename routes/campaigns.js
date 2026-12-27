@@ -132,6 +132,7 @@ router.post('/create-from-csv', route(async (db, req) => {
 }));
 
 const QUICK_MOST = 5000;
+const NOTHING_WRITTEN = 'Write a subject or a message first.';
 
 /** What Quick Send asks for: the campaign it becomes, and its people. */
 async function readQuickSend(db, req) {
@@ -162,8 +163,7 @@ router.post('/quick-send', async (req, res) => {
     const db = await getDb();
     const userId = ownerId(req);
     const { values, people } = await readQuickSend(db, req);
-    if (!values.subject) throw new Refused('Add a subject.');
-    if (!hasText(values.body_html)) throw new Refused('Write the email first.');
+    if (!values.subject && !hasText(values.body_html)) throw new Refused(NOTHING_WRITTEN);
     if (people.length === 0) throw new Refused('Add at least one recipient.');
     if (people.length > QUICK_MOST) throw new Refused('Quick Send takes up to 5,000 recipients. Use a campaign for more.');
 
@@ -192,8 +192,8 @@ router.post('/quick-send/review', route(async (db, req) => {
 router.post('/quick-send/test', route(async (db, req) => {
   const { subject, body_html, account_id, to, fields } = req.body || {};
   const target = await resolveTestTarget(db, req, { accountId: account_id, to });
-  if (!hasText(body_html)) throw new Refused('Write the email first.');
-  const sent = await sendTest(target.account, { to: target.to, subject: String(subject || ''), html: String(body_html), fields: fields && typeof fields === 'object' ? fields : null });
+  if (!String(subject || '').trim() && !hasText(body_html)) throw new Refused(NOTHING_WRITTEN);
+  const sent = await sendTest(target.account, { to: target.to, subject: String(subject || ''), html: String(body_html || ''), fields: fields && typeof fields === 'object' ? fields : null });
   return { success: true, message: `Test sent to ${sent.to} from ${sent.from}.`, ...sent };
 }));
 
@@ -278,7 +278,7 @@ router.post('/:id/test', forCampaign(async (db, c, req) => {
   const n = parseInt(step_number, 10) || 1;
   if (body_html === undefined && n > 1 && !steps.some((s) => Number(s.step_number) === n)) throw new Refused(`This campaign has no step ${n}.`);
   const email = body_html === undefined ? emailAt(c, steps, n, whole(version, 0, 25)) : { subject: String(subject || ''), body_html: String(body_html) };
-  if (!hasText(email.body_html)) throw new Refused('Write the email first.');
+  if (!String(email.subject || '').trim() && !hasText(email.body_html)) throw new Refused(NOTHING_WRITTEN);
   const [person] = await samplePeople(db, c, 1);
   const sent = await sendTest(target.account, { to: target.to, subject: email.subject, html: email.body_html, fields: person ? person.fields : null });
   return { success: true, message: `Test sent to ${sent.to} from ${sent.from}.`, ...sent };

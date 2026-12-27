@@ -30,6 +30,7 @@ import { openMail, whenLeft } from '@/lib/openMail';
 import { personalise } from '@/lib/personalise';
 import type { Person } from '@/lib/quickPeople';
 import { deviceZone } from '@/lib/schedule';
+import { useKept } from '@/lib/keepPlace';
 
 type StepId = 'who' | 'message' | 'send';
 const STEPS: (StepDef & { id: StepId })[] = [
@@ -70,8 +71,8 @@ function Steps({ around: { accounts, lists, zone }, setLists, draft, change, sta
   const [error, setError] = useState<string | null>(null);
   const [tries, setTries] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [auto, setAuto] = useState(false);
-  const [includeOpened, setIncludeOpened] = useState(false);
+  const [auto, setAuto] = useKept('open-next', false);
+  const [includeOpened, setIncludeOpened] = useKept('include-opened', false);
   const step = STEPS[current].id;
   const { people, subject, body_html, way, sender_ids, hours, start_time, end_time, mail } = draft;
   const app = way === 'app';
@@ -108,8 +109,7 @@ function Steps({ around: { accounts, lists, zone }, setLists, draft, change, sta
 
   const problem = (() => {
     if (wantedPeople.length === 0) return { message: openedBefore > 0 ? 'You already opened every email on this list in your email app.' : 'Add who gets it first.', step: openedBefore > 0 ? undefined : 'who' as const };
-    if (!subject.trim()) return { message: 'Add a subject.', step: 'message' as const };
-    if (!hasText(body_html)) return { message: 'Write the message.', step: 'message' as const };
+    if (!subject.trim() && !hasText(body_html)) return { message: 'Write a subject or a message.', step: 'message' as const };
     if (review && ready.length === 0) return { message: 'Nobody on this list can be emailed: they unsubscribed or their address doesn’t work.', step: 'who' as const };
     if (app && wantedPeople.length > APP_MOST) return { message: `Quick Send sends to ${APP_MOST.toLocaleString()} people at most. Use a campaign, or a shorter list.`, step: 'who' as const };
     const other = app && review?.problems[0];
@@ -224,7 +224,7 @@ function Steps({ around: { accounts, lists, zone }, setLists, draft, change, sta
   };
   const finishLabel = !review && !problem && !error ? 'Checking…' : app
     ? (ready.length > 0 ? `Send to ${count(ready.length, 'person', 'people')}` : 'Send')
-    : ready.length > 0 && waiting.length === 0 ? 'All opened'
+    : ready.length > 0 && waiting.length === 0 ? 'All sent'
       : goalReached ? 'Goal reached for today'
         : mail.grouped ? `Open the next ${next.length > 1 ? next.length : ''}`.trim() : ready.length === waiting.length ? 'Open the first one' : 'Open the next one';
   const empty = people.length === 0 && !subject && !hasText(body_html);

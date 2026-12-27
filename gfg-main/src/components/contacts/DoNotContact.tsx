@@ -15,6 +15,7 @@ import { useLive } from '@/hooks/useLive';
 import { count, errorText } from '@/lib/format';
 import { readPeople } from '@/lib/quickPeople';
 import { timeAgo } from '@/lib/time';
+import { useKept } from '@/lib/keepPlace';
 
 const PAGE = 50;
 const byYou = (s: Suppression) => s.source === 'manual';
@@ -22,8 +23,8 @@ const byYou = (s: Suppression) => s.source === 'manual';
 /** People no campaign emails: those who unsubscribed, and those you add. */
 export function DoNotContact({ onChanged }: { onChanged: () => Promise<void> }) {
   const id = useId();
-  const [q, setQ] = useState('');
-  const [most, setMost] = useState(PAGE);
+  const [q, setQ] = useKept('blocked-search', '');
+  const [most, setMost] = useKept('blocked-shown', PAGE);
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -31,7 +32,7 @@ export function DoNotContact({ onChanged }: { onChanged: () => Promise<void> }) 
   const [allow, setAllow] = useState<Suppression | null>(null);
   const [asking, setAsking] = useState(false);
   const { data, error, reload } = useLive(useCallback(() => api.getSuppressions(q, most), [q, most]));
-  const search = useCallback((next: string) => { setQ(next); setMost(PAGE); }, []);
+  const search = useCallback((next: string) => { if (next === q) return; setQ(next); setMost(PAGE); }, [q, setQ, setMost]);
   const refresh = async () => { await Promise.all([reload(), onChanged()]); };
   const emails = readPeople(text).people.filter((p) => p.ok).map((p) => p.email);
 
@@ -60,7 +61,7 @@ export function DoNotContact({ onChanged }: { onChanged: () => Promise<void> }) 
       {data && data.total === 0 && !q && <EmptyState icon={Ban} title="Nobody here" description="Add addresses that should never get a campaign, such as your own customers." />}
       {(q || (data && data.total > 0)) && (
         <div className="space-y-3">
-          <SearchField label="Find an address" onSearch={search} />
+          <SearchField start={q} label="Find an address" onSearch={search} />
           {data && data.items.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">Nobody found for “{q}”.</p>}
           {data && data.items.length > 0 && (
             <ListGroup>

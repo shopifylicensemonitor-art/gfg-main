@@ -35,7 +35,7 @@ interface WhoProps {
 /** The first step: who gets it. Pasted, from a file, or a list you saved. */
 export function Who({ draft, onChange, lists, onListsChange }: WhoProps) {
   const { source, text, name, people, duplicates } = draft;
-  const [table, setTable] = useState<{ table: ParsedCSV; columns: Columns } | null>(null);
+  const [table, setTable] = useState<{ table: ParsedCSV; columns: Columns; unknown?: string[] } | null>(null);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [peopleOpen, setPeopleOpen] = useState(false);
   const [big, setBig] = useState<{ people: Person[]; name: string } | null>(null);
@@ -59,7 +59,7 @@ export function Who({ draft, onChange, lists, onListsChange }: WhoProps) {
       setBig({ people: found.people.filter((p) => p.ok), name: called.replace(/\.[^.]+$/, '') || 'Pasted list' });
       return null;
     }
-    setTable(found.table ? { table: found.table, columns: found.columns! } : null);
+    setTable(found.table ? { table: found.table, columns: found.columns!, unknown: found.unknown } : null);
     onChange({ source: from, name: called, text: from === 'paste' ? content : '', people: found.people, duplicates: found.duplicates });
     return found;
   };
@@ -177,6 +177,7 @@ export function Who({ draft, onChange, lists, onListsChange }: WhoProps) {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-muted/50 px-4 py-3">
           <div role="status" className="min-w-[10rem] flex-1">
             <p className="text-sm font-semibold text-foreground">{count(people.length - bad, 'person', 'people')}</p>
+            {table?.unknown && table.unknown.length > 0 && <p className="mt-0.5 text-xs text-foreground">{count(table.unknown.length, 'column')} we don’t know. All are kept; say what they are.</p>}
             {(bad > 0 || duplicates > 0) && (
               <p className="mt-0.5 text-xs text-muted-foreground">
                 Left out: {[bad > 0 && count(bad, 'broken address', 'broken addresses'), duplicates > 0 && count(duplicates, 'duplicate')].filter(Boolean).join(' and ')}
@@ -194,6 +195,7 @@ export function Who({ draft, onChange, lists, onListsChange }: WhoProps) {
           onOpenChange={setColumnsOpen}
           table={table.table}
           columns={table.columns}
+          unknown={table.unknown}
           onSave={(columns) => {
             setTable({ table: table.table, columns });
             onChange(peopleIn(table.table, columns));

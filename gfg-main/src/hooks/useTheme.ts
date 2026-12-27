@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { Capacitor } from '@capacitor/core';
 import { getPreferences, setPreference, usePreferences, type ThemePref } from '@/lib/preferences';
+import { applyLook, isHex, keptLook } from '@/lib/look';
 
 type Theme = 'light' | 'dark';
 
@@ -22,15 +23,20 @@ function systemTheme(): Theme {
 
 /** The page background of each theme, for the browser's and the phone's own bars. */
 const PAGE_COLOR: Record<Theme, string> = { dark: '#000000', light: '#f2f2f7' };
+const EYE_CARE_COLOR: Record<Theme, string> = { dark: '#17130e', light: '#f3ead6' };
 
-function apply(theme: Theme) {
+interface Look { accent: string; eyeCare: boolean }
+
+function apply(theme: Theme, look: Look) {
+  const page = (look.eyeCare ? EYE_CARE_COLOR : PAGE_COLOR)[theme];
   const root = document.documentElement;
   const isNative = Capacitor.isNativePlatform();
   root.classList.toggle('dark', theme === 'dark');
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', PAGE_COLOR[theme]);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', page);
+  applyLook({ ...look, dark: theme === 'dark' });
   if (isNative) {
     StatusBar.setStyle({ style: theme === 'dark' ? Style.Dark : Style.Light }).catch(() => {});
-    StatusBar.setBackgroundColor({ color: PAGE_COLOR[theme] }).catch(() => {});
+    StatusBar.setBackgroundColor({ color: page }).catch(() => {});
   }
 }
 
@@ -43,6 +49,9 @@ export function useTheme() {
   const choice: ThemePref = prefs.theme === 'dark' || prefs.theme === 'light' || prefs.theme === 'system' ? prefs.theme : storedChoice();
   const [system, setSystem] = useState<Theme>(systemTheme);
   const theme: Theme = choice === 'system' ? system : choice;
+  const kept = keptLook();
+  const accent = isHex(prefs.accent) ? prefs.accent : kept.accent;
+  const eyeCare = typeof prefs.eye_care === 'boolean' ? prefs.eye_care : kept.eyeCare;
 
   // Follow the device while "Match my device" is on.
   useEffect(() => {
@@ -54,17 +63,17 @@ export function useTheme() {
   }, [choice]);
 
   useEffect(() => {
-    apply(theme);
+    apply(theme, { accent, eyeCare });
     try { localStorage.setItem(THEME_KEY, choice); } catch { /* ignore */ }
-  }, [theme, choice]);
+  }, [theme, choice, accent, eyeCare]);
 
   const setChoice = (next: ThemePref) => {
     try { localStorage.setItem(THEME_KEY, next); } catch { /* ignore */ }
     if (localStorage.getItem('auth_token')) setPreference('theme', next).catch(() => {});
-    else apply(next === 'system' ? systemTheme() : next);
+    else apply(next === 'system' ? systemTheme() : next, { accent, eyeCare });
   };
 
   const toggleTheme = () => setChoice(theme === 'dark' ? 'light' : 'dark');
 
-  return { theme, choice, setChoice, toggleTheme };
+  return { theme, choice, accent, eyeCare, setChoice, toggleTheme };
 }

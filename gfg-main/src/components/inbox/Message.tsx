@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { AlertTriangle, Ban, ChevronDown, ChevronLeft, ExternalLink, MailOpen, Reply, Sparkles } from 'lucide-react';
 import { api, type InboxMessageDetail } from '@/api';
 import { AiKeySheet } from '@/components/AiKeySheet';
+import { RichText } from '@/components/campaigns/RichText';
 import { KindPill } from '@/components/inbox/KindPill';
 import { senderName } from '@/components/inbox/kinds';
 import { ActionBar, ActionBarSpacer } from '@/components/ui/action-bar';
@@ -11,12 +12,12 @@ import { ConfirmSheet } from '@/components/ui/confirm-sheet';
 import { EmptyState } from '@/components/ui/empty-state';
 import { MoreMenu } from '@/components/ui/list-row';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Textarea } from '@/components/ui/textarea';
 import { ToastAction } from '@/components/ui/toast';
 import { showError, toast } from '@/hooks/use-toast';
 import { useLive } from '@/hooks/useLive';
 import { fieldLabel } from '@/lib/personalise';
 import { whenText } from '@/lib/time';
+import { asHtml, asPlain, hasText } from '@/lib/emailHtml';
 import { cn } from '@/lib/utils';
 
 /** Web addresses in an email can be tapped; everything else stays text. */
@@ -90,12 +91,12 @@ export function Message({ id, back, onChanged }: MessageProps) {
   const field = useId();
   const navigate = useNavigate();
   const { data: m, error, reload } = useLive(useCallback(() => api.getInboxMessage(id), [id]));
-  const [text, setText] = useState(() => readDraft(id));
+  const [text, setText] = useState(() => asHtml(readDraft(id)));
   const [writing, setWriting] = useState(() => readDraft(id) !== '');
   const [busy, setBusy] = useState<'send' | 'ai' | null>(null);
   const [needsKey, setNeedsKey] = useState(false);
   const [asking, setAsking] = useState(false);
-  const box = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const seen = useRef(false);
 
   useEffect(() => {
@@ -105,7 +106,7 @@ export function Message({ id, back, onChanged }: MessageProps) {
   }, [m, id, onChanged]);
 
   const write = (next: string) => { setText(next); keepDraft(id, next); };
-  const start = () => { setWriting(true); setTimeout(() => { box.current?.focus(); box.current?.scrollIntoView({ block: 'center' }); }); };
+  const start = () => { setWriting(true); setTimeout(() => { document.getElementById(field)?.focus(); box.current?.scrollIntoView({ block: 'center' }); }); };
 
   const draft = async () => {
     if (!m) return;
@@ -116,9 +117,9 @@ export function Message({ id, back, onChanged }: MessageProps) {
       else {
         const { replyDraft } = await api.aiReplyDraft({ incomingSubject: m.subject || '', incomingBody: [m.text, m.quoted].filter(Boolean).join('\n\n'), senderEmail: m.sender_email, contactFields: m.contact_fields });
         const before = text;
-        write(replyDraft);
+        write(asHtml(replyDraft));
         setWriting(true);
-        toast({ title: 'Written by AI. Read it through before you send it', ...(before.trim() && { action: <ToastAction altText="Undo" onClick={() => write(before)}>Undo</ToastAction> }) });
+        toast({ title: 'Written by AI. Read it through before you send it', ...(hasText(before) && { action: <ToastAction altText="Undo" onClick={() => write(before)}>Undo</ToastAction> }) });
       }
     } catch (e) {
       showError(e);
@@ -129,7 +130,7 @@ export function Message({ id, back, onChanged }: MessageProps) {
   const send = async () => {
     setBusy('send');
     try {
-      await api.replyToInboxMessage(id, text.trim());
+      await api.replyToInboxMessage(id, asPlain(text), text);
       write('');
       setWriting(false);
       toast({ title: 'Answer sent' });
@@ -214,8 +215,10 @@ export function Message({ id, back, onChanged }: MessageProps) {
 
       {writing && !m.reply_problem && (
         <div className="mt-5">
-          <label htmlFor={field} className="text-sm font-medium text-foreground">Your answer</label>
-          <Textarea id={field} ref={box} rows={7} className="mt-1.5 text-base" value={text} onChange={(e) => write(e.target.value)} aria-describedby={`${field}-from`} />
+          <p className="text-sm font-medium text-foreground">Your answer</p>
+          <div ref={box} className="mt-1.5 rounded-xl border border-input bg-card ring-ring has-[.rich-text:focus]:ring-2">
+            <RichText id={field} label="Your answer" value={text} onChange={write} className="min-h-[160px]" />
+          </div>
           <p id={`${field}-from`} className="mt-1.5 break-words text-xs text-muted-foreground">
             From {m.reply_from}{m.account_email ? '' : ', because the mailbox that got this was removed'}
           </p>
@@ -228,7 +231,7 @@ export function Message({ id, back, onChanged }: MessageProps) {
           <>
             <Button type="button" variant="outline" disabled={busy !== null} onClick={draft}><Sparkles /> {busy === 'ai' ? 'Writing…' : 'Draft with AI'}</Button>
             {writing
-              ? <Button type="button" disabled={busy !== null || !text.trim()} onClick={send}>{busy === 'send' ? 'Sending…' : 'Send answer'}</Button>
+              ? <Button type="button" disabled={busy !== null || !hasText(text)} onClick={send}>{busy === 'send' ? 'Sending…' : 'Send answer'}</Button>
               : <Button type="button" onClick={start}><Reply /> {m.replied_at ? 'Answer again' : 'Answer'}</Button>}
           </>
         )}

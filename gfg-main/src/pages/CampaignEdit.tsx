@@ -23,6 +23,7 @@ import { useCampaignDraft } from '@/hooks/useCampaignDraft';
 import { useFullPage } from '@/hooks/useFullPage';
 import { count, errorText } from '@/lib/format';
 import { deviceZone } from '@/lib/schedule';
+import { useKept } from '@/lib/keepPlace';
 
 const STEPS: (StepDef & { id: StepId })[] = [
   { id: 'basics', title: 'Name and people', hint: 'Who gets it, and from where' },
@@ -105,7 +106,7 @@ function Composer({ start, composer }: { start: Start; composer: string }) {
   const steps = launched ? STEPS.slice(0, -1) : STEPS;
 
   const [lists, setLists] = useState(start.lists);
-  const [version, setVersion] = useState(0);
+  const [version, setVersion] = useKept('version', 0);
   const [openFollowUp, setOpenFollowUp] = useState<string | null>(null);
   const [nameMissing, setNameMissing] = useState(false);
   const [busy, setBusy] = useState(false);

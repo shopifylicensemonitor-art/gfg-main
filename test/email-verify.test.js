@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { verifyEmails } = require('../lib/emailVerify');
+const { verifyEmails, suggestDomain } = require('../lib/emailVerify');
 
 // Fake DNS so the tests never touch the network.
 const fakeResolver = {
@@ -35,6 +35,28 @@ test('classifies syntax, disposable, role, typo and DNS outcomes', async () => {
   assert.equal(map['ann@nowhere.example'].status, 'invalid');
   assert.equal(map['z@nullmx.com'].status, 'invalid');
   assert.equal(map['q@slowdns.com'].status, 'risky');
+});
+
+test('a lookup that goes wrong never makes an address invalid', async () => {
+  const fails = (code) => async () => { throw Object.assign(new Error(code), { code }); };
+  const check = async (resolver) => (await verifyEmails(['ada@shop.example'], { resolver })).results[0].status;
+  assert.equal(await check({ resolveMx: fails('ESERVFAIL'), resolve4: fails('ESERVFAIL') }), 'risky');
+  assert.equal(await check({ resolveMx: fails('ENODATA'), resolve4: fails('ETIMEOUT') }), 'risky');
+  assert.equal(await check({ resolveMx: fails('ENODATA'), resolve4: async () => ['192.0.2.1'] }), 'risky', 'a website without a mail server');
+  assert.equal(await check({ resolveMx: fails('ENODATA'), resolve4: fails('ENODATA') }), 'invalid');
+  assert.equal(await check({ resolveMx: fails('ENOTFOUND') }), 'invalid');
+  let tries = 0;
+  assert.equal(await check({ resolveMx: async () => { tries += 1; if (tries === 1) throw Object.assign(new Error('x'), { code: 'ESERVFAIL' }); return [{ exchange: 'mx' }]; } }), 'valid', 'the second try counts');
+});
+
+test('typos are found without calling real providers and companies one', () => {
+  for (const real of ['ymail.com', 'email.com', 'me.com', 'aim.com', 'live.ca', 'yahoo.ca', 'hotmail.fr', 'gogo.com', 'tail.com', 'cool.com', 'zoom.com', 'gmx.net']) assert.equal(suggestDomain(real), null, real);
+  for (const [typo, right] of [['gmial.com', 'gmail.com'], ['gamil.com', 'gmail.com'], ['gmail.con', 'gmail.com'], ['gmail.co', 'gmail.com'], ['hotmial.com', 'hotmail.com'], ['yaho.com', 'yahoo.com'], ['outlok.com', 'outlook.com'], ['iclod.com', 'icloud.com'], ['aol.con', 'aol.com']]) assert.equal(suggestDomain(typo), right);
+});
+
+test('Gmail names follow Gmail’s rules', async () => {
+  const { results } = await verifyEmails(['maya_smith@gmail.com', 'bo@gmail.com', 'm.a.y.a.smith+shop@gmail.com', 'maya_smith@acme.com'], { checkDns: false });
+  assert.deepEqual(results.map((r) => r.status), ['invalid', 'risky', 'valid', 'valid']);
 });
 
 test('normalises case and whitespace and counts duplicates', async () => {

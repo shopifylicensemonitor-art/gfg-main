@@ -22,12 +22,13 @@ import {
   Calendar,
   AlertCircle
 } from 'lucide-react';
+import { useKept } from '@/lib/keepPlace';
 
 export default function Tracker() {
   const { logs, deleteLog, clearLogs } = useOutreachTracker();
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useKept('search', '');
   const [question, setQuestion] = useState<Omit<ConfirmSheetProps, 'open' | 'onOpenChange'> | null>(null);
-  const [typeFilter, setTypeFilter] = useState<'all' | 'individual' | 'bcc'>('all');
+  const [typeFilter, setTypeFilter] = useKept<'all' | 'individual' | 'bcc'>('type', 'all');
 
   // Calculate stats
   const stats = useMemo(() => {
@@ -240,7 +241,7 @@ export default function Tracker() {
             </div>
 
             {/* Logs List Table */}
-            <div className="flex-grow min-h-0 overflow-y-auto border border-border/40 rounded-lg bg-background/50 pr-1 scrollbar-thin">
+            <div data-keep-scroll="history" className="flex-grow min-h-0 overflow-y-auto border border-border/40 rounded-lg bg-background/50 pr-1 scrollbar-thin">
               {filteredLogs.length > 0 ? (
                 <div className="divide-y divide-border/20">
                   {filteredLogs.map((log) => (

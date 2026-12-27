@@ -22,6 +22,8 @@ export interface PeopleFound {
   /** Set when it was a table, so its columns can be changed. */
   table?: ParsedCSV;
   columns?: Columns;
+  /** The columns to ask about. */
+  unknown?: string[];
 }
 
 /** The same shape the server asks for. */
@@ -51,21 +53,49 @@ function emailColumn({ headers, rows }: ParsedCSV): string | undefined {
   return headers.map((header) => ({ header, n: score(header) })).filter(({ n }) => n > 0).sort((a, b) => b.n - a.n)[0]?.header;
 }
 
-/** A first guess at what the columns hold. What you chose before for a column of that name wins. */
+/** Titles that surely mean one of the usual details, the best one first. */
+const SURE: Record<string, string[]> = {
+  first_name: ['first_name', 'firstname', 'fname', 'first', 'name', 'contact_name', 'lead_name'],
+  store_name: ['store_name', 'storename', 'store', 'shop_name', 'shopname', 'shop', 'company_name', 'company', 'brand_name', 'brand', 'website', 'domain'],
+  niche: ['niche', 'industry', 'category', 'vertical'],
+  pain_point: ['pain_point', 'painpoint', 'pain', 'problem', 'issue'],
+};
+/** The details an email can use, whatever the list is about. */
+export const USUAL = ['email', ...Object.keys(SURE)];
+/** Placeholders that are filled another way, so a column can't be called that. */
+const BUILT_IN = ['date', 'sname', 'brand', 'unsubscribe_link'];
+
+/** A column's own name as a placeholder, one that no other column has. */
+export function ownField(table: ParsedCSV, header: string, others: Iterable<string>): string {
+  const taken = new Set([...others, ...BUILT_IN, 'email', 'skip']);
+  const own = normalizeHeaderKey(header) || `column_${table.headers.indexOf(header) + 1}`;
+  let name = own;
+  for (let n = 2; taken.has(name); n += 1) name = `${own}_${n}`;
+  return name;
+}
+
+/**
+ * A first guess at what the columns hold. What you chose before for a column of
+ * that name wins. One it doesn't know keeps its own name: none is left out.
+ */
 export function guessColumns(table: ParsedCSV, before: Columns = {}): Columns {
   const email = emailColumn(table);
-  const columns: Columns = {};
-  const taken = new Set(['email']);
-  for (const header of table.headers) {
-    let field = header === email ? 'email' : before[header] || suggestFieldMapping(header) || normalizeHeaderKey(header) || 'skip';
-    // Two columns can't fill the same placeholder; a second address column keeps its own name.
-    if (header !== email && field !== 'skip' && taken.has(field)) field = normalizeHeaderKey(header);
-    if (header !== email && field !== 'skip' && taken.has(field)) field = 'skip';
-    taken.add(field);
-    columns[header] = field;
+  const known = new Map<string, string>();
+  const claim = (header: string | undefined, field: string) => {
+    if (header !== undefined && !known.has(header) && ![...known.values()].includes(field)) known.set(header, field);
+  };
+  claim(email, 'email');
+  for (const header of table.headers) if (before[header] && before[header] !== 'skip') claim(header, before[header]);
+  for (const [field, titles] of Object.entries(SURE)) {
+    for (const title of titles) claim(table.headers.find((h) => !known.has(h) && normalizeHeaderKey(h) === title), field);
   }
-  return columns;
+  for (const header of table.headers) if (!known.has(header)) known.set(header, ownField(table, header, known.values()));
+  return Object.fromEntries(table.headers.map((header) => [header, known.get(header)!]));
 }
+
+/** Columns with something in them that we don't recognise, and that you haven't told us about before. */
+export const unknownColumns = (table: ParsedCSV, columns: Columns, before: Columns = {}) => table.headers.filter((header) =>
+  !USUAL.includes(columns[header]) && (!before[header] || before[header] === 'skip') && table.rows.some((row) => row[header]));
 
 /** The people in a table. A cell with several addresses is several people. */
 export function peopleIn(table: ParsedCSV, columns: Columns): { people: Person[]; duplicates: number } {
@@ -126,7 +156,7 @@ export function readPeople(text: string, before: Columns = {}): PeopleFound {
   const table = tableIn(text);
   if (!table) return once(peopleInText(text));
   const columns = guessColumns(table, before);
-  return { ...peopleIn(table, columns), table, columns };
+  return { ...peopleIn(table, columns), table, columns, unknown: unknownColumns(table, columns, before) };
 }
 
 /** People of a saved list. */

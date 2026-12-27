@@ -174,7 +174,7 @@ test('the keys Google gives us are encrypted, also after they are renewed', asyn
 test('an AI key is encrypted, and never shown in full again', async () => {
   const boss = await makeUser('boss@example.com'); // only admins may use an address on this computer
   const save = (apiKey) => call(boss, 'POST', '/api/ai/config', { provider: 'custom', apiKey, baseUrl: 'http://127.0.0.1:9/v1', model: 'm' });
-  assert.equal((await save('   ')).status, 400);
+  assert.equal((await call(boss, 'POST', '/api/ai/config', { provider: 'openrouter', apiKey: '   ', model: 'm' })).status, 422);
   const saved = await save(' sk-secret-ai-key-1234 ');
   assert.equal(saved.status, 200, saved.text);
 

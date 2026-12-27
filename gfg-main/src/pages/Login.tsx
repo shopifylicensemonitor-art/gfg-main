@@ -65,7 +65,7 @@ const Login = () => {
   };
 
   return (
-    <div className="flex min-h-[100svh] flex-col items-center justify-center bg-background px-4 py-10 text-foreground">
+    <div className="flex min-h-[100svh] flex-col items-center justify-center px-4 py-10 text-foreground">
       <SEO title="Sign in" description="Sign in to Peak Xender with your Google account, or create your account." noindex />
       <main id="main-content" className="w-full max-w-sm rounded-xl border border-border bg-card p-6 sm:p-8">
         <Link to="/" className="mx-auto flex w-fit items-center gap-2.5 text-base font-semibold">

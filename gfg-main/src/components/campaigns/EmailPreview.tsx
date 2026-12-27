@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { hasText } from '@/lib/emailHtml';
 import { cn } from '@/lib/utils';
 
 /** How most mail apps show an email: white, with their own font until the email brings one. */
@@ -59,12 +60,12 @@ export function EmailPreview({ subject, html, to, from, note }: EmailPreviewProp
     <article className="overflow-hidden rounded-xl border border-border bg-card">
       <header className="space-y-1 border-b border-border px-4 py-3">
         {note && <p className="text-xs font-medium text-muted-foreground">{note}</p>}
-        <h3 className="break-words text-sm font-semibold text-foreground">{subject || 'No subject yet'}</h3>
+        <h3 className="break-words text-sm font-semibold text-foreground">{subject || 'No subject'}</h3>
         <p className="break-words text-xs text-muted-foreground">
           {from && <>From {from}<br /></>}To {to}
         </p>
       </header>
-      <EmailBody html={html} title={`Email to ${to}`} />
+      {hasText(html) ? <EmailBody html={html} title={`Email to ${to}`} /> : <p className="p-4 text-sm text-muted-foreground">No message</p>}
     </article>
   );
 }

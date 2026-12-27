@@ -85,13 +85,15 @@ describe('one reply', () => {
     await click('Answer');
     const send = await screen.findByRole('button', { name: 'Send answer' });
     expect(send).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'Hi Maya' } });
-    expect(sessionStorage.getItem('inbox-reply-1')).toBe('Hi Maya');
+    const box = screen.getByRole('textbox', { name: 'Your answer' });
+    box.innerHTML = '<p>Hi <b>Maya</b></p>';
+    fireEvent.input(box);
+    expect(sessionStorage.getItem('inbox-reply-1')).toBe('<p>Hi <b>Maya</b></p>');
     on.getInboxMessage.mockResolvedValue(full({ replied_at: new Date().toISOString(), reply_text: 'Hi Maya' }));
     fireEvent.click(send);
     fireEvent.click(send);
     expect(await screen.findByRole('button', { name: 'Answer again' })).toBeInTheDocument();
-    expect(on.replyToInboxMessage.mock.calls).toEqual([[1, 'Hi Maya']]);
+    expect(on.replyToInboxMessage.mock.calls).toEqual([[1, 'Hi Maya', '<p>Hi <b>Maya</b></p>']]);
     expect(sessionStorage.getItem('inbox-reply-1')).toBeNull();
     expect(within(screen.getByRole('region', { name: 'Your answer' })).getByText('Hi Maya')).toBeInTheDocument();
   });
@@ -102,7 +104,7 @@ describe('one reply', () => {
     open('/inbox/1');
     await click('Send answer');
     expect(await screen.findByText('No connection')).toBeInTheDocument();
-    expect(screen.getByLabelText('Your answer')).toHaveValue('Hi again');
+    expect(screen.getByRole('textbox', { name: 'Your answer' })).toHaveTextContent('Hi again');
   });
 
   it('says why you can’t answer from a paused mailbox', async () => {
@@ -131,6 +133,6 @@ describe('one reply', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await click('Draft with AI');
-    expect(await screen.findByLabelText('Your answer')).toHaveValue('Here you go');
+    expect(await screen.findByRole('textbox', { name: 'Your answer' })).toHaveTextContent('Here you go');
   });
 });
