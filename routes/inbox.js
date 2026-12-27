@@ -406,8 +406,8 @@ async function syncInboxes({ userId = null } = {}) {
       }
     }
 
-    const parts = [`Synced ${syncedAccounts} of ${accounts.length} Gmail account(s). ${newMessages} new message(s) imported.`];
-    if (skippedUnknown) parts.push(`${skippedUnknown} other email(s) from senders who are not your contacts were left in Gmail.`);
+    const parts = [`Checked ${syncedAccounts} of ${accounts.length} Gmail ${accounts.length === 1 ? 'mailbox' : 'mailboxes'}, ${newMessages} new ${newMessages === 1 ? 'email' : 'emails'}.`];
+    if (skippedUnknown) parts.push(`Left in Gmail: ${skippedUnknown} from people who aren’t your contacts.`);
     if (failures.length) parts.push(failures.map((f) => `${f.account}: ${f.error}`).join(' '));
 
     return {

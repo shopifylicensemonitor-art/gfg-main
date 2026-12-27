@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from '@/hooks/use-toast';
 import { Layout, Plus, Trash2, Edit, ChevronDown, ChevronUp, Save, Eye, Sparkles, FileText, Info } from 'lucide-react';
+import { ConfirmSheet, type ConfirmSheetProps } from '@/components/ui/confirm-sheet';
 import { PageHeading } from '@/components/PageHeader';
 
 interface TemplatesProps {
@@ -21,6 +22,7 @@ const defaultHtml = `<h2 style="color:#111;">Hello there!</h2>
 const defaultPlain = `Hello there!\n\nThis is your email content.\n\nTo unsubscribe, reply to this email.`;
 
 export default function Templates({ requirePin }: TemplatesProps) {
+  const [question, setQuestion] = useState<Omit<ConfirmSheetProps, 'open' | 'onOpenChange'> | null>(null);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [showForm, setShowForm] = useState<boolean>(false);
   const [editingTemplate, setEditingTemplate] = useState<Template | null>(null);
@@ -129,29 +131,18 @@ export default function Templates({ requirePin }: TemplatesProps) {
   };
 
   const handleDelete = (id: number, name: string) => {
-    const action = async () => {
-      if (!window.confirm(`Permanently delete template "${name}"?`)) return;
-      try {
+    const ask = () => setQuestion({
+      title: `Delete “${name}”?`,
+      message: 'This can’t be undone. Campaigns that already use its text keep it.',
+      confirmLabel: 'Delete template',
+      onConfirm: async () => {
         await api.deleteTemplate(id);
-        toast({
-          title: 'Template deleted',
-          description: `"${name}" was deleted successfully.`
-        });
+        toast({ title: 'Template deleted', description: name });
         loadTemplates();
-      } catch (e: any) {
-        toast({
-          variant: 'destructive',
-          title: 'Error deleting template',
-          description: e.message
-        });
-      }
-    };
-
-    if (requirePin) {
-      requirePin('delete outreach templates', action);
-    } else {
-      action();
-    }
+      },
+    });
+    if (requirePin) requirePin('delete outreach templates', ask);
+    else ask();
   };
 
   return (
@@ -167,7 +158,6 @@ export default function Templates({ requirePin }: TemplatesProps) {
             {!showForm && (
               <Button
                 onClick={handleOpenNewForm}
-                className="h-10 gap-2 rounded-xl bg-primary text-primary-foreground font-semibold"
               >
                 <Plus className="h-4 w-4" />
                 <span>New Template</span>
@@ -283,13 +273,13 @@ export default function Templates({ requirePin }: TemplatesProps) {
           <Card className="rounded-xl border-0 bg-card shadow-none">
             <CardHeader className="border-b border-border/10 pb-4">
               <CardTitle className="text-base font-bold text-foreground">Saved Templates ({templates.length})</CardTitle>
-              <CardDescription className="text-xs">Browse templates or click on them to preview code structures.</CardDescription>
+              <CardDescription className="text-xs">Tap one to see how it looks.</CardDescription>
             </CardHeader>
             <CardContent className="p-0 divide-y divide-border/10">
               {templates.length === 0 ? (
                 <div className="text-center p-12 text-muted-foreground text-xs space-y-2">
                   <Layout className="h-8 w-8 mx-auto opacity-30" />
-                  <p>No template layouts created. Add one to design reusable templates.</p>
+                  <p>No templates yet. Save an email here to use it again.</p>
                 </div>
               ) : (
                 templates.map(t => {
@@ -316,7 +306,7 @@ export default function Templates({ requirePin }: TemplatesProps) {
                             size="icon"
                             variant="ghost"
                             onClick={() => handleOpenEditForm(t)}
-                            className="h-8 w-8 text-muted-foreground hover:text-primary rounded-lg border border-border/20"
+                            className="text-muted-foreground"
                             title="Edit"
                             aria-label={`Edit ${t.name}`}
                           >
@@ -326,7 +316,7 @@ export default function Templates({ requirePin }: TemplatesProps) {
                             size="icon"
                             variant="ghost"
                             onClick={() => handleDelete(t.id, t.name)}
-                            className="h-8 w-8 text-destructive/80 hover:text-destructive hover:bg-destructive/10 rounded-lg border border-destructive/20"
+                            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                             title="Delete"
                             aria-label={`Delete ${t.name}`}
                           >
@@ -338,7 +328,7 @@ export default function Templates({ requirePin }: TemplatesProps) {
                             onClick={() => setExpandedId(isExpanded ? null : t.id)}
                             aria-label={isExpanded ? `Hide ${t.name}` : `Show ${t.name}`}
                             aria-expanded={isExpanded}
-                            className="h-8 w-8 text-muted-foreground rounded-lg border border-border/20"
+                            className="text-muted-foreground"
                           >
                             {isExpanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                           </Button>
@@ -373,6 +363,7 @@ export default function Templates({ requirePin }: TemplatesProps) {
             </CardContent>
           </Card>
       </div>
+      {question && <ConfirmSheet open onOpenChange={(open) => { if (!open) setQuestion(null); }} {...question} />}
     </AppShell>
   );
 }

@@ -160,7 +160,7 @@ export function TopBar({ onOpenSidebar, onOpenSearch }: TopBarProps) {
       <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-3">
         <button
           onClick={onOpenSidebar}
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-muted-foreground hover:bg-muted hover:text-foreground lg:hidden"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground lg:hidden"
           aria-label="Open menu"
         >
           <Menu className="h-5 w-5" />
@@ -173,7 +173,7 @@ export function TopBar({ onOpenSidebar, onOpenSearch }: TopBarProps) {
         <button
           type="button"
           onClick={onOpenSearch}
-          className="hidden h-10 w-full max-w-xs items-center gap-2 rounded-control border border-border bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex md:max-w-sm"
+          className="hidden h-10 w-full max-w-xs items-center gap-2 rounded-full bg-muted px-4 text-sm text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex md:max-w-sm"
         >
           <Search className="h-4 w-4 shrink-0" />
           <span className="flex-1 truncate text-left">Search campaigns, contacts…</span>
@@ -188,7 +188,7 @@ export function TopBar({ onOpenSidebar, onOpenSearch }: TopBarProps) {
           type="button"
           onClick={onOpenSearch}
           aria-label="Search"
-          className="flex h-10 w-10 items-center justify-center rounded-control text-muted-foreground hover:bg-muted hover:text-foreground sm:hidden"
+          className="flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground md:h-10 md:w-10 sm:hidden"
         >
           <Search className="h-5 w-5" />
         </button>
@@ -212,7 +212,7 @@ export function TopBar({ onOpenSidebar, onOpenSearch }: TopBarProps) {
             }}
             aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} failed` : 'Notifications'}
             aria-expanded={showNotifications}
-            className="relative flex h-10 w-10 items-center justify-center rounded-control text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+            className="relative flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground md:h-10 md:w-10 transition-colors"
           >
             <Bell className="h-5 w-5" />
             {unreadCount > 0 && (
@@ -255,7 +255,7 @@ export function TopBar({ onOpenSidebar, onOpenSearch }: TopBarProps) {
                         type="button"
                         onClick={() => handleRemoveNotification(log.id)}
                         aria-label={`Dismiss ${log.recipient_email || 'this entry'}`}
-                        className="m-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="m-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <X className="h-4 w-4" />
                       </button>
@@ -276,7 +276,7 @@ export function TopBar({ onOpenSidebar, onOpenSearch }: TopBarProps) {
             }}
             aria-label="Your account menu"
             aria-expanded={showProfileMenu}
-            className="flex h-10 items-center gap-2 rounded-control px-1.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+            className="flex h-11 items-center gap-2 rounded-full px-1.5 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
           >
             {user ? (
               <>
@@ -301,21 +301,21 @@ export function TopBar({ onOpenSidebar, onOpenSearch }: TopBarProps) {
               <div className="space-y-0.5">
                 <button
                   onClick={handleOpenProfile}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                  className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
                 >
                   <User className="h-4 w-4" />
                   <span>Your account</span>
                 </button>
                 <button
                   onClick={handleOpenSettings}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                  className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
                 >
                   <Settings className="h-4 w-4" />
                   <span>Settings</span>
                 </button>
                 <button
                   onClick={handleSignOut}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-destructive hover:bg-destructive/10 transition-colors"
+                  className="flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-destructive hover:bg-destructive/10 transition-colors"
                 >
                   <LogOut className="h-4 w-4" />
                   <span>Sign out</span>

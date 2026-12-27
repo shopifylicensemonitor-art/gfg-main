@@ -118,12 +118,9 @@ export default function Blog() {
                 <span className="text-xs font-semibold text-muted-foreground">Written by Outreach Expert</span>
               </div>
             </div>
-            <Link to="/blog/mastering-cold-email-deliverability" className="shrink-0 mt-4 md:mt-0">
-              <Button className="rounded-xl group shadow-lg bg-primary text-primary-foreground gap-2 hover:opacity-95 font-semibold text-xs py-5 px-6">
-                Read Post
-                <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" />
-              </Button>
-            </Link>
+            <Button asChild className="group mt-4 shrink-0 md:mt-0">
+              <Link to="/blog/mastering-cold-email-deliverability">Read post <ArrowRight className="h-4 w-4 group-hover:translate-x-1 transition-transform" /></Link>
+            </Button>
           </div>
         </div>
 

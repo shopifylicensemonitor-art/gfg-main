@@ -59,7 +59,7 @@ export default function Settings() {
 
       {/* Phones: back to the list when a section is open */}
       {current && (
-        <Link to="/settings" className="-ml-2 mb-2 inline-flex h-10 items-center gap-1 rounded-control px-2 text-sm font-medium text-muted-foreground hover:text-foreground lg:hidden">
+        <Link to="/settings" className="-ml-2 mb-2 inline-flex h-11 items-center gap-1 rounded-full px-2 text-sm font-medium text-muted-foreground hover:text-foreground lg:hidden">
           <ChevronLeft className="h-4 w-4" /> Settings
         </Link>
       )}

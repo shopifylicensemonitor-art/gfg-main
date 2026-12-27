@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { 
   ArrowLeft, Calendar, Clock, User, Share2, 
-  CheckCircle, ShieldAlert, Cpu, Heart, Check, BookOpen, ExternalLink
+  CheckCircle, ShieldAlert, Cpu, Check, BookOpen, ExternalLink
 } from 'lucide-react';
 import { toast } from '@/hooks/use-toast';
 
@@ -14,8 +14,6 @@ export default function BlogPost() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const [copied, setCopied] = useState(false);
-  const [likes, setLikes] = useState(24);
-  const [liked, setLiked] = useState(false);
 
   // Redirect if slug is not the dummy post
   useEffect(() => {
@@ -37,20 +35,6 @@ export default function BlogPost() {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleLike = () => {
-    if (liked) {
-      setLikes(prev => prev - 1);
-      setLiked(false);
-    } else {
-      setLikes(prev => prev + 1);
-      setLiked(true);
-      toast({
-        title: "Thanks for reading!",
-        description: "Post added to your favorites.",
-      });
-    }
-  };
-
   if (slug !== 'mastering-cold-email-deliverability') {
     return null;
   }
@@ -66,29 +50,14 @@ export default function BlogPost() {
       <div className="space-y-8 max-w-4xl mx-auto">
         {/* Back and Share Row */}
         <div className="flex items-center justify-between">
-          <Link to="/blog">
-            <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground cursor-pointer -ml-2">
-              <ArrowLeft className="mr-2 h-4 w-4" />
-              Back to Blog
-            </Button>
-          </Link>
+          <Button asChild variant="ghost" size="sm" className="-ml-2 text-muted-foreground">
+            <Link to="/blog"><ArrowLeft /> Back to Blog</Link>
+          </Button>
           <div className="flex items-center gap-2">
             <Button
               variant="outline"
               size="sm"
-              onClick={handleLike}
-              className={`h-8 gap-1.5 rounded-lg text-xs transition-all ${
-                liked ? 'border-destructive bg-destructive/10 text-destructive hover:bg-destructive/20' : 'text-muted-foreground'
-              }`}
-            >
-              <Heart className={`h-3.5 w-3.5 ${liked ? 'fill-destructive text-destructive' : ''}`} />
-              <span>{likes}</span>
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
               onClick={handleCopyLink}
-              className="h-8 gap-1.5 rounded-lg text-xs text-muted-foreground cursor-pointer"
             >
               {copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Share2 className="h-3.5 w-3.5" />}
               <span>{copied ? 'Copied' : 'Share'}</span>

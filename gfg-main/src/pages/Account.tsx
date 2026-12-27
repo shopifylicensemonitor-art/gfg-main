@@ -126,6 +126,7 @@ export default function Account() {
       a.download = `peak-xender-export-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
+      toast({ title: 'Your data is downloaded', description: a.download });
     } catch (err) {
       toast({ title: 'Export failed', description: err instanceof Error ? err.message : String(err), variant: 'destructive' });
     }

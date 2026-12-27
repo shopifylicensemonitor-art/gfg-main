@@ -164,7 +164,7 @@ describe('review and launch', () => {
     const { address } = open('/campaigns/7/edit?step=review');
     const missing = await screen.findByRole('region', { name: 'Before you can launch' });
     expect(await button(/^Launch/)).toBeDisabled();
-    fireEvent.click(within(missing).getByRole('button', { name: 'Fix' }));
+    fireEvent.click(within(missing).getByRole('button', { name: /^Fix/ }));
     await heading('Follow-ups');
     expect(address()).toBe('/campaigns/7/edit?step=followups');
   });

@@ -118,7 +118,7 @@ export function Review({ draft, setting, review, error, onReload, onEdit }: Revi
             {problems.map((p) => (
               <li key={p.message} className="flex items-center gap-3 px-4 py-2.5">
                 <p className="min-w-0 flex-1 text-sm text-foreground">{p.message}</p>
-                <Button size="sm" variant="outline" onClick={() => onEdit(p.step)}>Fix</Button>
+                <Button size="sm" variant="outline" aria-label={`Fix: ${p.message}`} onClick={() => onEdit(p.step)}>Fix</Button>
               </li>
             ))}
           </ul>

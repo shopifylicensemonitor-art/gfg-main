@@ -106,7 +106,7 @@ export function DataList<T>({
                       <button
                         type="button"
                         onClick={() => toggle(c.key)}
-                        className={cn("inline-flex items-center gap-1 rounded hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", active && "text-foreground")}
+                        className={cn("-my-2 inline-flex min-h-9 items-center gap-1 rounded hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", active && "text-foreground")}
                       >
                         {c.header}
                         <Icon className="h-3.5 w-3.5" aria-hidden="true" />

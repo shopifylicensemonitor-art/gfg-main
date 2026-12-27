@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from '@/hooks/use-toast';
 import { FileText, RefreshCw, Send, CheckCircle, XCircle, AlertCircle, Filter, Calendar } from 'lucide-react';
+import { FilterChips } from '@/components/ui/filter-chips';
 import { PageHeading } from '@/components/PageHeader';
 
 export default function Logs() {
@@ -17,6 +18,8 @@ export default function Logs() {
   const [limit, setLimit] = useState<number>(50);
   const [selectedLog, setSelectedLog] = useState<LogItem | null>(null);
   const [isPreviewOpen, setIsPreviewOpen] = useState<boolean>(false);
+
+  const openLog = (log: LogItem) => { setSelectedLog(log); setIsPreviewOpen(true); };
 
   const loadLogs = useCallback(async () => {
     setLoading(true);
@@ -56,9 +59,10 @@ export default function Logs() {
             
             <div className="flex items-center gap-2">
               <select
+                aria-label="How many to show"
                 value={limit}
                 onChange={e => setLimit(Number(e.target.value))}
-                className="bg-muted text-xs rounded-xl border border-input px-3 py-2 focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary"
+                className="h-11 rounded-full border-0 bg-muted px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-10"
               >
                 <option value={20}>Show 20</option>
                 <option value={50}>Show 50</option>
@@ -68,39 +72,27 @@ export default function Logs() {
                 variant="outline"
                 onClick={loadLogs}
                 disabled={loading}
-                className="h-9 gap-1.5 rounded-xl border-border/40 text-xs font-semibold"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-                <span>Refresh Logs</span>
+                <span>Refresh</span>
               </Button>
             </div>
           </div>
 
           {/* Filtering row */}
-          <div className="flex gap-2">
-            {['all', 'sent', 'failed'].map(status => (
-              <Button
-                key={status}
-                size="sm"
-                variant={statusFilter === status ? 'default' : 'outline'}
-                onClick={() => setStatusFilter(status)}
-                className={`h-8 rounded-lg text-xs font-semibold ${
-                  statusFilter === status 
-                    ? '' 
-                    : 'text-muted-foreground border-border/40 hover:bg-muted/40'
-                }`}
-              >
-                <span className="capitalize">{status.toLowerCase()}</span>
-              </Button>
-            ))}
-          </div>
+          <FilterChips
+            label="Filter by result"
+            chips={[{ value: 'all', label: 'All' }, { value: 'sent', label: 'Sent' }, { value: 'failed', label: 'Failed' }]}
+            value={statusFilter}
+            onChange={(v) => setStatusFilter(v as string)}
+          />
 
           {/* Logs Table Card */}
           <Card className="rounded-xl border-0 bg-card shadow-none overflow-hidden">
             <CardHeader className="border-b border-border/10 pb-4">
-              <CardTitle className="text-base font-bold text-foreground">Transaction Trace Logs ({filteredLogs.length})</CardTitle>
+              <CardTitle className="text-base font-bold text-foreground">Emails ({filteredLogs.length})</CardTitle>
               <CardDescription className="text-xs">
-                Detailed audit trace of Gmail API rotating requests.
+                Tap one to see what was sent.
               </CardDescription>
             </CardHeader>
             <CardContent className="p-0">
@@ -116,17 +108,17 @@ export default function Logs() {
                       <tr className="bg-muted/40 border-b border-border/10 text-muted-foreground font-bold text-xs">
                         <th className="p-3 w-10 text-center">Status</th>
                         <th className="p-3 w-40">Recipient</th>
-                        <th className="p-3 w-40">Sender (Account)</th>
+                        <th className="hidden p-3 w-40 md:table-cell">Sent from</th>
                         <th className="p-3">Campaign / Details</th>
                         <th className="p-3 w-28 text-right">Timestamp</th>
-                        <th className="p-3 w-12 text-center">Audit</th>
+                        <th className="p-3 w-12 text-center">Email</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/5">
                       {filteredLogs.map(log => {
                         const isSent = log.status.toLowerCase() === 'sent';
                         return (
-                          <tr key={log.id} className="hover:bg-muted/5 font-medium transition-colors">
+                          <tr key={log.id} onClick={log.final_subject ? () => openLog(log) : undefined} className={`hover:bg-muted/5 font-medium transition-colors ${log.final_subject ? 'cursor-pointer' : ''}`}>
                             <td className="p-3 text-center">
                               {isSent ? (
                                 <CheckCircle className="h-4.5 w-4.5 text-success mx-auto" />
@@ -137,7 +129,7 @@ export default function Logs() {
                             <td className="p-3 font-semibold text-foreground break-all">
                               {log.recipient_email}
                             </td>
-                            <td className="p-3 text-muted-foreground truncate max-w-[160px]">
+                            <td className="hidden p-3 text-muted-foreground truncate max-w-[160px] md:table-cell">
                               {log.sender_email || '—'}
                             </td>
                             <td className="p-3 space-y-0.5">
@@ -159,12 +151,10 @@ export default function Logs() {
                                 <Button
                                   size="icon"
                                   variant="ghost"
-                                  onClick={() => {
-                                    setSelectedLog(log);
-                                    setIsPreviewOpen(true);
-                                  }}
-                                  className="h-7 w-7 text-primary hover:bg-primary/10 rounded-md"
-                                  title="View Sent Email"
+                                  onClick={(e) => { e.stopPropagation(); openLog(log); }}
+                                  className="text-link"
+                                  title="See the email"
+                                  aria-label={`See the email to ${log.recipient_email}`}
                                 >
                                   <FileText className="h-3.5 w-3.5" />
                                 </Button>
@@ -189,7 +179,7 @@ export default function Logs() {
           <DialogHeader className="pb-3 border-b border-border/40">
             <DialogTitle className="flex items-center gap-2 text-lg font-bold tracking-tight">
               <FileText className="h-5 w-5 text-primary" />
-              <span>Sent Email Audit Log</span>
+              <span>The email that was sent</span>
             </DialogTitle>
             <p className="text-xs text-muted-foreground mt-1">
               Below is the exact email content as rendered and dispatched to the recipient.
@@ -223,8 +213,8 @@ export default function Logs() {
           )}
 
           <div className="pt-3 border-t border-border/40 flex justify-end">
-            <Button onClick={() => setIsPreviewOpen(false)} className="text-xs">
-              Close Audit Log
+            <Button onClick={() => setIsPreviewOpen(false)}>
+              Close
             </Button>
           </div>
         </DialogContent>

@@ -100,7 +100,7 @@ export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onTog
               type="button"
               onClick={() => setShowPublic(v => !v)}
               aria-expanded={showPublic}
-              className="w-full flex items-center justify-between px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+              className="flex min-h-11 w-full items-center justify-between px-3 py-1.5 text-xs lg:min-h-0 font-medium text-muted-foreground hover:text-foreground"
             >
               About & legal
               <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showPublic ? 'rotate-180' : ''}`} />
@@ -143,11 +143,11 @@ export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onTog
       {isOpen && (
         <>
           <div className="fixed inset-0 bg-black/60 z-[90] lg:hidden animate-fade-in" onClick={onClose} />
-          <aside className="fixed left-0 top-0 h-dvh w-72 bg-sidebar border-r border-sidebar-border z-[91] pb-[var(--safe-area-bottom)] pt-[var(--safe-area-top)] lg:hidden animate-slide-in shadow-2xl">
+          <aside role="dialog" aria-label="Menu" className="fixed left-0 top-0 h-dvh w-72 bg-sidebar border-r border-sidebar-border z-[91] pb-[var(--safe-area-bottom)] pt-[var(--safe-area-top)] lg:hidden animate-slide-in shadow-2xl">
             <button
               onClick={onClose}
               aria-label="Close menu"
-              className="absolute right-3 top-4 h-8 w-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+              className="absolute right-2 top-3 flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
             >
               <X className="h-4 w-4" />
             </button>

@@ -175,7 +175,7 @@ export function WeekChart({ days, kind, onKindChange }: { days: DayCount[]; kind
             </span>
           ))}
         </p>
-        <div role="group" aria-label="Show as" className="inline-flex rounded-control bg-muted p-1 text-xs">
+        <div role="group" aria-label="Show as" className="inline-flex rounded-full bg-muted p-1 text-xs">
           {VIEWS.map((v) => (
             <button
               key={v.id}
@@ -186,7 +186,7 @@ export function WeekChart({ days, kind, onKindChange }: { days: DayCount[]; kind
                 if (v.id !== 'table' && v.id !== kind) onKindChange(v.id);
               }}
               className={cn(
-                'h-9 rounded-md px-3 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-7',
+                'h-9 rounded-full px-3 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-7',
                 view === v.id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
               )}
             >

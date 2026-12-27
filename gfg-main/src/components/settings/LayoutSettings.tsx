@@ -25,7 +25,7 @@ async function savePref<K extends keyof Preferences>(key: K, value: Preferences[
 async function reset(key: keyof Preferences, what: string) {
   try {
     await resetPreference(key);
-    toast({ title: 'Reset', description: `${what} is back to the default.` });
+    toast({ title: 'Reset', description: `${what}: back to the default.` });
   } catch (e) {
     toast({ variant: 'destructive', title: 'Not reset', description: e instanceof Error ? e.message : String(e) });
   }

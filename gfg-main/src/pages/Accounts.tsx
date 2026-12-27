@@ -5,10 +5,11 @@ import { SEO } from '@/components/SEO';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from '@/hooks/use-toast';
-import { Mail, Plus, Trash2, RefreshCw, Play, Pause, User, Sparkles, CheckCircle2, AlertTriangle, Info, Server, Gauge } from 'lucide-react';
+import { Mail, Plus, Trash2, RefreshCw, Play, Pause, User, CheckCircle2, AlertTriangle, Info, Server, Gauge } from 'lucide-react';
 import { SendingPaceDialog } from '@/components/SendingPaceDialog';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { ConfirmSheet, type ConfirmSheetProps } from '@/components/ui/confirm-sheet';
 import { PageHeading, StatCard } from '@/components/PageHeader';
 
 interface AccountsProps {
@@ -30,6 +31,7 @@ function formatGap(seconds?: number): string {
 }
 
 export default function Accounts({ requirePin }: AccountsProps) {
+  const [question, setQuestion] = useState<Omit<ConfirmSheetProps, 'open' | 'onOpenChange'> | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [editingName, setEditingName] = useState<Record<number, string>>({});
@@ -214,56 +216,30 @@ export default function Accounts({ requirePin }: AccountsProps) {
     }
   };
 
-  const handleDelete = (id: number, email: string) => {
-    const action = async () => {
-      if (!window.confirm(`Disconnect and remove account "${email}"?`)) return;
-      try {
-        await api.deleteAccount(id);
-        toast({
-          title: 'Account disconnected',
-          description: `${email} was removed successfully.`
-        });
-        loadAccounts();
-      } catch (e: any) {
-        toast({
-          variant: 'destructive',
-          title: 'Error removing account',
-          description: e.message
-        });
-      }
-    };
+  const guarded = (label: string, action: () => void) => (requirePin ? requirePin(label, action) : action());
 
-    if (requirePin) {
-      requirePin('remove connected account', action);
-    } else {
-      action();
-    }
-  };
+  const handleDelete = (id: number, email: string) => guarded('remove connected account', () => setQuestion({
+    title: `Disconnect ${email}?`,
+    message: 'Campaigns stop sending from it. You can connect it again later.',
+    confirmLabel: 'Disconnect',
+    onConfirm: async () => {
+      await api.deleteAccount(id);
+      toast({ title: 'Mailbox disconnected', description: email });
+      loadAccounts();
+    },
+  }));
 
-  const handleReset = (id: number) => {
-    const action = async () => {
-      try {
-        await api.resetAccount(id);
-        toast({
-          title: 'Sent counter reset',
-          description: 'Daily sending quota has been reset to 0.'
-        });
-        loadAccounts();
-      } catch (e: any) {
-        toast({
-          variant: 'destructive',
-          title: 'Error resetting counter',
-          description: e.message
-        });
-      }
-    };
-
-    if (requirePin) {
-      requirePin('reset account metrics', action);
-    } else {
-      action();
-    }
-  };
+  const handleReset = (id: number, email: string) => guarded('reset account metrics', () => setQuestion({
+    title: 'Set today’s count back to zero?',
+    message: `${email} can then send its full daily amount again today. Your email provider still counts what was already sent, and going over its limit can block the mailbox for a day.`,
+    confirmLabel: 'Reset count',
+    destructive: false,
+    onConfirm: async () => {
+      await api.resetAccount(id);
+      toast({ title: 'Today’s count is back to zero', description: email });
+      loadAccounts();
+    },
+  }));
 
   const handleToggleStatus = (id: number, currentStatus: 'active' | 'paused') => {
     const action = async () => {
@@ -271,14 +247,14 @@ export default function Accounts({ requirePin }: AccountsProps) {
         if (currentStatus === 'active') {
           await api.pauseAccount(id);
           toast({
-            title: 'Account paused',
-            description: 'This email account is suspended from the scheduler queue.'
+            title: 'Mailbox paused',
+            description: 'It sends nothing until you resume it.'
           });
         } else {
           await api.resumeAccount(id);
           toast({
-            title: 'Account resumed',
-            description: 'This email account is now active and will receive queue items.'
+            title: 'Mailbox resumed',
+            description: 'It takes its turn in campaigns again.'
           });
         }
         loadAccounts();
@@ -342,7 +318,6 @@ export default function Accounts({ requirePin }: AccountsProps) {
               <Button
                 onClick={handleConnect}
                 disabled={loading}
-                className="h-10 gap-2 rounded-xl bg-primary text-primary-foreground font-semibold animate-fade-in"
               >
                 <Mail className="h-4 w-4" />
                 <span>Connect Gmail</span>
@@ -351,7 +326,6 @@ export default function Accounts({ requirePin }: AccountsProps) {
                 onClick={() => setShowSmtpModal(true)}
                 disabled={loading}
                 variant="outline"
-                className="h-10 gap-2 rounded-xl border-border/40 font-semibold shadow-sm hover:bg-muted/80 transition-colors"
               >
                 <Server className="h-4 w-4" />
                 <span>Connect SMTP</span>
@@ -388,7 +362,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
           <Card className="rounded-xl border-0 bg-card shadow-none">
             <CardHeader className="border-b border-border/10 pb-4">
               <CardTitle className="text-base font-bold text-foreground">Connected Senders ({accounts.length})</CardTitle>
-              <CardDescription className="text-xs">Configure display names and status overrides per mailbox.</CardDescription>
+              <CardDescription className="text-xs">The name people see, and how fast each mailbox sends.</CardDescription>
             </CardHeader>
             <CardContent className="p-0 divide-y divide-border/10">
               {accounts.length === 0 ? (
@@ -451,22 +425,20 @@ export default function Accounts({ requirePin }: AccountsProps) {
                             value={editingName[acct.id] || ''}
                             onChange={e => setEditingName({ ...editingName, [acct.id]: e.target.value })}
                             onKeyDown={e => e.key === 'Enter' && handleSaveName(acct.id)}
-                            className="bg-muted text-xs sm:text-xs rounded-lg border border-input px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-primary w-48 sm:w-56"
+                            className="h-11 w-full min-w-0 max-w-56 rounded-control border border-input bg-muted px-3 text-base focus:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-9 md:text-sm"
                           />
                           <Button
                             size="sm"
                             variant="ghost"
                             onClick={() => handleSaveName(acct.id)}
                             disabled={savingNameId === acct.id}
-                            className="h-7 text-xs px-2"
                           >
                             {savingNameId === acct.id ? 'Saving...' : 'Save'}
                           </Button>
                         </div>
                         {acct.display_name && (
-                          <div className="text-xs text-success font-semibold flex items-center gap-1.5">
-                            <Sparkles className="h-3 w-3" />
-                            Sends as: <span className="underline">{acct.display_name}</span> &lt;{acct.email}&gt;
+                          <div className="break-words text-xs text-muted-foreground">
+                            Sends as {acct.display_name} &lt;{acct.email}&gt;
                           </div>
                         )}
                       </div>
@@ -478,7 +450,6 @@ export default function Accounts({ requirePin }: AccountsProps) {
                         size="sm"
                         variant="outline"
                         onClick={() => setPacingAccount(acct)}
-                        className="h-8 gap-1 rounded-lg text-xs font-semibold"
                       >
                         <Gauge className="h-3.5 w-3.5" />
                         <span>Pace</span>
@@ -487,11 +458,6 @@ export default function Accounts({ requirePin }: AccountsProps) {
                         size="sm"
                         variant="outline"
                         onClick={() => handleToggleStatus(acct.id, acct.status)}
-                        className={`h-8 gap-1 rounded-lg text-xs font-semibold ${
-                          acct.status === 'active'
-                            ? 'hover:bg-warning/10 hover:text-warning border-warning/20'
-                            : 'hover:bg-success/10 hover:text-success border-success/20'
-                        }`}
                       >
                         {acct.status === 'active' ? (
                           <>
@@ -508,17 +474,16 @@ export default function Accounts({ requirePin }: AccountsProps) {
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => handleReset(acct.id)}
-                        className="h-8 gap-1 rounded-lg text-xs font-semibold hover:bg-muted/80 border-border/40"
+                        onClick={() => handleReset(acct.id, acct.email)}
                       >
                         <RefreshCw className="h-3.5 w-3.5" />
-                        <span>Reset Limit</span>
+                        <span>Reset count</span>
                       </Button>
                       <Button
                         size="sm"
                         variant="outline"
                         onClick={() => handleDelete(acct.id, acct.email)}
-                        className="h-8 gap-1 rounded-lg text-xs font-semibold hover:bg-destructive/10 hover:text-destructive border-destructive/20 text-destructive/90"
+                        className="text-destructive hover:bg-destructive/10"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         <span>Disconnect</span>
@@ -617,7 +582,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
               </div>
             </div>
 
-            <div className="flex items-center space-x-2 pt-2">
+            <div className="flex items-center gap-3">
               <input
                 type="checkbox"
                 id="smtp-secure"
@@ -628,10 +593,10 @@ export default function Accounts({ requirePin }: AccountsProps) {
                   if (e.target.checked && smtpPort === '587') setSmtpPort('465');
                   if (!e.target.checked && smtpPort === '465') setSmtpPort('587');
                 }}
-                className="h-4 w-4 rounded border-border/40 text-primary focus:ring-primary bg-background"
+                className="h-5 w-5 shrink-0 accent-primary"
               />
-              <label htmlFor="smtp-secure" className="text-xs font-semibold text-foreground select-none cursor-pointer">
-                Use SSL/TLS (Required for Port 465)
+              <label htmlFor="smtp-secure" className="flex min-h-11 flex-1 cursor-pointer select-none items-center text-sm font-medium text-foreground">
+                Use SSL/TLS (needed for port 465)
               </label>
             </div>
           </div>
@@ -640,25 +605,26 @@ export default function Accounts({ requirePin }: AccountsProps) {
             <Button
               variant="outline"
               onClick={() => setShowSmtpModal(false)}
-              className="rounded-xl border-border/40 font-semibold h-10 w-full sm:w-auto"
+              className="w-full sm:w-auto"
             >
               Cancel
             </Button>
             <Button
               onClick={handleConnectSmtp}
               disabled={smtpTesting}
-              className="rounded-xl bg-primary text-primary-foreground font-semibold h-10 px-6 w-full sm:w-auto flex items-center justify-center gap-2"
+              className="w-full sm:w-auto"
             >
               {smtpTesting ? (
                 <RefreshCw className="h-5 w-5 animate-spin" />
               ) : (
                 <CheckCircle2 className="h-5 w-5" />
               )}
-              <span>{smtpTesting ? 'Verifying...' : 'Verify & Save'}</span>
+              <span>{smtpTesting ? 'Checking…' : 'Check and save'}</span>
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {question && <ConfirmSheet open onOpenChange={(open) => { if (!open) setQuestion(null); }} {...question} />}
     </AppShell>
   );
 }

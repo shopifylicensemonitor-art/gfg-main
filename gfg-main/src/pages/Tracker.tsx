@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { toast } from '@/hooks/use-toast';
+import { ConfirmSheet, type ConfirmSheetProps } from '@/components/ui/confirm-sheet';
+import { FilterChips } from '@/components/ui/filter-chips';
 import { PageHeading } from '@/components/PageHeader';
 import { 
   TrendingUp, 
@@ -24,6 +26,7 @@ import {
 export default function Tracker() {
   const { logs, deleteLog, clearLogs } = useOutreachTracker();
   const [searchQuery, setSearchQuery] = useState('');
+  const [question, setQuestion] = useState<Omit<ConfirmSheetProps, 'open' | 'onOpenChange'> | null>(null);
   const [typeFilter, setTypeFilter] = useState<'all' | 'individual' | 'bcc'>('all');
 
   // Calculate stats
@@ -92,14 +95,15 @@ export default function Tracker() {
   };
 
   // Clear tracking history
-  const handleClearHistory = () => {
-    if (!window.confirm("Are you sure you want to clear your entire tracking history? This will permanently delete all sent logs. This action cannot be undone and does not affect your active email lists.")) return;
-    clearLogs();
-    toast({
-      title: "Tracking History Cleared",
-      description: "All outreach sent tracking logs have been successfully removed."
-    });
-  };
+  const handleClearHistory = () => setQuestion({
+    title: 'Clear the tracker?',
+    message: `This deletes ${logs.length === 1 ? 'the one entry' : `all ${logs.length} entries`} and can’t be undone. Your contacts and campaigns stay.`,
+    confirmLabel: 'Clear tracker',
+    onConfirm: () => {
+      clearLogs();
+      toast({ title: 'Tracker cleared' });
+    },
+  });
 
   // Format date helper
   const formatTime = (timestamp: number) => {
@@ -146,22 +150,23 @@ export default function Tracker() {
               <Button
                 variant="outline"
                 size="sm"
-                className="h-8 text-xs px-3 font-semibold border-border/40 hover:bg-muted"
                 onClick={handleExportCSV}
+                disabled={logs.length === 0}
                 title="Export sent history to CSV file"
               >
-                <Download className="h-3.5 w-3.5 mr-1.5" />
+                <Download />
                 Export CSV
               </Button>
               <Button
-                variant="destructive"
+                variant="outline"
                 size="sm"
-                className="h-8 text-xs px-3 font-semibold"
+                className="text-destructive hover:bg-destructive/10"
                 onClick={handleClearHistory}
+                disabled={logs.length === 0}
                 title="Clear tracking history logs"
               >
-                <Trash className="h-3.5 w-3.5 mr-1.5" />
-                Clear Logs
+                <Trash />
+                Clear tracker
               </Button>
             </div>
           </div>
@@ -221,42 +226,17 @@ export default function Tracker() {
                   placeholder="Search logs by email, name..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-8 h-8 text-xs bg-background"
+                  className="pl-8"
                 />
               </div>
 
-              <div className="flex gap-1.5 w-full sm:w-auto bg-muted/40 p-0.5 rounded-lg border border-border/10">
-                <Button
-                  variant={typeFilter === 'all' ? 'secondary' : 'ghost'}
-                  size="sm"
-                  className={`h-7 text-xs sm:text-xs flex-1 sm:flex-initial px-3 font-semibold ${
-                    typeFilter === 'all' ? 'text-secondary-foreground' : 'text-muted-foreground'
-                  }`}
-                  onClick={() => setTypeFilter('all')}
-                >
-                  All Logs
-                </Button>
-                <Button
-                  variant={typeFilter === 'individual' ? 'secondary' : 'ghost'}
-                  size="sm"
-                  className={`h-7 text-xs sm:text-xs flex-1 sm:flex-initial px-3 font-semibold ${
-                    typeFilter === 'individual' ? 'text-secondary-foreground' : 'text-muted-foreground'
-                  }`}
-                  onClick={() => setTypeFilter('individual')}
-                >
-                  Individual
-                </Button>
-                <Button
-                  variant={typeFilter === 'bcc' ? 'secondary' : 'ghost'}
-                  size="sm"
-                  className={`h-7 text-xs sm:text-xs flex-1 sm:flex-initial px-3 font-semibold ${
-                    typeFilter === 'bcc' ? 'text-secondary-foreground' : 'text-muted-foreground'
-                  }`}
-                  onClick={() => setTypeFilter('bcc')}
-                >
-                  BCC
-                </Button>
-              </div>
+              <FilterChips
+                label="Filter by type"
+                className="mx-0 w-full px-0 sm:w-auto"
+                chips={[{ value: 'all', label: 'All' }, { value: 'individual', label: 'Individual' }, { value: 'bcc', label: 'BCC' }]}
+                value={typeFilter}
+                onChange={(v) => setTypeFilter(v as typeof typeFilter)}
+              />
             </div>
 
             {/* Logs List Table */}
@@ -332,9 +312,10 @@ export default function Tracker() {
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg"
+                          className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                           onClick={() => deleteLog(log.id)}
-                          title="Delete log entry"
+                          title="Delete this entry"
+                          aria-label={`Delete the entry for ${log.email}`}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -345,7 +326,7 @@ export default function Tracker() {
               ) : (
                 <div className="flex flex-col items-center justify-center h-full p-8 text-center text-muted-foreground">
                   <Mail className="h-10 w-10 mb-3 opacity-20" />
-                  <p className="text-xs font-semibold">No Sent Logs Found</p>
+                  <p className="text-xs font-semibold">Nothing here yet</p>
                   <p className="text-xs text-muted-foreground/60 max-w-xs mt-1 leading-normal">
                     {searchQuery.trim() || typeFilter !== 'all'
                       ? "Try tweaking your search terms or filters."
@@ -364,6 +345,7 @@ export default function Tracker() {
             </div>
           </div>
       </div>
+      {question && <ConfirmSheet open onOpenChange={(open) => { if (!open) setQuestion(null); }} {...question} />}
     </AppShell>
   );
 }

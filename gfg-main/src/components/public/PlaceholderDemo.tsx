@@ -28,7 +28,7 @@ export function PlaceholderDemo() {
   return (
     <div className="grid overflow-hidden rounded-xl border border-border bg-card lg:grid-cols-2">
       <div className="space-y-4 p-4 sm:p-6">
-        <div role="group" aria-label="Sample contact" className="grid grid-cols-3 gap-1 rounded-control bg-muted p-1">
+        <div role="group" aria-label="Sample contact" className="grid grid-cols-3 gap-1 rounded-full bg-muted p-1">
           {PEOPLE.map((p) => (
             <button
               key={p.email}
@@ -36,7 +36,7 @@ export function PlaceholderDemo() {
               aria-pressed={p === person}
               onClick={() => setPerson(p)}
               className={cn(
-                'h-11 rounded-md text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-9',
+                'h-11 rounded-full text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-9',
                 p === person ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
               )}
             >

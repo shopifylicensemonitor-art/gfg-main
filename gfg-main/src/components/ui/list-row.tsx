@@ -21,7 +21,7 @@ export function MoreMenu({ actions, label = "More actions", className }: { actio
           type="button"
           aria-label={label}
           onClick={(e) => e.stopPropagation()}
-          className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}
+          className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}
         >
           <MoreHorizontal className="h-5 w-5" />
         </button>

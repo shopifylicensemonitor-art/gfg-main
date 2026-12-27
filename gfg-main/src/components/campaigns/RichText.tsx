@@ -36,7 +36,7 @@ function fullAddress(typed: string): string {
   return /^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(text) ? `mailto:${text}` : `https://${text}`;
 }
 
-const toolClass = 'flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-primary/15 aria-pressed:text-foreground [&_svg]:h-4 [&_svg]:w-4';
+const toolClass = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-control md:h-10 md:w-10 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-primary/15 aria-pressed:text-foreground [&_svg]:h-4 [&_svg]:w-4';
 /** Buttons leave the cursor (and a phone's keyboard) where it is. */
 const keepCursor = (e: { preventDefault: () => void }) => e.preventDefault();
 

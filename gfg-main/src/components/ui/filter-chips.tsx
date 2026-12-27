@@ -47,7 +47,7 @@ export function FilterChips({ chips, value, onChange, label, className }: Filter
             aria-pressed={on}
             onClick={() => toggle(c.value)}
             className={cn(
-              "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-colors",
+              "inline-flex h-11 shrink-0 md:h-9 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-colors",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               on
                 ? "border-transparent bg-foreground text-background"
