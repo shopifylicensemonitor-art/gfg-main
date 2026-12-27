@@ -13,6 +13,7 @@
  */
 
 require('dotenv').config();
+const crypto = require('node:crypto');
 
 let ready = null; // Promise that resolves to the wrapped db
 
@@ -754,7 +755,7 @@ const PG_DDL = `
 // ============================================================================
 
 const { applyOwnershipSchema, claimLegacyData } = require('./lib/ownership');
-const { encryptSavedSecrets } = require('./lib/secrets');
+const { encryptSavedSecrets, encryptionKeyId } = require('./lib/secrets');
 
 /** Give data from before accounts existed to the first admin (runs once). */
 async function runLegacyClaim(db) {
@@ -766,31 +767,136 @@ async function runLegacyClaim(db) {
   }
 }
 
-/** Encrypt passwords and keys that aren't yet. Returns how many changed. */
+/** Encrypt passwords and keys that aren't yet. Returns how many changed, or null if it failed. */
 async function runEncryption(db) {
   try {
     return await encryptSavedSecrets(db);
   } catch (err) {
     console.error('Encrypting saved passwords and keys failed:', err.message);
-    return 0; // they still work as they are; the next start tries again
+    return null; // they still work as they are; the next start tries again
   }
+}
+
+// Performance indexes (idempotent — safe to run on every startup)
+const INDEX_DDL = `
+  CREATE INDEX IF NOT EXISTS idx_queue_status_campaign ON queue(status, campaign_id);
+  CREATE INDEX IF NOT EXISTS idx_queue_scheduled_at ON queue(scheduled_at);
+  CREATE INDEX IF NOT EXISTS idx_contacts_list_name ON contacts(list_name);
+  CREATE INDEX IF NOT EXISTS idx_logs_created_at ON logs(created_at);
+  CREATE INDEX IF NOT EXISTS idx_inbox_recipient ON inbox_messages(recipient_email);
+  CREATE INDEX IF NOT EXISTS idx_inbox_created_at ON inbox_messages(created_at);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_inbox_message_id ON inbox_messages(message_id);
+`;
+
+/** Every table, column and index Postgres needs. Safe to run again. */
+async function setUpPg(adapter) {
+  await adapter.exec(PG_DDL);
+  try {
+    await adapter.exec("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS daily_limit INTEGER DEFAULT 450;");
+  } catch (_) {}
+  try {
+    await adapter.exec("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS imap_host TEXT;");
+    await adapter.exec("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS imap_port INTEGER;");
+    await adapter.exec("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS imap_user TEXT;");
+    await adapter.exec("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS imap_pass TEXT;");
+    await adapter.exec("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS imap_secure INTEGER DEFAULT 1;");
+  } catch (_) {}
+  try {
+    await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS retry_count INTEGER DEFAULT 0;");
+  } catch (_) {}
+  try {
+    await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS step_number INTEGER DEFAULT 1;");
+  } catch (_) {}
+  try {
+    await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS campaign_step_id INTEGER;");
+  } catch (_) {}
+  try {
+    await adapter.exec("ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS send_order TEXT DEFAULT 'series';");
+    // Sending days and their time zone, and the mailboxes a campaign may use
+    for (const col of ['time_zone', 'send_days', 'sender_ids']) {
+      await adapter.exec(`ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS ${col} TEXT;`);
+    }
+  } catch (_) {}
+  try {
+    // Follow-up threading: our Message-ID for each send, the Gmail thread, and what it replies to
+    await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS sent_message_id TEXT;");
+    // Sending pace per mailbox: ramp-up and random gaps between sends
+    for (const [col, type] of [['ramp_enabled', 'INTEGER DEFAULT 1'], ['ramp_start', 'INTEGER DEFAULT 20'], ['ramp_days', 'INTEGER DEFAULT 21'], ['ramp_started_at', 'TEXT'], ['min_gap_seconds', 'INTEGER DEFAULT 60'], ['max_gap_seconds', 'INTEGER DEFAULT 180'], ['next_send_at', 'TEXT']]) {
+      await adapter.exec(`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS ${col} ${type};`);
+    }
+    await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS thread_id TEXT;");
+    await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS in_reply_to TEXT;");
+  } catch (_) {}
+  try {
+    await adapter.exec("ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS message_id TEXT;");
+  } catch (_) {}
+  try {
+    await adapter.exec("ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS thread_id TEXT;");
+    await adapter.exec("ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS rfc_message_id TEXT;");
+    // Your answer to it, and which way of telling replies apart gave it its label
+    await adapter.exec("ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS replied_at TEXT;");
+    await adapter.exec("ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS reply_text TEXT;");
+    await adapter.exec("ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS label_version INTEGER;");
+  } catch (_) {}
+  try {
+    await adapter.exec("DELETE FROM inbox_messages WHERE id NOT IN (SELECT MIN(id) FROM inbox_messages GROUP BY message_id) AND message_id IS NOT NULL;");
+  } catch (_) {}
+  try {
+    await adapter.exec(INDEX_DDL);
+  } catch (_) {}
+  await applyOwnershipSchema(adapter, true);
+}
+
+/** Changes when the setup above does, or the key that locks saved passwords. */
+async function pgSetupVersion() {
+  const statements = [];
+  await setUpPg({ exec: async (sql) => { statements.push(sql); } });
+  return crypto.createHash('sha256').update(JSON.stringify([statements, encryptionKeyId()])).digest('hex').slice(0, 16);
+}
+
+/**
+ * Sets the database up, unless it is already on this version. The setup is
+ * about 50 round trips, and every new server instance on the live site used
+ * to make them all before its first answer.
+ */
+async function preparePg(adapter) {
+  const version = await pgSetupVersion();
+  let done = {};
+  try {
+    const rows = await adapter.prepare("SELECT key, value FROM settings WHERE key IN ('db_setup_version', 'ownership_migrated')").all();
+    done = Object.fromEntries(rows.map((row) => [row.key, row.value]));
+  } catch (err) {
+    if (err.code !== '42P01') throw err; // 42P01: no such table, so a new database
+  }
+  if (done.db_setup_version === version) {
+    if (!done.ownership_migrated) await runLegacyClaim(adapter); // waits for an ADMIN_EMAIL
+    return;
+  }
+
+  // Setup steps ignore their own errors, so count them here: after a failed
+  // one the next start has to try again.
+  let failed = 0;
+  await setUpPg({
+    exec: async (sql) => {
+      try {
+        await adapter.exec(sql);
+      } catch (err) {
+        failed += 1;
+        console.warn('Database setup step failed:', err.message);
+        throw err;
+      }
+    },
+  });
+  await runLegacyClaim(adapter);
+  const encrypted = await runEncryption(adapter);
+  if (failed || encrypted === null) return;
+  await adapter.prepare("INSERT INTO settings (key, value) VALUES ('db_setup_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(version);
 }
 
 async function openDb() {
   const forceSqlite = process.env.USE_SQLITE === 'true';
   const hasPgUrl = !!process.env.DATABASE_URL;
   const usePg = !forceSqlite && hasPgUrl;
-
-  // Performance indexes (idempotent — safe to run on every startup)
-  const INDEX_DDL = `
-    CREATE INDEX IF NOT EXISTS idx_queue_status_campaign ON queue(status, campaign_id);
-    CREATE INDEX IF NOT EXISTS idx_queue_scheduled_at ON queue(scheduled_at);
-    CREATE INDEX IF NOT EXISTS idx_contacts_list_name ON contacts(list_name);
-    CREATE INDEX IF NOT EXISTS idx_logs_created_at ON logs(created_at);
-    CREATE INDEX IF NOT EXISTS idx_inbox_recipient ON inbox_messages(recipient_email);
-    CREATE INDEX IF NOT EXISTS idx_inbox_created_at ON inbox_messages(created_at);
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_inbox_message_id ON inbox_messages(message_id);
-  `;
 
   const isLiveHost = process.env.NODE_ENV === 'production'
     || !!(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL);
@@ -802,63 +908,7 @@ async function openDb() {
     console.log('Connecting to PostgreSQL (Supabase)...');
     const adapter = createPgAdapter();
     try {
-      await adapter.exec(PG_DDL);
-      try {
-        await adapter.exec("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS daily_limit INTEGER DEFAULT 450;");
-      } catch (_) {}
-      try {
-        await adapter.exec("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS imap_host TEXT;");
-        await adapter.exec("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS imap_port INTEGER;");
-        await adapter.exec("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS imap_user TEXT;");
-        await adapter.exec("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS imap_pass TEXT;");
-        await adapter.exec("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS imap_secure INTEGER DEFAULT 1;");
-      } catch (_) {}
-      try {
-        await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS retry_count INTEGER DEFAULT 0;");
-      } catch (_) {}
-      try {
-        await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS step_number INTEGER DEFAULT 1;");
-      } catch (_) {}
-      try {
-        await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS campaign_step_id INTEGER;");
-      } catch (_) {}
-      try {
-        await adapter.exec("ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS send_order TEXT DEFAULT 'series';");
-        // Sending days and their time zone, and the mailboxes a campaign may use
-        for (const col of ['time_zone', 'send_days', 'sender_ids']) {
-          await adapter.exec(`ALTER TABLE campaigns ADD COLUMN IF NOT EXISTS ${col} TEXT;`);
-        }
-      } catch (_) {}
-      try {
-        // Follow-up threading: our Message-ID for each send, the Gmail thread, and what it replies to
-        await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS sent_message_id TEXT;");
-        // Sending pace per mailbox: ramp-up and random gaps between sends
-        for (const [col, type] of [['ramp_enabled', 'INTEGER DEFAULT 1'], ['ramp_start', 'INTEGER DEFAULT 20'], ['ramp_days', 'INTEGER DEFAULT 21'], ['ramp_started_at', 'TEXT'], ['min_gap_seconds', 'INTEGER DEFAULT 60'], ['max_gap_seconds', 'INTEGER DEFAULT 180'], ['next_send_at', 'TEXT']]) {
-          await adapter.exec(`ALTER TABLE accounts ADD COLUMN IF NOT EXISTS ${col} ${type};`);
-        }
-        await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS thread_id TEXT;");
-        await adapter.exec("ALTER TABLE queue ADD COLUMN IF NOT EXISTS in_reply_to TEXT;");
-      } catch (_) {}
-      try {
-        await adapter.exec("ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS message_id TEXT;");
-      } catch (_) {}
-      try {
-        await adapter.exec("ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS thread_id TEXT;");
-        await adapter.exec("ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS rfc_message_id TEXT;");
-        // Your answer to it, and which way of telling replies apart gave it its label
-        await adapter.exec("ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS replied_at TEXT;");
-        await adapter.exec("ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS reply_text TEXT;");
-        await adapter.exec("ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS label_version INTEGER;");
-      } catch (_) {}
-      try {
-        await adapter.exec("DELETE FROM inbox_messages WHERE id NOT IN (SELECT MIN(id) FROM inbox_messages GROUP BY message_id) AND message_id IS NOT NULL;");
-      } catch (_) {}
-      try {
-        await adapter.exec(INDEX_DDL);
-      } catch (_) {}
-      await applyOwnershipSchema(adapter, true);
-      await runLegacyClaim(adapter);
-      await runEncryption(adapter);
+      await preparePg(adapter);
       console.log('PostgreSQL database initialised successfully.');
       return adapter;
     } catch (err) {
