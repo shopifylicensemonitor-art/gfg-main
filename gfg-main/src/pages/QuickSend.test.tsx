@@ -35,7 +35,7 @@ beforeEach(() => {
   localStorage.clear();
   goals.now = { ...goals.now, goal: null };
   on.getAccounts.mockResolvedValue([mailbox(1, 'ada@brightlane.example'), mailbox(2, 'hello@brightlane.example')]);
-  on.getContactLists.mockResolvedValue([{ list_name: 'Shops', count: 2 }, { list_name: 'Everyone', count: 12_000 }]);
+  on.getContactLists.mockResolvedValue([{ list_name: 'Shops', count: 2, valid: 0, risky: 0, invalid: 0, unchecked: 0 }, { list_name: 'Everyone', count: 12_000, valid: 0, risky: 0, invalid: 0, unchecked: 0 }]);
   on.getSettings.mockResolvedValue({ DAILY_LIMIT_DEFAULT: '40', SCHEDULER_ENABLED: 'true', TIME_ZONE: 'Africa/Lagos' });
   on.getDeviceState.mockResolvedValue(null);
   on.saveDeviceState.mockResolvedValue({ success: true });
@@ -65,7 +65,7 @@ describe('who gets it', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Add at least one email address.');
     fireEvent.change(box, { target: { value: 'Maya <maya@cafe.example>\nMAYA@cafe.example\ntom@gym' } });
     expect(screen.getByText('1 person')).toBeInTheDocument();
-    expect(screen.getByText('1 address doesn’t work and 1 duplicate left out')).toBeInTheDocument();
+    expect(screen.getByText('Left out: 1 broken address and 1 duplicate')).toBeInTheDocument();
     await click('Next');
     expect(await screen.findByLabelText('Subject')).toBeInTheDocument();
     expect(address()).toBe('/send?step=message');

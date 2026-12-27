@@ -19,12 +19,11 @@ import { showError, toast } from '@/hooks/use-toast';
 import type { ChangeQuick } from '@/hooks/useQuickDraft';
 import type { ParsedCSV } from '@/lib/csvParser';
 import { count } from '@/lib/format';
-import { getPreferences, setPreference } from '@/lib/preferences';
+import { fileText, rememberColumns, rememberedColumns } from '@/lib/importFile';
 import { asText, fromContacts, peopleIn, readPeople, type Columns, type Person } from '@/lib/quickPeople';
 
 const SOURCES: { value: Source; label: string }[] = [{ value: 'paste', label: 'Paste' }, { value: 'file', label: 'Upload a file' }, { value: 'list', label: 'Saved list' }];
 const MANY_LISTS = 6;
-const remembered = () => (getPreferences().csv_mappings ?? {}) as Columns;
 
 interface WhoProps {
   draft: QuickDraft;
@@ -55,7 +54,7 @@ export function Who({ draft, onChange, lists, onListsChange }: WhoProps) {
   useEffect(() => { if (people.length === 0 && !text) setTable(null); }, [people.length, text]);
 
   const take = (from: Source, content: string, called: string) => {
-    const found = readPeople(content, remembered());
+    const found = readPeople(content, rememberedColumns());
     if (found.people.length > MOST) {
       setBig({ people: found.people.filter((p) => p.ok), name: called.replace(/\.[^.]+$/, '') || 'Pasted list' });
       return null;
@@ -66,12 +65,8 @@ export function Who({ draft, onChange, lists, onListsChange }: WhoProps) {
   };
 
   const upload = async (chosen: File) => {
-    if (/\.(xlsx?|numbers|ods|pdf|docx?)$/i.test(chosen.name)) {
-      toast({ variant: 'destructive', title: 'Save it as CSV first', description: 'In Excel or Google Sheets: File, then Download or Save as, then CSV.' });
-      return;
-    }
     try {
-      const found = take('file', await chosen.text(), chosen.name);
+      const found = take('file', await fileText(chosen), chosen.name);
       if (!found) return;
       if (found.people.length === 0) toast({ variant: 'destructive', title: 'No email addresses in that file', description: 'Choose another one, or paste the addresses.' });
       else if (found.table) setColumnsOpen(true);
@@ -184,7 +179,7 @@ export function Who({ draft, onChange, lists, onListsChange }: WhoProps) {
             <p className="text-sm font-semibold text-foreground">{count(people.length - bad, 'person', 'people')}</p>
             {(bad > 0 || duplicates > 0) && (
               <p className="mt-0.5 text-xs text-muted-foreground">
-                {[bad > 0 && `${count(bad, 'address doesn’t', 'addresses don’t')} work`, duplicates > 0 && count(duplicates, 'duplicate')].filter(Boolean).join(' and ')} left out
+                Left out: {[bad > 0 && count(bad, 'broken address', 'broken addresses'), duplicates > 0 && count(duplicates, 'duplicate')].filter(Boolean).join(' and ')}
               </p>
             )}
           </div>
@@ -202,9 +197,7 @@ export function Who({ draft, onChange, lists, onListsChange }: WhoProps) {
           onSave={(columns) => {
             setTable({ table: table.table, columns });
             onChange(peopleIn(table.table, columns));
-            // For the next file with columns of these names. The newest 100 fit.
-            const all = Object.entries({ ...remembered(), ...columns }).slice(-100);
-            setPreference('csv_mappings', Object.fromEntries(all)).catch(() => { /* only a convenience */ });
+            rememberColumns(columns);
           }}
         />
       )}

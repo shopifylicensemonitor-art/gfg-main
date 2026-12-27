@@ -55,19 +55,19 @@ export interface Contact {
 
 export type VerifyStatus = 'valid' | 'risky' | 'invalid';
 
-export interface VerifyResult {
-  input: string;
+/** Someone on a list. */
+export interface ContactPerson {
+  id: number;
   email: string;
-  status: VerifyStatus;
-  reasons: string[];
-  suggestion: string | null;
-  duplicate?: boolean;
-  id?: number;
+  fields: Record<string, string>;
+  verify_status: VerifyStatus | null;
+  verify_reason: string | null;
+  do_not_contact: boolean;
 }
 
-export interface VerifyResponse {
-  results: VerifyResult[];
-  summary: { total: number; valid: number; risky: number; invalid: number; duplicates: number };
+export interface ContactHistory {
+  sends: { id: number; campaign_id: number | null; campaign_name: string | null; status: string; error: string | null; subject: string | null; body: string | null; scheduled_at: string | null; sent_at: string | null }[];
+  replies: { id: number; subject: string | null; text: string; created_at: string }[];
 }
 
 export interface DashboardSender {
@@ -145,10 +145,10 @@ export interface SearchResults {
 export interface ContactListInfo {
   list_name: string;
   count: number;
-  valid?: number;
-  risky?: number;
-  invalid?: number;
-  unchecked?: number;
+  valid: number;
+  risky: number;
+  invalid: number;
+  unchecked: number;
 }
 
 export interface LaunchSkipped { unsubscribed: number; invalid: number; malformed: number; duplicate: number; total: number }
@@ -699,11 +699,9 @@ export const api = {
 
   // Contacts
   getContactLists: () => apiFetch<ContactListInfo[]>('/api/contacts/lists'),
-  getContactHistory: (email: string) => apiFetch<{
-    sends: (QueueItem & { campaign_name?: string })[];
-    logs: LogItem[];
-    replies: { id: number; sender_email: string; recipient_email: string; subject: string; body_text: string; sentiment: string; created_at: string }[];
-  }>(`/api/contacts/history/${encodeURIComponent(email)}`),
+  getContactHistory: (email: string) => apiFetch<ContactHistory>(`/api/contacts/history/${encodeURIComponent(email)}`),
+  getListPeople: ({ list, q = '', status = '', limit }: { list: string; q?: string; status?: VerifyStatus | 'unchecked' | ''; limit: number }) =>
+    apiFetch<{ items: ContactPerson[]; total: number }>(`/api/contacts/list/people?${new URLSearchParams({ list, q, status, limit: String(limit) })}`),
   getContacts: (listName: string, limit?: number, offset?: number) => {
     const params = [];
     if (limit !== undefined) params.push(`limit=${limit}`);
@@ -711,41 +709,21 @@ export const api = {
     const query = params.length > 0 ? `?${params.join('&')}` : '';
     return apiFetch<Contact[]>(`/api/contacts/${encodeURIComponent(listName)}${query}`);
   },
-  uploadContacts: (listName: string, file: File) => {
-    const formData = new FormData();
-    formData.append('list_name', listName);
-    formData.append('file', file);
-    return apiFetch<{ success: boolean; added: number; skipped: number; total: number }>('/api/contacts/upload', {
-      method: 'POST',
-      body: formData
-    });
-  },
   importBulkContacts: (listName: string, contacts: { email: string; fields?: Record<string, string> }[]) => {
     return apiFetch<{ success: boolean; added: number; skipped: number; total: number }>('/api/contacts/import-bulk', {
       method: 'POST',
       body: JSON.stringify({ list_name: listName, contacts })
     });
   },
-  addContact: (listName: string, email: string) => apiFetch<{ success: boolean; id: number }>('/api/contacts', {
-    method: 'POST',
-    body: JSON.stringify({ list_name: listName, email })
-  }),
   deleteContactList: (listName: string) => apiFetch<{ success: boolean; deleted: number }>(`/api/contacts/${encodeURIComponent(listName)}`, {
     method: 'DELETE'
   }),
-  deleteContact: (listName: string, id: number) => apiFetch<{ success: boolean }>(`/api/contacts/${encodeURIComponent(listName)}/${id}`, {
-    method: 'DELETE'
-  }),
-  verifyEmails: (emails: string[]) => apiFetch<VerifyResponse>('/api/contacts/verify', {
+  /** A portion of a list; `last` says where to go on from. */
+  verifyContactList: (listName: string, what: { after?: number; only?: 'unchecked'; ids?: number[] } = {}) =>
+    apiFetch<{ summary: { total: number; valid: number; risky: number; invalid: number }; last: number | null }>(`/api/contacts/${encodeURIComponent(listName)}/verify`, { method: 'POST', body: JSON.stringify(what) }),
+  removeContacts: (listName: string, who: { ids: number[] } | { status: 'invalid' }) => apiFetch<{ success: boolean; removed: number }>(`/api/contacts/${encodeURIComponent(listName)}/remove`, {
     method: 'POST',
-    body: JSON.stringify({ emails })
-  }),
-  verifyContactList: (listName: string) => apiFetch<VerifyResponse>(`/api/contacts/${encodeURIComponent(listName)}/verify`, {
-    method: 'POST'
-  }),
-  removeContacts: (listName: string, ids: number[]) => apiFetch<{ success: boolean; removed: number }>(`/api/contacts/${encodeURIComponent(listName)}/remove`, {
-    method: 'POST',
-    body: JSON.stringify({ ids })
+    body: JSON.stringify(who)
   }),
 
   // Queue & Logs

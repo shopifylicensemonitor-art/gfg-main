@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { ListGroup } from '@/components/ui/list-row';
 import { showError, toast } from '@/hooks/use-toast';
 import type { ChangeDraft } from '@/hooks/useCampaignDraft';
+import { checkedText, checkList } from '@/lib/checkList';
 import { count } from '@/lib/format';
 
 const MANY_LISTS = 6;
@@ -33,10 +34,9 @@ export function CheckAddresses({ list, onDone }: { list: string; onDone: () => P
   const check = async () => {
     setChecking(true);
     try {
-      const { summary } = await api.verifyContactList(list);
+      const checked = await checkList(list);
       await onDone();
-      const bad = [summary.invalid && `${summary.invalid.toLocaleString()} invalid, left out`, summary.risky && `${summary.risky.toLocaleString()} risky`].filter(Boolean).join(', ');
-      toast({ title: 'Addresses checked', description: bad || 'All of them look fine.' });
+      toast({ title: 'Addresses checked', description: checkedText(checked) });
     } catch (e) {
       showError(e);
     }

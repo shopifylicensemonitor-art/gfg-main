@@ -14,6 +14,7 @@ const router = express.Router();
 const { getDb } = require('../db');
 const { ownerId } = require('../lib/ownership');
 const { recordEvent } = require('../lib/events');
+const { isoOrNull } = require('../lib/dashboard');
 
 const EMAIL_SHAPE = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]{2,}$/;
 
@@ -21,7 +22,7 @@ router.get('/', async (req, res) => {
   try {
     const db = await getDb();
     const uid = ownerId(req);
-    const limit = Math.min(parseInt(req.query.limit, 10) || 100, 500);
+    const limit = Math.min(parseInt(req.query.limit, 10) || 100, 1000);
     const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
     const q = String(req.query.q || '').trim().toLowerCase();
     const where = q ? 'WHERE user_id = ? AND email LIKE ?' : 'WHERE user_id = ?';
@@ -29,7 +30,7 @@ router.get('/', async (req, res) => {
     const items = await db.prepare(`SELECT email, source, created_at FROM suppressions ${where} ORDER BY created_at DESC, email LIMIT ? OFFSET ?`)
       .all(...params, limit, offset);
     const total = Number(((await db.prepare(`SELECT COUNT(*) AS n FROM suppressions ${where}`).get(...params)) || {}).n) || 0;
-    res.json({ items, total });
+    res.json({ items: items.map((i) => ({ ...i, created_at: isoOrNull(i.created_at) })), total });
   } catch (err) {
     res.status(err.status || 500).json({ error: err.message });
   }

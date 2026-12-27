@@ -33,7 +33,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
   on.getAccounts.mockResolvedValue([mailbox(1, 'ada@brightlane.example'), mailbox(2, 'hello@brightlane.example')]);
-  on.getContactLists.mockResolvedValue([{ list_name: 'Shops', count: 120, valid: 120 }, { list_name: 'Cafés', count: 60, unchecked: 48, invalid: 3 }]);
+  on.getContactLists.mockResolvedValue([{ list_name: 'Shops', count: 120, valid: 120, risky: 0, invalid: 0, unchecked: 0 }, { list_name: 'Cafés', count: 60, valid: 0, risky: 0, invalid: 3, unchecked: 48 }]);
   on.getSettings.mockResolvedValue({ DAILY_LIMIT_DEFAULT: '40', SCHEDULER_ENABLED: 'true', TIME_ZONE: 'Africa/Lagos' });
   on.getContacts.mockResolvedValue([]);
   on.getCurrentUser.mockResolvedValue({ id: 1, email: 'ada@brightlane.example', name: 'Ada', role: 'user' });
@@ -94,7 +94,7 @@ describe('writing a new campaign', () => {
   });
 
   it('picks the only list there is, and says what to do without contacts or mailboxes', async () => {
-    on.getContactLists.mockResolvedValue([{ list_name: 'Shops', count: 1 }]);
+    on.getContactLists.mockResolvedValue([{ list_name: 'Shops', count: 1, valid: 0, risky: 0, invalid: 0, unchecked: 0 }]);
     on.getAccounts.mockResolvedValue([]);
     open('/campaigns/new');
     expect(await screen.findByRole('radio', { name: /Shops/ })).toBeChecked();

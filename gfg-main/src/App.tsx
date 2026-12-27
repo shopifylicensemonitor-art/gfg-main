@@ -164,7 +164,7 @@ const App = () => {
               path="/contacts" 
               element={
                 <ProtectedRoute>
-                  <Contacts requirePin={requirePin} />
+                  <Contacts />
                 </ProtectedRoute>
               } 
             />
