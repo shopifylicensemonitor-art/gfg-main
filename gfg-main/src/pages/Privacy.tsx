@@ -34,7 +34,7 @@ const SECTIONS = [
           { name: 'Mailboxes', text: 'The address, your sending limits, and what it takes to send from it: keys from Google, or your mail server’s address, username and password.' },
           { name: 'Contacts', text: 'The addresses and columns you import, whether an address looks valid, and who has unsubscribed.' },
           { name: 'Emails', text: 'Your templates, campaigns and follow-ups, and every email sent: to whom, from which mailbox, when, its text, and whether it failed.' },
-          { name: 'Replies', text: <>Who wrote it, the subject, the text and the time. <Link to={{ hash: 'google' }}>Your Google account</Link> explains which messages we keep.</> },
+          { name: 'Replies', text: <>Who wrote it, the subject, the text, the time and what you answered here. <Link to={{ hash: 'google' }}>Your Google account</Link> explains which messages we keep.</> },
           { name: 'Opens and clicks', text: 'How often a campaign email was opened and its links were clicked. Those emails contain a tiny hidden image, and their links pass through our server. We only count: we don’t keep the reader’s location or device.' },
           { name: 'Quick Send', text: 'The list, text and settings you’re working on, with your device’s IP address, so you can carry on later.' },
           { name: 'AI settings', text: 'The AI service and key you add, and the rules you write for it.' },
@@ -56,7 +56,7 @@ const SECTIONS = [
               name: 'View your email messages',
               text: (
                 <>
-                  Finds replies, so follow-ups stop and you can read them in Peak Xender. About every five minutes, and when you press Sync in the Inbox, we open the
+                  Finds replies, so follow-ups stop and you can read them in Peak Xender. About every five minutes, and when you press Check now in the Inbox, we open the
                   unread messages in your inbox and spam folder to see who sent them. We also check which messages from the last 30 days answer an email you sent here, and open
                   those even if you’ve already read them. We save the answers, and messages from your contacts and from people you’ve emailed here. We skip the rest and never
                   save them. Google calls this <code>gmail.readonly</code>.

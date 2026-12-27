@@ -180,7 +180,7 @@ const App = () => {
             <Route path="/settings/:section" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
             <Route path="/ai-settings" element={<Navigate to="/settings/ai" replace />} />
             <Route 
-              path="/inbox" 
+              path="/inbox/:id?" 
               element={
                 <ProtectedRoute>
                   <Inbox />

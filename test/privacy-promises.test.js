@@ -84,7 +84,7 @@ async function call(who, method, url, body) {
     body: body && JSON.stringify(body),
   });
   const text = await res.text();
-  return { status: res.status, text, body: text.startsWith('{') ? JSON.parse(text) : null };
+  return { status: res.status, text, body: /^[{[]/.test(text) ? JSON.parse(text) : null };
 }
 
 const makeMailbox = (userId, extra = {}) => insert('accounts', {
@@ -449,4 +449,73 @@ test('deleting your account leaves nothing of yours behind, in any table', async
   const everything = await wholeDatabase();
   assert.deepEqual([...new Set(everything.match(/leftover-[a-z_-]+/g) || [])], []);
   assert.ok(!everything.includes(gone.email));
+});
+
+test('a reply shows when it came and what they wrote, an out-of-office note stops nothing, and an answer goes out from the same mailbox', async () => {
+  const { syncInboxes } = require('../routes/inbox');
+  const user = await makeUser();
+  const box = await makeMailbox(user.id, { email: `gmail${next++}@example.com`, type: 'oauth', access_token: encrypt('ya29.x'), token_expiry: Date.now() + HOUR });
+  const other = await makeMailbox(user.id);
+  await insert('contacts', { list_name: 'Shops', email: 'maya@lead.example', fields: JSON.stringify({ first_name: 'Maya', store_name: 'Harbor Café' }), user_id: user.id });
+  const waiting = {};
+  for (const [email, thread] of [['maya@lead.example', 't-maya'], ['away@lead.example', 't-away']]) {
+    const { campaignId } = await dueEmail(user.id, box, { recipient_email: email, status: 'sent', thread_id: thread });
+    await insert('campaign_recipients', { campaign_id: campaignId, recipient_email: email });
+    await insert('queue', { campaign_id: campaignId, account_id: box, recipient_email: email, status: 'pending', user_id: user.id });
+    waiting[email] = async () => Number((await db.prepare("SELECT COUNT(*) AS n FROM queue WHERE campaign_id = ? AND status = 'pending'").get(campaignId)).n);
+  }
+  const message = (id, threadId, from, subject, text, more = []) => ({
+    id, threadId, internalDate: String(Date.UTC(2026, 11, 20, 9, 30)),
+    payload: { mimeType: 'text/plain', headers: [{ name: 'From', value: from }, { name: 'Subject', value: subject }, ...more], body: { data: Buffer.from(text).toString('base64url') } },
+  });
+  fakeGoogle.unread = [
+    message('r1', 't-maya', 'Maya <maya@lead.example>', 'Re: Hello', 'Thanks, noted.\n\nOn Fri, 18 Dec 2026, Ada <ada@example.com> wrote:\n> Interested in a call? Or unsubscribe.'),
+    message('r2', 't-away', 'away@lead.example', 'Automatic reply: Hello', 'Back on Monday.', [{ name: 'Auto-Submitted', value: 'auto-replied' }]),
+  ];
+  // Saved by an older version, with the wrong label.
+  await insert('inbox_messages', { account_id: box, sender_email: 'old@lead.example', recipient_email: 'x@example.com', subject: 'Re: Hi', body_text: 'Fine by me.\n\nOn Fri, 18 Dec 2026, Ada <ada@example.com> wrote:\n> unsubscribe', sentiment: 'unsubscribe', message_id: 'old-1', created_at: '2026-12-01 10:00:00', user_id: user.id });
+  try {
+    assert.equal((await syncInboxes({ userId: user.id })).newMessages, 2);
+  } finally {
+    fakeGoogle.unread = [];
+  }
+  assert.equal(await waiting['maya@lead.example'](), 0);
+  assert.equal(await waiting['away@lead.example'](), 1, 'follow-ups go on after an out-of-office note');
+
+  const list = (await call(user, 'GET', '/api/inbox')).body;
+  assert.deepEqual(list.map((m) => [m.sender_email, m.sentiment, m.snippet, m.created_at]), [
+    ['away@lead.example', 'out_of_office', 'Back on Monday.', '2026-12-20T09:30:00.000Z'],
+    ['maya@lead.example', 'neutral', 'Thanks, noted.', '2026-12-20T09:30:00.000Z'],
+    ['old@lead.example', 'neutral', 'Fine by me.', '2026-12-01T10:00:00.000Z'],
+  ]);
+  assert.deepEqual((await call(user, 'GET', '/api/inbox?q=harbor')).body.map((m) => m.sender_email), ['maya@lead.example']);
+  assert.deepEqual((await call(user, 'GET', '/api/inbox?q=store_name')).body, [], 'a column title is not a name');
+  assert.deepEqual((await call(user, 'GET', '/api/inbox/summary')).body, { all: 3, unread: 3, kinds: { neutral: 2, out_of_office: 1 }, can_receive: true });
+
+  const id = list[1].id;
+  const one = (await call(user, 'GET', `/api/inbox/${id}`)).body;
+  assert.equal(one.text, 'Thanks, noted.');
+  assert.match(one.quoted, /^On Fri/);
+  assert.deepEqual([one.contact_fields.first_name, one.reply_problem, one.do_not_contact], ['Maya', null, false]);
+  assert.ok(one.campaign.id);
+
+  await call(user, 'POST', `/api/inbox/${id}/read`, {});
+  await call(user, 'POST', `/api/inbox/${id}/read`, { is_read: false });
+  assert.equal((await call(user, 'GET', '/api/inbox/summary')).body.unread, 3);
+
+  // Its mailbox is paused: it says so, and doesn't use the other one.
+  await db.prepare("UPDATE accounts SET status = 'paused' WHERE id = ?").run(box);
+  const refused = await call(user, 'POST', `/api/inbox/${id}/reply`, { replyBody: 'Hi Maya' });
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /can’t send right now/);
+  // Its mailbox is gone: the page names the one that takes over.
+  await db.prepare('UPDATE inbox_messages SET account_id = NULL WHERE id = ?').run(id);
+  const { reply_from } = (await call(user, 'GET', `/api/inbox/${id}`)).body;
+  assert.equal(reply_from, (await db.prepare('SELECT email FROM accounts WHERE id = ?').get(other)).email);
+  assert.equal((await call(user, 'POST', `/api/inbox/${id}/reply`, { replyBody: 'Hi Maya' })).status, 200);
+  const after = (await call(user, 'GET', `/api/inbox/${id}`)).body;
+  assert.equal(after.reply_text, 'Hi Maya');
+  assert.ok(after.replied_at && after.is_read);
+  const stranger = await makeUser();
+  assert.equal((await call(stranger, 'GET', `/api/inbox/${id}`)).status, 404);
 });

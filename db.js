@@ -836,6 +836,10 @@ ready = (async () => {
       try {
         await adapter.exec("ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS thread_id TEXT;");
         await adapter.exec("ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS rfc_message_id TEXT;");
+        // Your answer to it, and which way of telling replies apart gave it its label
+        await adapter.exec("ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS replied_at TEXT;");
+        await adapter.exec("ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS reply_text TEXT;");
+        await adapter.exec("ALTER TABLE inbox_messages ADD COLUMN IF NOT EXISTS label_version INTEGER;");
       } catch (_) {}
       try {
         await adapter.exec("DELETE FROM inbox_messages WHERE id NOT IN (SELECT MIN(id) FROM inbox_messages GROUP BY message_id) AND message_id IS NOT NULL;");
@@ -926,6 +930,12 @@ ready = (async () => {
     try {
       await wrapped.exec("ALTER TABLE inbox_messages ADD COLUMN rfc_message_id TEXT;");
     } catch (_) {}
+    // Your answer to it, and which way of telling replies apart gave it its label
+    for (const col of ['replied_at TEXT', 'reply_text TEXT', 'label_version INTEGER']) {
+      try {
+        await wrapped.exec(`ALTER TABLE inbox_messages ADD COLUMN ${col};`);
+      } catch (_) {}
+    }
     try {
       await wrapped.exec("DELETE FROM inbox_messages WHERE rowid NOT IN (SELECT MIN(rowid) FROM inbox_messages GROUP BY message_id) AND message_id IS NOT NULL;");
     } catch (_) {}

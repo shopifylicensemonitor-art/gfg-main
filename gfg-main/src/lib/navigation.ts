@@ -37,7 +37,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { path: '/campaigns', label: 'Campaigns', icon: RefreshCw, description: 'Sequences, follow-ups and launches' },
       { path: '/send', label: 'Quick Send', short: 'Send', icon: Send, description: 'Send one-off emails now' },
-      { path: '/inbox', label: 'Inbox & Replies', short: 'Inbox', icon: Inbox, description: 'Prospect replies in one place' },
+      { path: '/inbox', label: 'Inbox', short: 'Inbox', icon: Inbox, description: 'Prospect replies in one place' },
     ],
   },
   {

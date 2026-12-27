@@ -1,11 +1,12 @@
 /**
- * routes/inbox.js — Two-Way Email Receiving, Lead Association, & Unified Inbox API
+ * routes/inbox.js — replies from the people you email.
  *
- * Handles:
- *   GET  /api/inbox          → Fetch received prospect emails with enriched contact dossiers
- *   POST /api/inbox/sync     → Trigger inbox sync for active sender accounts
- *   POST /api/inbox/:id/read → Mark message as read
- *   POST /api/inbox/:id/reply → Send reply to prospect via assigned account
+ *   GET  /api/inbox            → your replies, newest first (filters below), without their full text
+ *   GET  /api/inbox/summary    → how many of each kind, and whether any mailbox can receive here
+ *   POST /api/inbox/sync       → look for new replies now
+ *   GET  /api/inbox/:id        → one reply in full, with who wrote it and what an answer goes out from
+ *   POST /api/inbox/:id/read   → { is_read } (true when left out)
+ *   POST /api/inbox/:id/reply  → { replyBody }: answer in the same conversation
  */
 
 const express = require('express');
@@ -16,6 +17,8 @@ const { stopFollowUpsForReply } = require('../lib/followUps');
 const { optOut } = require('../lib/unsubscribe');
 const { ensureFreshToken, getOAuth2Client, sendViaAccount } = require('./accounts');
 const { ownerId, requireOwned } = require('../lib/ownership');
+const { isoOrNull } = require('../lib/dashboard');
+const { readReply, isAutoReply, kindOfReply, firstWords } = require('../lib/replies');
 
 // /:id routes work only on messages in the signed-in user's inbox.
 router.param('id', requireOwned('inbox_messages', { notFound: 'Message not found.' }));
@@ -89,11 +92,8 @@ async function messagesToOpen(gmail, threads) {
 }
 
 /** Bounces and out-of-office notes arrive in the same conversation, but nobody answered. */
-function isAutomatic(sender, headers) {
-  if (/^(mailer-daemon|postmaster)@/i.test(sender)) return true;
-  const auto = findHeaderValue(headers, 'Auto-Submitted').trim().toLowerCase();
-  return Boolean(auto) && auto !== 'no';
-}
+const isAutomatic = (sender, subject, headers) => /^(mailer-daemon|postmaster)@/i.test(sender)
+  || isAutoReply(subject, (name) => findHeaderValue(headers, name));
 
 /**
  * Decode Gmail API base64url payload into UTF-8 text.
@@ -154,59 +154,65 @@ function extractMessageBody(payload) {
   return result;
 }
 
-/**
- * Simple AI / Keyword Sentiment Classifier for incoming replies.
- */
-function classifySentiment(text = '', subject = '') {
-  const combined = (subject + ' ' + text).toLowerCase();
-  
-  if (
-    combined.includes('unsubscribe') ||
-    combined.includes('remove me') ||
-    combined.includes('stop emailing') ||
-    combined.includes('take me off') ||
-    combined.includes('not interested')
-  ) {
-    return 'unsubscribe';
-  }
+/** Raised when labels are worked out differently, so saved replies get the new ones. */
+const LABEL_VERSION = 1;
 
-  if (
-    combined.includes('interested') ||
-    combined.includes('call') ||
-    combined.includes('meeting') ||
-    combined.includes('schedule') ||
-    combined.includes('pricing') ||
-    combined.includes('demo') ||
-    combined.includes('sounds good') ||
-    combined.includes('send over') ||
-    combined.includes('tell me more')
-  ) {
-    return 'hot_lead';
+/** Labels used to look at your own words quoted under a reply too. Puts the saved ones right, a few at a time. */
+async function relabel(db) {
+  const old = await db.prepare('SELECT id, subject, body_text, body_html FROM inbox_messages WHERE message_id IS NOT NULL AND COALESCE(label_version, 0) < ? ORDER BY id DESC LIMIT 50').all(LABEL_VERSION);
+  for (const m of old) {
+    const kind = kindOfReply(readReply(m).text, { subject: m.subject, automatic: isAutoReply(m.subject) });
+    await db.prepare('UPDATE inbox_messages SET sentiment = ?, label_version = ? WHERE id = ?').run(kind, LABEL_VERSION, m.id);
   }
-
-  if (
-    combined.includes('?') ||
-    combined.includes('how') ||
-    combined.includes('what') ||
-    combined.includes('who')
-  ) {
-    return 'question';
-  }
-
-  return 'neutral';
 }
 
+const parseFields = (saved) => {
+  try {
+    return (typeof saved === 'string' ? JSON.parse(saved) : saved) || {};
+  } catch (_) {
+    return {};
+  }
+};
+
+/** Who wrote it, as far as your contact lists know. */
+async function contactsByEmail(db, userId, emails) {
+  const wanted = [...new Set(emails.map((e) => e.toLowerCase()))];
+  if (wanted.length === 0) return new Map();
+  const rows = await db.prepare(
+    `SELECT LOWER(email) AS email, list_name, fields FROM contacts WHERE user_id = ? AND LOWER(email) IN (${wanted.map(() => '?').join(', ')}) ORDER BY id DESC`
+  ).all(userId, ...wanted);
+  // Someone on several lists: the first one you saved them in.
+  return new Map(rows.map((r) => [r.email, { list: r.list_name, fields: parseFields(r.fields) }]));
+}
+
+/** Who has these words in their name, store or another column, but not in the column's title. */
+async function sendersNamed(db, userId, words) {
+  const q = words.toLowerCase();
+  const rows = await db.prepare(`SELECT LOWER(k.email) AS email, k.fields FROM contacts k WHERE k.user_id = ? AND LOWER(k.fields) LIKE ?
+    AND LOWER(k.email) IN (SELECT LOWER(sender_email) FROM inbox_messages WHERE user_id = ?) LIMIT 2000`).all(userId, `%${q}%`, userId);
+  return [...new Set(rows.filter((r) => Object.values(parseFields(r.fields)).join(' ').toLowerCase().includes(q)).map((r) => r.email))].slice(0, 500);
+}
+
+const aboutSender = (contact) => {
+  const fields = contact ? contact.fields : {};
+  return {
+    contact_list: contact ? contact.list : null,
+    contact_fields: fields,
+    store_url: fields.store_url || fields.website || fields.domain || '',
+    store_name: fields.store_name || fields.company || '',
+  };
+};
+
 /**
- * GET /api/inbox — Fetch all received prospect messages with linked contact fields
+ * GET /api/inbox — ?unread=1, ?sentiment=hot_lead|question|unsubscribe|out_of_office|neutral,
+ * ?account_id=, ?campaign_id= (replies from that campaign's people), ?q= (name, address, store or subject).
  */
 router.get('/', async (req, res) => {
   try {
     const db = await getDb();
-    const limit = Math.min(parseInt(req.query.limit, 10) || 50, 500);
+    const limit = Math.max(1, Math.min(parseInt(req.query.limit, 10) || 50, 501));
     const userId = ownerId(req);
 
-    // Filters: ?unread=1, ?sentiment=positive|neutral|negative, ?account_id=,
-    // ?campaign_id= (replies from that campaign's recipients), ?q= (sender or subject).
     const where = ['m.user_id = ?'];
     const params = [userId];
     if (req.query.unread === '1' || req.query.unread === 'true') where.push('COALESCE(m.is_read, 0) = 0');
@@ -219,45 +225,45 @@ router.get('/', async (req, res) => {
     }
     if (req.query.q) {
       const q = `%${String(req.query.q).toLowerCase()}%`;
-      where.push('(LOWER(m.sender_email) LIKE ? OR LOWER(COALESCE(m.subject, \'\')) LIKE ?)');
-      params.push(q, q);
+      const known = await sendersNamed(db, userId, String(req.query.q));
+      where.push(`(LOWER(m.sender_email) LIKE ? OR LOWER(COALESCE(m.subject, '')) LIKE ?${known.length ? ` OR LOWER(m.sender_email) IN (${known.map(() => '?').join(', ')})` : ''})`);
+      params.push(q, q, ...known);
     }
 
     const messages = await db.prepare(`
-      SELECT m.*, a.email as account_email
+      SELECT m.id, m.account_id, m.sender_email, m.subject, m.body_text, m.sentiment, m.is_read, m.created_at, m.replied_at,
+        CASE WHEN COALESCE(m.body_text, '') = '' THEN m.body_html END AS body_html, a.email AS account_email
       FROM inbox_messages m
       LEFT JOIN accounts a ON m.account_id = a.id
       WHERE ${where.join(' AND ')}
-      ORDER BY m.id DESC
+      ORDER BY m.created_at DESC, m.id DESC
       LIMIT ?
     `).all(...params, limit);
 
-    // Enrich messages with linked contact dossier details from contacts table
-    const enriched = await Promise.all(
-      messages.map(async (msg) => {
-        const sender = msg.sender_email.toLowerCase();
-        const contactRow = await db.prepare(
-          'SELECT list_name, fields FROM contacts WHERE LOWER(email) = ? AND user_id = ? LIMIT 1'
-        ).get(sender, userId);
+    const contacts = await contactsByEmail(db, userId, messages.map((m) => m.sender_email));
+    res.json(messages.map(({ body_text, body_html, ...m }) => ({
+      ...m,
+      created_at: isoOrNull(m.created_at),
+      snippet: firstWords(readReply({ body_text, body_html }).text),
+      ...aboutSender(contacts.get(m.sender_email.toLowerCase())),
+    })));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
-        let fields = {};
-        if (contactRow && contactRow.fields) {
-          try {
-            fields = JSON.parse(contactRow.fields);
-          } catch (_) {}
-        }
-
-        return {
-          ...msg,
-          contact_list: contactRow ? contactRow.list_name : 'Unknown List',
-          contact_fields: fields,
-          store_url: fields.store_url || fields.website || fields.domain || '',
-          store_name: fields.store_name || fields.company || '',
-        };
-      })
-    );
-
-    res.json(enriched);
+router.get('/summary', async (req, res) => {
+  try {
+    const db = await getDb();
+    const userId = ownerId(req);
+    const rows = await db.prepare('SELECT sentiment, COUNT(*) AS n, SUM(CASE WHEN COALESCE(is_read, 0) = 0 THEN 1 ELSE 0 END) AS unread FROM inbox_messages WHERE user_id = ? GROUP BY sentiment').all(userId);
+    const total = (key) => rows.reduce((sum, r) => sum + Number(r[key] || 0), 0);
+    const boxes = await db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE user_id = ? AND status = 'active' AND type IN ('oauth', 'google')").get(userId);
+    res.json({
+      all: total('n'), unread: total('unread'),
+      kinds: Object.fromEntries(rows.map((r) => [r.sentiment || 'neutral', Number(r.n)])),
+      can_receive: Number(boxes.n) > 0,
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -268,12 +274,13 @@ router.get('/', async (req, res) => {
  */
 /**
  * Import prospect replies from every active Gmail sender. Used by the
- * Sync button and, every few minutes, by the scheduler so replies stop
+ * Check now button and, every few minutes, by the scheduler so replies stop
  * follow-ups without anyone clicking anything.
  */
 async function syncInboxes({ userId = null } = {}) {
     const db = await getDb();
-    // The Sync button checks your own mailboxes; the worker checks everyone's
+    await relabel(db);
+    // The Check now button checks your own mailboxes; the worker checks everyone's
     // (each message is filed under the mailbox owner's account).
     const accounts = userId
       ? await db.prepare("SELECT * FROM accounts WHERE status = 'active' AND type IN ('oauth', 'google') AND user_id = ?").all(userId)
@@ -348,29 +355,35 @@ async function syncInboxes({ userId = null } = {}) {
           const threadId = messageResponse.data.threadId || null;
           const emailed = threads.get(String(threadId));
 
+          const automatic = isAutomatic(sender_email, subject, headers);
+
           // Only import mail from prospects: imported contacts, people we have emailed,
           // or whoever answers in a conversation our email started.
           // Everything else in the mailbox stays private.
           // Mail from this or any other of the owner's mailboxes is not a prospect reply.
           if (ownMailboxes.has(writtenFrom) || ownMailboxes.has(sender_email)) continue;
-          if (!known.has(sender_email) && (!emailed || isAutomatic(sender_email, headers))) {
+          if (!known.has(sender_email) && (!emailed || automatic)) {
             skippedUnknown += 1;
             continue;
           }
           const rfcMessageId = findHeaderValue(headers, 'Message-ID') || findHeaderValue(headers, 'Message-Id') || null;
 
           const { body_text, body_html } = extractMessageBody(payload);
-          const sentiment = classifySentiment(body_text || body_html, subject);
+          const sentiment = kindOfReply(readReply({ body_text, body_html }).text, { subject, automatic });
+          // When it arrived, not when we found it.
+          const arrived = new Date(Number(messageResponse.data.internalDate) || Date.now()).toISOString().replace('T', ' ').replace(/\.\d+/, '');
 
           const insertResult = await db.prepare(`
             INSERT INTO inbox_messages
-              (account_id, sender_email, recipient_email, subject, body_text, body_html, sentiment, message_id, thread_id, rfc_message_id, user_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              (account_id, sender_email, recipient_email, subject, body_text, body_html, sentiment, message_id, thread_id, rfc_message_id, user_id, created_at, label_version)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(message_id) DO NOTHING
-          `).run(account.id, sender_email, recipient_email, subject, body_text, body_html, sentiment, messageId, threadId, rfcMessageId, account.user_id);
+          `).run(account.id, sender_email, recipient_email, subject, body_text, body_html, sentiment, messageId, threadId, rfcMessageId, account.user_id, arrived, LABEL_VERSION);
 
           if (insertResult && insertResult.changes > 0) {
             newMessages += 1;
+            // An out-of-office note is shown, but nobody answered yet: their follow-ups go on.
+            if (automatic) continue;
             // A reply stops that prospect's follow-ups in the owner's campaigns.
             await stopFollowUpsForReply(db, sender_email, account.user_id, threadId);
             // They answered from another address: stop the ones to the address we emailed.
@@ -417,44 +430,74 @@ router.post('/sync', async (req, res) => {
   }
 });
 
-/**
- * POST /api/inbox/:id/read — Mark message as read
- */
+/** What an answer goes out from: the mailbox that got the message. Never another one without saying so. */
+async function replyFrom(db, msg, userId) {
+  const own = msg.account_id ? await db.prepare('SELECT * FROM accounts WHERE id = ? AND user_id = ?').get(msg.account_id, userId) : null;
+  if (own) {
+    return own.status === 'active' ? { account: own }
+      : { account: own, problem: `${own.email} can’t send right now. Turn it on under Sender Accounts to answer from it.` };
+  }
+  // That mailbox was removed. The first active one takes over, and the page says which.
+  const other = await db.prepare("SELECT * FROM accounts WHERE user_id = ? AND status = 'active' ORDER BY id ASC LIMIT 1").get(userId);
+  return other ? { account: other } : { account: null, problem: 'Connect a mailbox under Sender Accounts to answer.' };
+}
+
+const oneMessage = (db, req) => db.prepare('SELECT * FROM inbox_messages WHERE id = ? AND user_id = ?').get(req.params.id, ownerId(req));
+
+router.get('/:id', async (req, res) => {
+  try {
+    const db = await getDb();
+    const userId = ownerId(req);
+    const msg = await oneMessage(db, req);
+    if (!msg) return res.status(404).json({ error: 'Message not found.' });
+    const sender = msg.sender_email.toLowerCase();
+    const contacts = await contactsByEmail(db, userId, [sender]);
+    const { account, problem } = await replyFrom(db, msg, userId);
+    const received = msg.account_id ? await db.prepare('SELECT email FROM accounts WHERE id = ? AND user_id = ?').get(msg.account_id, userId) : null;
+    const campaign = await db.prepare(`SELECT c.id, c.name FROM queue q JOIN campaigns c ON c.id = q.campaign_id
+      WHERE c.user_id = ? AND q.status = 'sent' AND (LOWER(q.recipient_email) = ? OR q.thread_id = ?)
+      ORDER BY CASE WHEN q.thread_id = ? THEN 0 ELSE 1 END, q.id DESC LIMIT 1`).get(userId, sender, msg.thread_id, msg.thread_id);
+    const stopped = await db.prepare('SELECT email FROM suppressions WHERE user_id = ? AND email = ?').get(userId, sender);
+    res.json({
+      id: msg.id, account_id: msg.account_id, account_email: received ? received.email : null, sender_email: msg.sender_email,
+      subject: msg.subject, sentiment: msg.sentiment, is_read: msg.is_read, created_at: isoOrNull(msg.created_at),
+      ...readReply(msg),
+      replied_at: msg.replied_at, reply_text: msg.reply_text,
+      reply_from: account ? account.email : null, reply_problem: problem || null,
+      campaign: campaign || null, do_not_contact: Boolean(stopped),
+      ...aboutSender(contacts.get(sender)),
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 router.post('/:id/read', async (req, res) => {
   try {
     const db = await getDb();
-    await db.prepare('UPDATE inbox_messages SET is_read = 1 WHERE id = ? AND user_id = ?').run(req.params.id, ownerId(req));
+    const read = !(req.body && req.body.is_read === false);
+    await db.prepare('UPDATE inbox_messages SET is_read = ? WHERE id = ? AND user_id = ?').run(read ? 1 : 0, req.params.id, ownerId(req));
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-/**
- * POST /api/inbox/:id/reply — Send reply to a prospect message
- */
 router.post('/:id/reply', async (req, res) => {
-  const { replyBody } = req.body;
-  if (!replyBody) return res.status(400).json({ error: 'replyBody is required.' });
+  const replyBody = String((req.body && req.body.replyBody) || '').trim();
+  if (!replyBody) return res.status(400).json({ error: 'Write your answer first.' });
 
   try {
     const db = await getDb();
     const userId = ownerId(req);
-    const msg = await db.prepare('SELECT * FROM inbox_messages WHERE id = ? AND user_id = ?').get(req.params.id, userId);
+    const msg = await oneMessage(db, req);
     if (!msg) return res.status(404).json({ error: 'Message not found.' });
-
-    // Reply from the mailbox that received the message (or your first active one).
-    let account = msg.account_id
-      ? await db.prepare("SELECT * FROM accounts WHERE id = ? AND user_id = ? AND status = 'active'").get(msg.account_id, userId)
-      : null;
-    if (!account) {
-      account = await db.prepare("SELECT * FROM accounts WHERE user_id = ? AND status = 'active' ORDER BY id ASC LIMIT 1").get(userId);
-    }
-    if (!account) return res.status(400).json({ error: 'No active sender account to reply from.' });
+    const { account, problem } = await replyFrom(db, msg, userId);
+    if (problem) return res.status(400).json({ error: problem });
 
     const baseSubject = String(msg.subject || '').trim();
     const subject = /^re:/i.test(baseSubject) ? baseSubject : `Re: ${baseSubject || '(no subject)'}`;
-    const escaped = String(replyBody)
+    const escaped = replyBody
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/\r?\n/g, '<br/>');
     const headers = msg.rfc_message_id
@@ -470,14 +513,13 @@ router.post('/:id/reply', async (req, res) => {
       threadId: sameGmailAccount ? msg.thread_id : undefined,
     });
 
+    // First of all what stops it from being sent twice.
+    await db.prepare('UPDATE inbox_messages SET is_read = 1, replied_at = ?, reply_text = ? WHERE id = ? AND user_id = ?').run(new Date().toISOString(), replyBody, msg.id, userId);
     await db.prepare('UPDATE accounts SET daily_sent = daily_sent + 1 WHERE id = ?').run(account.id);
     await db.prepare(`
       INSERT INTO logs (account_id, recipient_email, status, message, user_id)
       VALUES (?, ?, 'replied', ?, ?)
     `).run(account.id, msg.sender_email, `Reply sent to ${msg.sender_email}`, userId);
-
-    // Mark as read
-    await db.prepare('UPDATE inbox_messages SET is_read = 1 WHERE id = ? AND user_id = ?').run(req.params.id, userId);
 
     res.json({ success: true, message: `Reply sent to ${msg.sender_email} from ${account.email}.` });
   } catch (err) {

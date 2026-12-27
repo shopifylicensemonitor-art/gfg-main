@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { ListPlus, PenLine, Shuffle, Sparkles, Wand2 } from 'lucide-react';
 import { api } from '@/api';
+import { AiKeySheet } from '@/components/AiKeySheet';
 import type { Email } from '@/components/campaigns/draft';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -98,9 +98,7 @@ export function AiMenu({ email, followUp, person, onReplace }: AiMenuProps) {
         )}
       </Sheet>
 
-      <Sheet open={sheet === 'key'} onOpenChange={(o) => setSheet(o ? 'key' : null)} title="Connect an AI key first" desktop="center" footer={<Button asChild><Link to="/settings/ai">Open AI settings</Link></Button>}>
-        <p className="text-sm text-muted-foreground">The AI helpers use your own key, so you only pay for what you use. Add it once under Settings and they work everywhere.</p>
-      </Sheet>
+      <AiKeySheet open={sheet === 'key'} onOpenChange={(o) => setSheet(o ? 'key' : null)} />
     </>
   );
 }

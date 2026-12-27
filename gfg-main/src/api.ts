@@ -335,7 +335,7 @@ export interface Suppression { email: string; source: string; created_at: string
 
 export interface ManualSend { id: number; method: string; recipient_count: number; subject: string | null; detail: string | null; sent_at: string }
 
-export interface InboxFilters { limit?: number; unread?: boolean; sentiment?: string; account_id?: number; campaign_id?: number; q?: string }
+export interface InboxFilters { limit?: number; unread?: boolean; sentiment?: ReplyKind; account_id?: number; campaign_id?: number; q?: string }
 
 export interface QueueItem {
   id: number;
@@ -398,23 +398,46 @@ export interface AIRules {
   objection?: string;
 }
 
-export interface InboxMessage {
-  id: number;
-  account_id: number | null;
-  account_email: string | null;
+export type ReplyKind = 'hot_lead' | 'question' | 'unsubscribe' | 'out_of_office' | 'neutral';
+
+interface ReplySender {
   sender_email: string;
-  recipient_email: string;
-  subject: string | null;
-  body_text: string | null;
-  body_html: string | null;
-  sentiment: 'hot_lead' | 'unsubscribe' | 'question' | 'neutral';
-  is_read: number;
-  created_at: string;
-  contact_list?: string;
+  contact_list?: string | null;
   contact_fields?: Record<string, string>;
   store_url?: string;
   store_name?: string;
 }
+
+/** A reply in the list. */
+export interface InboxMessage extends ReplySender {
+  id: number;
+  account_id: number | null;
+  account_email: string | null;
+  subject: string | null;
+  /** The first words they wrote. */
+  snippet: string;
+  sentiment: ReplyKind;
+  is_read: number;
+  created_at: string;
+  /** When you answered it here. */
+  replied_at: string | null;
+}
+
+/** One reply in full. */
+export interface InboxMessageDetail extends Omit<InboxMessage, 'snippet'> {
+  text: string;
+  /** The earlier emails repeated under it. */
+  quoted: string;
+  reply_text: string | null;
+  /** The mailbox an answer goes out from, or why there is none. */
+  reply_from: string | null;
+  reply_problem: string | null;
+  campaign: { id: number; name: string } | null;
+  do_not_contact: boolean;
+}
+
+export interface InboxSummary { all: number; unread: number; kinds: Partial<Record<ReplyKind, number>>; can_receive: boolean }
+export interface InboxCheck { success: boolean; message: string; newMessages: number; failures: { account: string; error: string }[] }
 
 export interface PlanLimits { mailboxes: number; contacts: number; dailySends: number }
 
@@ -870,8 +893,10 @@ export const api = {
     const qs = p.toString();
     return apiFetch<InboxMessage[]>(`/api/inbox${qs ? `?${qs}` : ''}`);
   },
-  syncInbox: () => apiFetch<{ success: boolean; message: string }>('/api/inbox/sync', { method: 'POST' }),
-  markInboxRead: (id: number) => apiFetch<{ success: boolean }>(`/api/inbox/${id}/read`, { method: 'POST' }),
+  getInboxSummary: () => apiFetch<InboxSummary>('/api/inbox/summary'),
+  getInboxMessage: (id: number) => apiFetch<InboxMessageDetail>(`/api/inbox/${id}`),
+  syncInbox: () => apiFetch<InboxCheck>('/api/inbox/sync', { method: 'POST' }),
+  markInboxRead: (id: number, is_read = true) => apiFetch<{ success: boolean }>(`/api/inbox/${id}/read`, { method: 'POST', body: JSON.stringify({ is_read }) }),
   replyToInboxMessage: (id: number, replyBody: string) => apiFetch<{ success: boolean; message: string }>(`/api/inbox/${id}/reply`, {
     method: 'POST',
     body: JSON.stringify({ replyBody })
