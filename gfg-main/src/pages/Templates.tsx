@@ -5,7 +5,7 @@ import { SEO } from '@/components/SEO';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { toast } from '@/hooks/use-toast';
-import { Layout, Plus, Trash2, Edit, ChevronDown, ChevronUp, Save, Eye, Sparkles, FileText, Info } from 'lucide-react';
+import { Layout, Plus, Trash2, Edit, ChevronDown, ChevronUp, Save, Eye, Sparkles, FileText } from 'lucide-react';
 import { ConfirmSheet, type ConfirmSheetProps } from '@/components/ui/confirm-sheet';
 import { PageHeading } from '@/components/PageHeader';
 
@@ -163,17 +163,6 @@ export default function Templates({ requirePin }: TemplatesProps) {
                 <span>New Template</span>
               </Button>
             )}
-          </div>
-
-          {/* Guidelines Banner */}
-          <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 flex gap-3 text-xs text-foreground leading-relaxed shadow-sm">
-            <Info className="h-5 w-5 shrink-0 mt-0.5 text-link" />
-            <div className="space-y-1">
-              <p className="font-bold">Avoid spam folders using rotating content</p>
-              <p>
-                When launching campaign flows, you can specify multiple templates. Peak Xender dynamically rotates these layouts so that each recipient receives a slightly randomized version, disrupting signature filters and increasing inbox rates.
-              </p>
-            </div>
           </div>
 
           {/* Form Composer (Show when creating/editing) */}
