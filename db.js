@@ -32,6 +32,9 @@ function createPgAdapter() {
     idleTimeoutMillis: 10000,
     max: 10,
   });
+  // A dropped idle connection is replaced on the next query; without a
+  // listener it would stop the whole process.
+  pool.on('error', (err) => console.warn('Idle PostgreSQL connection lost:', err.message));
 
   /** Convert SQLite-style `?` placeholders to PG-style `$1, $2, ...` */
   function convertPlaceholders(sql) {
@@ -773,7 +776,7 @@ async function runEncryption(db) {
   }
 }
 
-ready = (async () => {
+async function openDb() {
   const forceSqlite = process.env.USE_SQLITE === 'true';
   const hasPgUrl = !!process.env.DATABASE_URL;
   const usePg = !forceSqlite && hasPgUrl;
@@ -789,7 +792,13 @@ ready = (async () => {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_inbox_message_id ON inbox_messages(message_id);
   `;
 
-  if (usePg) {
+  const isLiveHost = process.env.NODE_ENV === 'production'
+    || !!(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL);
+  let pgError = null;
+
+  // A live host has nothing to fall back to, so one slow connection gets a
+  // second try before the request fails.
+  for (let tries = usePg ? (isLiveHost ? 2 : 1) : 0; tries > 0; tries--) {
     console.log('Connecting to PostgreSQL (Supabase)...');
     const adapter = createPgAdapter();
     try {
@@ -853,16 +862,17 @@ ready = (async () => {
       console.log('PostgreSQL database initialised successfully.');
       return adapter;
     } catch (err) {
-      console.warn('PostgreSQL unavailable, falling back to SQLite:', err.message);
+      pgError = err;
+      console.warn('PostgreSQL unavailable:', err.message);
+      adapter.close().catch(() => {});
     }
   }
 
   // A SaaS keeps every customer's data in one shared Postgres database. On a
   // live host a SQLite file is private to one server instance and is lost on
   // restart, so refuse to run there instead of quietly losing data.
-  const isLiveHost = process.env.NODE_ENV === 'production'
-    || !!(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.VERCEL);
   if (isLiveHost && process.env.ALLOW_SQLITE_IN_PRODUCTION !== 'true') {
+    if (pgError) throw new Error(`The database could not be reached: ${pgError.message}`);
     throw new Error('DATABASE_URL (PostgreSQL) is required on a live host. Set DATABASE_URL, or ALLOW_SQLITE_IN_PRODUCTION=true for a single-server test.');
   }
 
@@ -982,10 +992,24 @@ ready = (async () => {
     console.log('SQLite database initialised successfully.');
     return wrapped;
   }
-})();
+}
+
+/**
+ * The open database, shared by everyone. If opening it failed, the next call
+ * tries again: a server instance used to stay broken until it was shut down.
+ */
+function getDb() {
+  if (!ready) {
+    const opening = openDb();
+    ready = opening;
+    opening.catch(() => { if (ready === opening) ready = null; });
+  }
+  return ready;
+}
+getDb();
 
 // Export
 module.exports = {
   /** Resolves once the DB is ready. Returns the wrapped db object. */
-  getDb: () => ready,
+  getDb,
 };
