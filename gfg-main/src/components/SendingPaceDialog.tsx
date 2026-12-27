@@ -70,7 +70,7 @@ export function SendingPaceDialog({ account, onClose, onSaved }: Props) {
     <Dialog open={!!account} onOpenChange={open => !open && onClose()}>
       <DialogContent className="sm:max-w-[460px] rounded-2xl p-6">
         <DialogHeader className="text-left space-y-1">
-          <DialogTitle className="flex items-center gap-2 text-lg font-black">
+          <DialogTitle className="flex items-center gap-2 text-lg font-bold">
             <Gauge className="h-5 w-5 text-primary" /> Sending pace
           </DialogTitle>
           <DialogDescription className="text-xs">{account?.email}</DialogDescription>
@@ -80,7 +80,7 @@ export function SendingPaceDialog({ account, onClose, onSaved }: Props) {
           <label className="block space-y-1">
             <span className="font-semibold text-muted-foreground">Full daily limit</span>
             <input type="number" min={1} max={2000} value={dailyLimit} onChange={e => setDailyLimit(Number(e.target.value))} className={field} />
-            <span className="text-[11px] text-muted-foreground">Free Gmail allows about 500 a day; Google Workspace about 2,000.</span>
+            <span className="text-xs text-muted-foreground">Free Gmail allows about 500 a day; Google Workspace about 2,000.</span>
           </label>
 
           <div className="rounded-xl border border-border/50 p-3 space-y-3">
@@ -88,7 +88,7 @@ export function SendingPaceDialog({ account, onClose, onSaved }: Props) {
               <input type="checkbox" checked={rampEnabled} onChange={e => setRampEnabled(e.target.checked)} className="mt-0.5" />
               <span>
                 <span className="font-semibold block">Ramp up gradually</span>
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   Start low and grow to the full limit, so a new mailbox isn't flagged for sudden volume. Turn off for a mailbox that already sends a lot.
                 </span>
               </span>
@@ -119,7 +119,7 @@ export function SendingPaceDialog({ account, onClose, onSaved }: Props) {
               <input type="number" min={0} max={60} step={0.5} value={minGap} onChange={e => setMinGap(Number(e.target.value))} className={field} aria-label="Shortest gap in minutes" />
               <input type="number" min={0} max={60} step={0.5} value={maxGap} onChange={e => setMaxGap(Number(e.target.value))} className={field} aria-label="Longest gap in minutes" />
             </div>
-            <span className="text-[11px] text-muted-foreground">
+            <span className="text-xs text-muted-foreground">
               {gapError || 'Applies across all campaigns, so steady, human-like sending even when several campaigns share this mailbox.'}
             </span>
           </div>

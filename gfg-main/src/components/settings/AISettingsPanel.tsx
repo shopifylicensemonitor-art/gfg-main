@@ -320,7 +320,7 @@ export function AISettingsPanel() {
                         onChange={(e) => setBaseUrl(e.target.value)}
                         className="font-mono text-xs"
                       />
-                      <p className="text-[10px] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         Must point to an OpenAI-compatible `/v1` base endpoint.
                       </p>
                     </div>
@@ -339,7 +339,7 @@ export function AISettingsPanel() {
                         onChange={(e) => setModel(e.target.value)}
                         className="font-mono text-xs"
                       />
-                      <p className="text-[10px] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         Type any custom model string supported by your provider (e.g. <code className="bg-muted px-1 rounded">meta/llama-3.3-70b-instruct</code>, <code className="bg-muted px-1 rounded">gpt-4o-mini</code>, <code className="bg-muted px-1 rounded">deepseek-chat</code>).
                       </p>
                     </div>
@@ -367,12 +367,12 @@ export function AISettingsPanel() {
                   {/* Test Result Display */}
                   {testResult && (
                     <div className={`mt-4 p-3 rounded-xl border text-xs flex items-start gap-2.5 ${
-                      testResult.success ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400' : 'bg-destructive/10 border-destructive/30 text-destructive'
+                      testResult.success ? 'bg-success/10 border-success/30 text-success dark:text-success' : 'bg-destructive/10 border-destructive/30 text-destructive'
                     }`}>
                       {testResult.success ? <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" /> : <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />}
                       <div>
                         <div className="font-bold">{testResult.success ? 'Connection Successful!' : 'Connection Failed'}</div>
-                        <div className="mt-0.5 text-[11px] opacity-90">{testResult.message}</div>
+                        <div className="mt-0.5 text-xs opacity-90">{testResult.message}</div>
                       </div>
                     </div>
                   )}

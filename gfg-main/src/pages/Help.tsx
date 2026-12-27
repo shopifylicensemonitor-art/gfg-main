@@ -98,7 +98,7 @@ export default function Help() {
                 {/* Back & Title */}
                 <div className="flex flex-col gap-2">
                     <BackToDashboard />
-                    <h1 className="text-3xl font-black tracking-tighter sm:text-4xl mt-2">
+                    <h1 className="text-3xl font-bold tracking-tighter sm:text-4xl mt-2">
                         Complete User Guide
                     </h1>
                     <p className="text-muted-foreground">Everything you need to know about using Peak Xender v3.4.0</p>
@@ -163,7 +163,7 @@ export default function Help() {
                                 <li><strong>Compose Your Template:</strong> Fill in the Subject and Body fields. Use variables like <code className="bg-muted px-1 rounded">{'{name}'}</code>, <code className="bg-muted px-1 rounded">{'{store}'}</code>, <code className="bg-muted px-1 rounded">{'{sname}'}</code>, or <code className="bg-muted px-1 rounded">{'{brand}'}</code> for personalization.</li>
                                 <li><strong>Generate & Send:</strong> Click <Badge variant="secondary">Generate Emails</Badge> (or press <kbd className="bg-muted px-1.5 py-0.5 rounded text-xs font-mono">Ctrl+Enter</kbd>). Your list appears below. Click any email row to open your mail client with the pre-filled message.</li>
                             </ol>
-                            <p className="text-xs text-amber-600 flex items-center gap-2">
+                            <p className="text-xs text-warning flex items-center gap-2">
                                 <AlertTriangle className="h-3 w-3 shrink-0" />
                                 Peak Xender uses <code>mailto:</code> links. You must have a mail client configured (Gmail, Outlook, Apple Mail, etc).
                             </p>
@@ -184,29 +184,29 @@ export default function Help() {
                         <CardContent className="pt-4">
                             <div className="grid gap-4 sm:grid-cols-2">
                                 <div className="space-y-3">
-                                    <h4 className="text-xs font-bold uppercase tracking-widest text-primary/80">Automated Variables</h4>
+                                    <h4 className="text-xs font-bold text-primary/80">Automated Variables</h4>
                                     <ul className="space-y-3 text-sm">
                                         <li className="flex gap-2">
                                             <code className="bg-muted px-1.5 py-0.5 rounded text-primary font-bold shrink-0">{'{name}'}</code>
-                                            <span className="text-muted-foreground">Local part of email. <span className="text-[10px] opacity-70">john@host.com → "john"</span></span>
+                                            <span className="text-muted-foreground">Local part of email. <span className="text-xs opacity-70">john@host.com → "john"</span></span>
                                         </li>
                                         <li className="flex gap-2">
                                             <code className="bg-muted px-1.5 py-0.5 rounded text-primary font-bold shrink-0">{'{store}'}</code>
-                                            <span className="text-muted-foreground">Full domain. <span className="text-[10px] opacity-70">info@apple.com → "apple.com"</span></span>
+                                            <span className="text-muted-foreground">Full domain. <span className="text-xs opacity-70">info@apple.com → "apple.com"</span></span>
                                         </li>
                                         <li className="flex gap-2">
                                             <code className="bg-muted px-1.5 py-0.5 rounded text-primary font-bold shrink-0">{'{sname}'}</code>
-                                            <span className="text-muted-foreground">Brand name (no TLD). <span className="text-[10px] opacity-70">hi@tesla.io → "tesla"</span></span>
+                                            <span className="text-muted-foreground">Brand name (no TLD). <span className="text-xs opacity-70">hi@tesla.io → "tesla"</span></span>
                                         </li>
                                     </ul>
                                 </div>
                                 <div className="bg-secondary/20 border border-border/50 rounded-lg p-4">
-                                    <h4 className="text-xs font-bold uppercase tracking-widest mb-2">Custom Signature</h4>
+                                    <h4 className="text-xs font-bold mb-2">Custom Signature</h4>
                                     <div className="flex gap-2 text-sm">
                                         <code className="bg-primary/10 px-1.5 py-0.5 rounded text-primary font-bold shrink-0">{'{brand}'}</code>
                                         <span className="text-muted-foreground">Maps to the "My Identity / Name" field.</span>
                                     </div>
-                                    <p className="text-[11px] text-muted-foreground mt-3 italic">Example: "Hi {'{name}'}, checking out {'{sname}'}. Best, {'{brand}'}"</p>
+                                    <p className="text-xs text-muted-foreground mt-3 italic">Example: "Hi {'{name}'}, checking out {'{sname}'}. Best, {'{brand}'}"</p>
                                 </div>
                             </div>
                         </CardContent>
@@ -218,7 +218,7 @@ export default function Help() {
                     <Card className="border-border/60 shadow-sm">
                         <CardHeader>
                             <div className="flex items-center gap-2">
-                                <Search className="h-5 w-5 text-blue-500" />
+                                <Search className="h-5 w-5 text-link" />
                                 <CardTitle>Search & Filter</CardTitle>
                             </div>
                             <CardDescription>Find any email in your generated list instantly</CardDescription>
@@ -248,7 +248,7 @@ export default function Help() {
                     <Card className="border-border/60 shadow-sm">
                         <CardHeader>
                             <div className="flex items-center gap-2">
-                                <FlaskConical className="h-5 w-5 text-purple-500" />
+                                <FlaskConical className="h-5 w-5 text-link" />
                                 <CardTitle>Test Email Preview</CardTitle>
                             </div>
                             <CardDescription>Preview your template before mass sending</CardDescription>
@@ -269,7 +269,7 @@ export default function Help() {
                     <Card className="border-border/60 shadow-sm">
                         <CardHeader>
                             <div className="flex items-center gap-2">
-                                <Upload className="h-5 w-5 text-blue-500" />
+                                <Upload className="h-5 w-5 text-link" />
                                 <CardTitle>File Uploads</CardTitle>
                             </div>
                         </CardHeader>
@@ -331,7 +331,7 @@ export default function Help() {
                     <Card className="border-border/60 shadow-sm">
                         <CardHeader>
                             <div className="flex items-center gap-2">
-                                <Download className="h-5 w-5 text-emerald-500" />
+                                <Download className="h-5 w-5 text-success" />
                                 <CardTitle>Export as CSV</CardTitle>
                             </div>
                             <CardDescription>Download your filtered email list</CardDescription>
@@ -374,7 +374,7 @@ export default function Help() {
                     <Card className="border-border/60 shadow-sm">
                         <CardHeader>
                             <div className="flex items-center gap-2">
-                                <Keyboard className="h-5 w-5 text-orange-500" />
+                                <Keyboard className="h-5 w-5 text-warning" />
                                 <CardTitle>Keyboard Shortcuts</CardTitle>
                             </div>
                         </CardHeader>
@@ -398,7 +398,7 @@ export default function Help() {
                     <Card className="border-border/60 shadow-sm">
                         <CardHeader>
                             <div className="flex items-center gap-2">
-                                <Clock className="h-5 w-5 text-purple-500" />
+                                <Clock className="h-5 w-5 text-link" />
                                 <CardTitle>Performance & Scaling</CardTitle>
                             </div>
                         </CardHeader>
@@ -411,7 +411,7 @@ export default function Help() {
                                 <li><strong>Cached Filters:</strong> Searches and filters are computed efficiently to avoid lag.</li>
                                 <li><strong>Auto-scroll:</strong> Automatically scrolls down to the generated list after importing.</li>
                             </ul>
-                            <p className="text-xs text-amber-600 flex items-center gap-2">
+                            <p className="text-xs text-warning flex items-center gap-2">
                                 <AlertTriangle className="h-3 w-3 shrink-0" />
                                 For best performance, keep individual lists under 50,000 entries.
                             </p>

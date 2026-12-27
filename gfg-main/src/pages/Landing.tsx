@@ -148,7 +148,7 @@ export default function Landing() {
             '@type': 'Organization',
             'name': 'Peak Xender',
             'url': 'https://send.peakconix.site/',
-            'logo': 'https://send.peakconix.site/logo-dark.jpg'
+            'logo': 'https://peakxender.netlify.app/icon-512.png'
           }
         ]}
       />

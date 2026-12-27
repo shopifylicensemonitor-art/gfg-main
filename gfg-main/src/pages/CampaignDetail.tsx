@@ -55,7 +55,7 @@ function Detail({ id }: { id: number }) {
       <SEO title={campaign.name} description="How this campaign is doing." noindex />
       <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <div className="min-w-0 flex-1 basis-64">
-          <h1 className="line-clamp-2 break-words text-xl font-semibold tracking-tight text-foreground sm:text-2xl">{campaign.name}</h1>
+          <h1 className="line-clamp-2 break-words text-2xl font-bold text-foreground">{campaign.name}</h1>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
             <StatusPill status={campaign.status} />
             {next && !next.warn && <p className="text-sm text-muted-foreground">{next.text}</p>}

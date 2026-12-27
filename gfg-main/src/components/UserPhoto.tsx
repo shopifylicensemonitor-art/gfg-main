@@ -12,7 +12,7 @@ function initials(name: string) {
 export function UserPhoto({ name, src, className }: { name: string; src?: string | null; className?: string }) {
   const [failed, setFailed] = useState<string | null>(null);
   return (
-    <span className={cn('flex h-8 w-8 shrink-0 overflow-hidden rounded-full text-[11px] font-bold ring-1 ring-border', className)}>
+    <span className={cn('flex h-8 w-8 shrink-0 overflow-hidden rounded-full text-xs font-bold ring-1 ring-border', className)}>
       {src && src !== failed ? (
         // Google refuses profile pictures to requests that say which site they come from.
         <img src={src} alt="" referrerPolicy="no-referrer" onError={() => setFailed(src)} className="h-full w-full object-cover" />

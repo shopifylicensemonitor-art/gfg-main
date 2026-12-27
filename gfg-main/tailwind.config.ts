@@ -17,8 +17,9 @@ export default {
     },
     extend: {
       fontFamily: {
-        sans: ["Inter", "system-ui", "sans-serif"],
-        mono: ["Fira Code", "monospace"],
+        // Apple’s own font on iPhones and Macs, its close match Geist everywhere else.
+        sans: ["-apple-system", "BlinkMacSystemFont", "Geist", "sans-serif"],
+        mono: ["ui-monospace", "SFMono-Regular", "Menlo", "Consolas", "monospace"],
       },
       colors: {
         border: "hsl(var(--border))",
@@ -76,11 +77,18 @@ export default {
         },
       },
       fontSize: {
-        // Type scale: 12 / 14 / 16 / 20 / 24 / 32 (xs, sm, base, xl, 2xl, display)
-        display: ["2rem", { lineHeight: "2.5rem", letterSpacing: "-0.02em" }],
+        // The sizes are in index.css: Apple's steps on phones and tablets, smaller on desktop.
+        xs: ["var(--text-xs)", { lineHeight: "1.38" }],
+        sm: ["var(--text-sm)", { lineHeight: "1.4" }],
+        base: ["var(--text-base)", { lineHeight: "1.4" }],
+        xl: ["var(--text-xl)", { lineHeight: "1.27" }],
+        "2xl": ["var(--text-2xl)", { lineHeight: "1.21" }],
+        display: ["var(--text-display)", { lineHeight: "1.2", letterSpacing: "-0.022em" }],
       },
       borderRadius: {
         control: "var(--radius-control)",
+        "2xl": "1.75rem",
+        xl: "1.25rem",
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
@@ -96,10 +104,6 @@ export default {
         "accordion-up": {
           from: { height: "var(--radix-accordion-content-height)" },
           to: { height: "0" },
-        },
-        "pulse-glow": {
-          "0%, 100%": { opacity: "0.6", boxShadow: "0 0 0 0 rgba(99, 102, 241, 0)" },
-          "50%": { opacity: "1", boxShadow: "0 0 12px 4px rgba(99, 102, 241, 0.15)" },
         },
         "card-enter": {
           from: { opacity: "0", transform: "translateY(8px) scale(0.98)" },
@@ -121,7 +125,6 @@ export default {
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
-        "pulse-glow": "pulse-glow 2s cubic-bezier(0.4, 0, 0.6, 1) infinite",
         "card-enter": "card-enter 0.4s ease-out forwards",
         "slide-in": "slide-in 0.3s ease-out",
         "slide-out": "slide-out 0.3s ease-out",

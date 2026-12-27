@@ -188,7 +188,7 @@ export default function Account() {
                   <Icon className="h-5 w-5 text-muted-foreground shrink-0" />
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium text-foreground truncate">
-                      {deviceName(d.user_agent)} {d.current && <span className="ml-1 text-[11px] font-semibold text-emerald-600">This device</span>}
+                      {deviceName(d.user_agent)} {d.current && <span className="ml-1 text-xs font-semibold text-success">This device</span>}
                     </p>
                     <p className="text-xs text-muted-foreground truncate">Last active {when(d.last_seen_at || d.created_at)}{d.ip_address ? ` · ${d.ip_address}` : ''}</p>
                   </div>
@@ -222,8 +222,8 @@ export default function Account() {
 
         <Section title="Your data" description="Download everything in your account, or delete it.">
           <Button variant="outline" onClick={exportData} className="gap-2"><Download className="h-4 w-4" />Download my data (JSON)</Button>
-          <div className="rounded-xl border border-rose-500/30 bg-rose-500/5 p-4 space-y-3">
-            <p className="text-sm font-semibold text-rose-600">Delete account</p>
+          <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 space-y-3">
+            <p className="text-sm font-semibold text-destructive">Delete account</p>
             <p className="text-xs text-muted-foreground">
               This permanently deletes your mailboxes, contacts, campaigns, templates, inbox and history. It can't be undone.
               Type <span className="font-semibold text-foreground">{me?.email}</span> to confirm.

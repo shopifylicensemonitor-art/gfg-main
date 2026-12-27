@@ -20,7 +20,7 @@ export function QuickCreate() {
         onClick={() => setOpen(true)}
         aria-label="Create"
         aria-haspopup="dialog"
-        className="quick-create-fab fixed right-4 z-[70] flex h-14 w-14 items-center justify-center rounded-full peak-gradient-bg text-white shadow-lg shadow-black/30 transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background lg:hidden bottom-[calc(var(--bottom-tabs-height)+var(--safe-area-bottom)+1rem)]"
+        className="quick-create-fab fixed right-4 z-[70] flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-black/20 transition-transform active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background lg:hidden bottom-[calc(var(--bottom-tabs-height)+var(--safe-area-bottom)+1rem)]"
       >
         <Plus className="h-6 w-6" />
       </button>

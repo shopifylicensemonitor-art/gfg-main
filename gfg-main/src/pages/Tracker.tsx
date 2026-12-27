@@ -146,7 +146,7 @@ export default function Tracker() {
               <Button
                 variant="outline"
                 size="sm"
-                className="h-8 text-[11px] px-3 font-semibold border-border/40 hover:bg-muted"
+                className="h-8 text-xs px-3 font-semibold border-border/40 hover:bg-muted"
                 onClick={handleExportCSV}
                 title="Export sent history to CSV file"
               >
@@ -156,7 +156,7 @@ export default function Tracker() {
               <Button
                 variant="destructive"
                 size="sm"
-                className="h-8 text-[11px] px-3 font-semibold"
+                className="h-8 text-xs px-3 font-semibold"
                 onClick={handleClearHistory}
                 title="Clear tracking history logs"
               >
@@ -173,37 +173,37 @@ export default function Tracker() {
                 <CheckCircle2 className="h-4.5 w-4.5 text-primary" />
               </div>
               <div>
-                <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Total Sent</p>
+                <p className="text-xs font-medium text-muted-foreground">Total Sent</p>
                 <p className="text-xl font-bold tracking-tight">{stats.total.toLocaleString()}</p>
               </div>
             </div>
 
             <div className="flex items-center gap-3 rounded-lg border border-border/50 bg-card p-3 relative overflow-hidden group">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/10">
-                <Calendar className="h-4.5 w-4.5 text-emerald-500" />
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-success/10">
+                <Calendar className="h-4.5 w-4.5 text-success" />
               </div>
               <div>
-                <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Sent Today</p>
+                <p className="text-xs font-medium text-muted-foreground">Sent Today</p>
                 <p className="text-xl font-bold tracking-tight">{stats.todayCount.toLocaleString()}</p>
               </div>
             </div>
 
             <div className="flex items-center gap-3 rounded-lg border border-border/50 bg-card p-3 relative overflow-hidden group">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-500/10">
-                <Mail className="h-4.5 w-4.5 text-blue-500" />
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                <Mail className="h-4.5 w-4.5 text-link" />
               </div>
               <div>
-                <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Individual</p>
+                <p className="text-xs font-medium text-muted-foreground">Individual</p>
                 <p className="text-xl font-bold tracking-tight">{stats.individualCount.toLocaleString()}</p>
               </div>
             </div>
 
             <div className="flex items-center gap-3 rounded-lg border border-border/50 bg-card p-3 relative overflow-hidden group">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-purple-500/10">
-                <Layers className="h-4.5 w-4.5 text-purple-500" />
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                <Layers className="h-4.5 w-4.5 text-link" />
               </div>
               <div>
-                <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">BCC Batches</p>
+                <p className="text-xs font-medium text-muted-foreground">BCC Batches</p>
                 <p className="text-xl font-bold tracking-tight">{stats.bccCount.toLocaleString()}</p>
               </div>
             </div>
@@ -229,7 +229,7 @@ export default function Tracker() {
                 <Button
                   variant={typeFilter === 'all' ? 'secondary' : 'ghost'}
                   size="sm"
-                  className={`h-7 text-[10px] sm:text-xs flex-1 sm:flex-initial px-3 font-semibold ${
+                  className={`h-7 text-xs sm:text-xs flex-1 sm:flex-initial px-3 font-semibold ${
                     typeFilter === 'all' ? 'text-secondary-foreground' : 'text-muted-foreground'
                   }`}
                   onClick={() => setTypeFilter('all')}
@@ -239,7 +239,7 @@ export default function Tracker() {
                 <Button
                   variant={typeFilter === 'individual' ? 'secondary' : 'ghost'}
                   size="sm"
-                  className={`h-7 text-[10px] sm:text-xs flex-1 sm:flex-initial px-3 font-semibold ${
+                  className={`h-7 text-xs sm:text-xs flex-1 sm:flex-initial px-3 font-semibold ${
                     typeFilter === 'individual' ? 'text-secondary-foreground' : 'text-muted-foreground'
                   }`}
                   onClick={() => setTypeFilter('individual')}
@@ -249,7 +249,7 @@ export default function Tracker() {
                 <Button
                   variant={typeFilter === 'bcc' ? 'secondary' : 'ghost'}
                   size="sm"
-                  className={`h-7 text-[10px] sm:text-xs flex-1 sm:flex-initial px-3 font-semibold ${
+                  className={`h-7 text-xs sm:text-xs flex-1 sm:flex-initial px-3 font-semibold ${
                     typeFilter === 'bcc' ? 'text-secondary-foreground' : 'text-muted-foreground'
                   }`}
                   onClick={() => setTypeFilter('bcc')}
@@ -266,11 +266,11 @@ export default function Tracker() {
                   {filteredLogs.map((log) => (
                     <div 
                       key={log.id} 
-                      className="flex items-center justify-between px-3 py-2.5 hover:bg-muted/10 transition-colors group text-[11px] sm:text-xs"
+                      className="flex items-center justify-between px-3 py-2.5 hover:bg-muted/10 transition-colors group text-xs sm:text-xs"
                     >
                       <div className="flex items-center gap-3 overflow-hidden pr-2">
                         {/* Custom initials avatar */}
-                        <div className="h-7 w-7 sm:h-8 sm:w-8 rounded-full bg-primary/10 border border-primary/20 text-primary flex items-center justify-center font-mono font-bold shrink-0 text-[10px] sm:text-[11px]">
+                        <div className="h-7 w-7 sm:h-8 sm:w-8 rounded-full bg-primary/10 border border-primary/20 text-primary flex items-center justify-center font-mono font-bold shrink-0 text-xs sm:text-xs">
                           {getInitials(log.email, log.name)}
                         </div>
 
@@ -297,7 +297,7 @@ export default function Tracker() {
 
                           {/* Enrichment metadata pills */}
                           {(log.storeName || log.niche) && (
-                            <div className="flex items-center gap-1.5 mt-0.5 text-[9px] text-muted-foreground/60 select-none">
+                            <div className="flex items-center gap-1.5 mt-0.5 text-xs text-muted-foreground/60 select-none">
                               {log.storeName && (
                                 <Badge variant="outline" className="h-4.5 py-0 px-1.5 border-border/20 bg-muted/30 font-normal truncate max-w-[130px]">
                                   🏢 {log.storeName}
@@ -316,16 +316,16 @@ export default function Tracker() {
                       {/* Right Hand Controls (Badge, Date, Trash) */}
                       <div className="flex items-center gap-3 shrink-0 select-none font-mono">
                         <Badge 
-                          className={`text-[9px] h-4.5 px-1.5 border-none font-semibold ${
+                          className={`text-xs h-4.5 px-1.5 border-none font-semibold ${
                             log.type === 'individual' 
-                              ? 'bg-blue-500/10 text-blue-500' 
-                              : 'bg-purple-500/10 text-purple-500'
+                              ? 'bg-primary/10 text-link' 
+                              : 'bg-primary/10 text-link'
                           }`}
                         >
                           {log.type === 'individual' ? 'INDIVIDUAL' : 'BCC BATCH'}
                         </Badge>
                         
-                        <span className="text-[10px] text-muted-foreground/70" title={new Date(log.timestamp).toLocaleString()}>
+                        <span className="text-xs text-muted-foreground/70" title={new Date(log.timestamp).toLocaleString()}>
                           {formatTime(log.timestamp)}
                         </span>
 
@@ -346,7 +346,7 @@ export default function Tracker() {
                 <div className="flex flex-col items-center justify-center h-full p-8 text-center text-muted-foreground">
                   <Mail className="h-10 w-10 mb-3 opacity-20" />
                   <p className="text-xs font-semibold">No Sent Logs Found</p>
-                  <p className="text-[10px] text-muted-foreground/60 max-w-xs mt-1 leading-normal">
+                  <p className="text-xs text-muted-foreground/60 max-w-xs mt-1 leading-normal">
                     {searchQuery.trim() || typeFilter !== 'all'
                       ? "Try tweaking your search terms or filters."
                       : "Emails you open in your own mail app from Quick Send appear here."}
@@ -356,7 +356,7 @@ export default function Tracker() {
             </div>
             
             {/* Info Badge */}
-            <div className="flex items-center gap-2 text-[10px] text-muted-foreground/80 bg-muted/20 border border-border/10 p-2.5 rounded-lg select-none shrink-0 leading-normal">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground/80 bg-muted/20 border border-border/10 p-2.5 rounded-lg select-none shrink-0 leading-normal">
               <AlertCircle className="h-4 w-4 text-primary shrink-0" />
               <span>
                 <strong>Note</strong>: This list is kept only in this browser, so clearing browser data removes it. An email is added when you open it in your mail app, on its own or in a BCC batch.

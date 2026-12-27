@@ -342,7 +342,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
               <Button
                 onClick={handleConnect}
                 disabled={loading}
-                className="h-10 gap-2 rounded-xl peak-gradient-bg border-none text-white font-semibold shadow-md shadow-primary/20 hover:opacity-90 transition-opacity animate-fade-in"
+                className="h-10 gap-2 rounded-xl bg-primary text-primary-foreground font-semibold animate-fade-in"
               >
                 <Mail className="h-4 w-4" />
                 <span>Connect Gmail</span>
@@ -385,7 +385,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
           </div>
 
           {/* Connected Senders List */}
-          <Card className="glass-card border-border/10 shadow-lg">
+          <Card className="rounded-xl border-0 bg-card shadow-none">
             <CardHeader className="border-b border-border/10 pb-4">
               <CardTitle className="text-base font-bold text-foreground">Connected Senders ({accounts.length})</CardTitle>
               <CardDescription className="text-xs">Configure display names and status overrides per mailbox.</CardDescription>
@@ -412,27 +412,27 @@ export default function Accounts({ requirePin }: AccountsProps) {
                       <div className="space-y-1.5">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-bold text-xs sm:text-sm text-foreground">{acct.email}</span>
-                          <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full border ${
+                          <span className={`text-xs font-bold px-2 py-0.5 rounded-full border ${
                             acct.type === 'smtp'
-                              ? 'bg-blue-500/10 text-blue-500 border-blue-500/20'
-                              : 'bg-amber-500/10 text-amber-500 border-amber-500/20'
+                              ? 'bg-primary/10 text-link border-primary/20'
+                              : 'bg-warning/10 text-warning border-warning/20'
                           }`}>
                             {acct.type === 'smtp' ? 'SMTP' : 'GMAIL'}
                           </span>
-                          <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full border ${
+                          <span className={`text-xs font-bold px-2 py-0.5 rounded-full border ${
                             acct.status === 'active' 
-                              ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' 
+                              ? 'bg-success/10 text-success border-success/20' 
                               : 'bg-destructive/10 text-destructive border-destructive/20'
                           }`}>
                             {acct.status.toUpperCase()}
                           </span>
                         </div>
-                        <p className="text-[10px] text-muted-foreground">
+                        <p className="text-xs text-muted-foreground">
                           {acct.daily_sent || 0} sent today 
                           {acct.last_reset ? ` · Reset: ${new Date(acct.last_reset).toLocaleDateString()}` : ''}
                           {acct.type === 'smtp' && ` · SMTP: ${acct.smtp_host}:${acct.smtp_port}`}
                         </p>
-                        <p className="text-[10px] text-muted-foreground flex items-center gap-1">
+                        <p className="text-xs text-muted-foreground flex items-center gap-1">
                           <Gauge className="h-3 w-3" />
                           Today's limit {acct.today_limit ?? acct.daily_limit ?? 450}
                           {acct.ramping && acct.ramp_day
@@ -451,20 +451,20 @@ export default function Accounts({ requirePin }: AccountsProps) {
                             value={editingName[acct.id] || ''}
                             onChange={e => setEditingName({ ...editingName, [acct.id]: e.target.value })}
                             onKeyDown={e => e.key === 'Enter' && handleSaveName(acct.id)}
-                            className="bg-muted text-[10px] sm:text-xs rounded-lg border border-input px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-primary w-48 sm:w-56"
+                            className="bg-muted text-xs sm:text-xs rounded-lg border border-input px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-primary w-48 sm:w-56"
                           />
                           <Button
                             size="sm"
                             variant="ghost"
                             onClick={() => handleSaveName(acct.id)}
                             disabled={savingNameId === acct.id}
-                            className="h-7 text-[10px] px-2"
+                            className="h-7 text-xs px-2"
                           >
                             {savingNameId === acct.id ? 'Saving...' : 'Save'}
                           </Button>
                         </div>
                         {acct.display_name && (
-                          <div className="text-[10px] text-emerald-500 font-semibold flex items-center gap-1.5">
+                          <div className="text-xs text-success font-semibold flex items-center gap-1.5">
                             <Sparkles className="h-3 w-3" />
                             Sends as: <span className="underline">{acct.display_name}</span> &lt;{acct.email}&gt;
                           </div>
@@ -489,8 +489,8 @@ export default function Accounts({ requirePin }: AccountsProps) {
                         onClick={() => handleToggleStatus(acct.id, acct.status)}
                         className={`h-8 gap-1 rounded-lg text-xs font-semibold ${
                           acct.status === 'active'
-                            ? 'hover:bg-amber-500/10 hover:text-amber-500 border-amber-500/20'
-                            : 'hover:bg-emerald-500/10 hover:text-emerald-500 border-emerald-500/20'
+                            ? 'hover:bg-warning/10 hover:text-warning border-warning/20'
+                            : 'hover:bg-success/10 hover:text-success border-success/20'
                         }`}
                       >
                         {acct.status === 'active' ? (
@@ -538,7 +538,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
       <Dialog open={showSmtpModal} onOpenChange={setShowSmtpModal}>
         <DialogContent className="sm:max-w-[480px] rounded-2xl border border-border/10 bg-background shadow-2xl p-6">
           <DialogHeader className="space-y-1 text-left">
-            <DialogTitle className="text-xl font-black tracking-tight text-foreground flex items-center gap-2">
+            <DialogTitle className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
               <Server className="h-5 w-5 text-primary" /> Connect Custom SMTP
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
@@ -549,7 +549,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
           <div className="grid gap-4 py-4 text-xs sm:text-sm">
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Display Name</label>
+                <label className="text-xs font-bold text-muted-foreground">Display Name</label>
                 <Input
                   placeholder="e.g. John Doe"
                   value={smtpDisplayName}
@@ -558,7 +558,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Sender Email*</label>
+                <label className="text-xs font-bold text-muted-foreground">Sender Email*</label>
                 <Input
                   type="email"
                   placeholder="e.g. john@yourdomain.com"
@@ -571,7 +571,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
 
             <div className="grid grid-cols-3 gap-3">
               <div className="col-span-2 space-y-1">
-                <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">SMTP Host*</label>
+                <label className="text-xs font-bold text-muted-foreground">SMTP Host*</label>
                 <Input
                   placeholder="e.g. smtp.mailgun.org"
                   value={smtpHost}
@@ -580,7 +580,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">Port*</label>
+                <label className="text-xs font-bold text-muted-foreground">Port*</label>
                 <Input
                   placeholder="e.g. 587"
                   value={smtpPort}
@@ -597,7 +597,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">SMTP Username*</label>
+                <label className="text-xs font-bold text-muted-foreground">SMTP Username*</label>
                 <Input
                   placeholder="e.g. john@yourdomain.com"
                   value={smtpUser}
@@ -606,7 +606,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest">SMTP Password*</label>
+                <label className="text-xs font-bold text-muted-foreground">SMTP Password*</label>
                 <Input
                   type="password"
                   placeholder="••••••••"
@@ -647,7 +647,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
             <Button
               onClick={handleConnectSmtp}
               disabled={smtpTesting}
-              className="rounded-xl peak-gradient-bg border-none text-white font-semibold h-10 px-6 w-full sm:w-auto shadow-md shadow-primary/20 flex items-center justify-center gap-2"
+              className="rounded-xl bg-primary text-primary-foreground font-semibold h-10 px-6 w-full sm:w-auto flex items-center justify-center gap-2"
             >
               {smtpTesting ? (
                 <RefreshCw className="h-5 w-5 animate-spin" />

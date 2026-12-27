@@ -11,6 +11,23 @@
   --keyboard-height: 0px;
   /* Height of the phone bottom tab bar; the sticky action bar sits on top of it. */
   --bottom-tabs-height: 52px;
+  /* Text sizes, set in Apple's steps on phones and tablets; a mouse and a bigger screen need less. */
+  --text-xs: 0.8125rem;
+  --text-sm: 0.9375rem;
+  --text-base: 1.0625rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+  --text-display: 2.125rem;
+}
+@media (min-width: 1024px) {
+  :root {
+    --text-xs: 0.75rem;
+    --text-sm: 0.875rem;
+    --text-base: 1rem;
+    --text-xl: 1.25rem;
+    --text-2xl: 1.5rem;
+    --text-display: 1.75rem;
+  }
 }
 
 html, body {
@@ -27,7 +44,7 @@ html, body {
   padding-right: var(--safe-area-right);
 }
 
-/* ── Peak Xender Design System: Slate & Indigo ────────────── */
+/* ── Peak Xender: Ocean, in Apple’s style (see DESIGN.md) ── */
 
 @layer base {
   /* The browser's own parts (radio buttons, time pickers, scrollbars) follow the theme. */
@@ -36,32 +53,32 @@ html, body {
 
   :root {
     /* Chart series: checked for colour-blind separation and 3:1 contrast in both themes. */
-    --chart-sent: 239 84% 57%;
+    --chart-sent: 203.5 75.8% 17.8%;
     --chart-failed: 350 89% 60%;
     /* Warm parchment light mode */
     /* Indigo for words and small icons (links, the active menu item). */
-    --link: 239 84% 57%;
-    --background: 220 14% 96%;
-    --foreground: 222 47% 11%;
+    --link: 203.5 75.8% 17.8%;
+    --background: 240 23.8% 95.9%;
+    --foreground: 0 0% 0%;
 
     --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
+    --card-foreground: 0 0% 0%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
+    --popover-foreground: 0 0% 0%;
 
-    --primary: 239 84% 57%;
+    --primary: 203.5 75.8% 17.8%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 215 28% 17%;
-    --secondary-foreground: 210 40% 98%;
+    --secondary: 240 10.6% 90.8%;
+    --secondary-foreground: 0 0% 0%;
 
-    --muted: 220 14% 92%;
+    --muted: 240 10.6% 90.8%;
     /* 40% lightness: secondary text stays readable (about 6:1) on the light background */
-    --muted-foreground: 215 16% 40%;
+    --muted-foreground: 240 2.6% 38.2%;
 
-    --accent: 239 84% 67%;
-    --accent-foreground: 0 0% 100%;
+    --accent: 240 10.6% 90.8%;
+    --accent-foreground: 0 0% 0%;
 
     /* The fill sits under white words, so it stays dark in both themes. */
     --destructive: 347 77% 42%;
@@ -75,77 +92,73 @@ html, body {
     --warning: 32 95% 38%;
     --warning-foreground: 0 0% 100%;
 
-    --border: 220 13% 87%;
-    --input: 220 13% 87%;
-    --ring: 239 84% 67%;
+    --border: 240 5.4% 85.5%;
+    --input: 240 4.7% 79%;
+    --ring: 203.5 75.8% 17.8%;
 
     /* Shape: 12px cards, 10px inputs and buttons */
     --radius: 0.75rem;
-    --radius-control: 0.625rem;
+    --radius-control: 0.75rem;
 
-    --sidebar-background: 220 14% 96%;
-    --sidebar-foreground: 215 16% 40%;
-    --sidebar-primary: 239 84% 67%;
+    --sidebar-background: 240 23.8% 95.9%;
+    --sidebar-foreground: 240 2.6% 38.2%;
+    --sidebar-primary: 203.5 75.8% 17.8%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 220 14% 92%;
-    --sidebar-accent-foreground: 222 47% 11%;
-    --sidebar-border: 220 13% 87%;
-    --sidebar-ring: 239 84% 67%;
+    --sidebar-accent: 240 10.6% 90.8%;
+    --sidebar-accent-foreground: 0 0% 0%;
+    --sidebar-border: 240 5.4% 85.5%;
+    --sidebar-ring: 203.5 75.8% 17.8%;
 
-    --gradient-start: 239 84% 62%;
-    --gradient-end: 262 83% 58%;
   }
 
   .dark {
-    --chart-sent: 239 84% 67%;
+    --chart-sent: 190.4 49% 60.8%;
     --chart-failed: 350 89% 60%;
-    --link: 239 84% 74%;
-    --background: 222 47% 3%;
-    --foreground: 210 40% 96%;
+    --link: 190.4 49% 60.8%;
+    --background: 0 0% 0%;
+    --foreground: 0 0% 100%;
 
-    --card: 222 47% 6%;
-    --card-foreground: 210 40% 96%;
+    --card: 240 3.4% 11.4%;
+    --card-foreground: 0 0% 100%;
 
-    --popover: 222 47% 6%;
-    --popover-foreground: 210 40% 96%;
+    --popover: 240 2.2% 17.6%;
+    --popover-foreground: 0 0% 100%;
 
-    --primary: 239 84% 57%;
-    --primary-foreground: 0 0% 100%;
+    --primary: 190.4 49% 60.8%;
+    --primary-foreground: 196.2 75.5% 9.6%;
 
-    --secondary: 215 28% 17%;
-    --secondary-foreground: 210 40% 98%;
+    --secondary: 240 2.2% 17.6%;
+    --secondary-foreground: 0 0% 100%;
 
-    --muted: 217 33% 12%;
-    --muted-foreground: 215 20% 70%;
+    --muted: 240 2.2% 17.6%;
+    --muted-foreground: 240 2.5% 69%;
 
-    --accent: 239 84% 67%;
-    --accent-foreground: 210 40% 98%;
+    --accent: 240 1.7% 23.1%;
+    --accent-foreground: 0 0% 100%;
 
     --destructive: 350 89% 60%;
     --destructive-fill: 347 77% 46%;
     --destructive-foreground: 210 40% 98%;
 
     --success: 152 60% 45%;
-    --success-foreground: 222 47% 6%;
+    --success-foreground: 196.2 75.5% 9.6%;
 
     --warning: 38 92% 55%;
-    --warning-foreground: 222 47% 6%;
+    --warning-foreground: 240 3.4% 11.4%;
 
-    --border: 217 33% 17%;
-    --input: 217 33% 17%;
-    --ring: 239 84% 67%;
+    --border: 240 1.8% 22.4%;
+    --input: 240 1.4% 28.6%;
+    --ring: 190.4 49% 60.8%;
 
-    --sidebar-background: 222 47% 4%;
-    --sidebar-foreground: 215 20% 55%;
-    --sidebar-primary: 239 84% 67%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 217 33% 12%;
-    --sidebar-accent-foreground: 210 40% 96%;
-    --sidebar-border: 217 33% 17%;
-    --sidebar-ring: 239 84% 67%;
+    --sidebar-background: 0 0% 0%;
+    --sidebar-foreground: 240 2.5% 69%;
+    --sidebar-primary: 190.4 49% 60.8%;
+    --sidebar-primary-foreground: 196.2 75.5% 9.6%;
+    --sidebar-accent: 240 3.4% 11.4%;
+    --sidebar-accent-foreground: 0 0% 100%;
+    --sidebar-border: 240 2.2% 17.6%;
+    --sidebar-ring: 190.4 49% 60.8%;
 
-    --gradient-start: 239 84% 55%;
-    --gradient-end: 262 83% 55%;
   }
 }
 
@@ -166,84 +179,22 @@ html, body {
 /* Accessibility overrides: map common Tailwind / utility colors to design tokens to ensure sufficient contrast */
 .text-muted-foreground { color: hsl(var(--muted-foreground)) !important; }
 .text-slate-500 { color: hsl(var(--muted-foreground)) !important; }
-.bg-emerald-500 { background-color: hsl(var(--success)) !important; }
 /* What the Tab key reaches never hides behind the top bar or the pinned buttons. */
 a, button, input, select, textarea, [contenteditable="true"] { scroll-margin-block: 5rem 6.5rem; }
 /* The button colour is too dark to read as words on the dark theme. */
 .dark .text-primary { color: hsl(var(--link)); }
 
 
-/* Premium glassmorphism card */
-.glass-card {
-  @apply rounded-xl border border-border/60 bg-card/70 backdrop-blur-xl shadow-sm;
-  transition: all 0.3s ease-out;
-}
-.glass-card:hover {
-  @apply border-border shadow-md;
-}
+/* Panels stand out by their shade, not by an outline. */
+[class~="border-border"][class~="bg-card"] { border-color: transparent; }
 
-.dark .glass-card {
-  @apply bg-card/50 border-slate-800/80;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
-}
-.dark .glass-card:hover {
-  @apply border-slate-700/60;
-  box-shadow: 0 8px 30px rgba(99, 102, 241, 0.05);
-}
-
-/* Premium transitions */
-.page-transition {
-  @apply transition-all duration-300 ease-out;
-}
-
-.hover-lift {
-  @apply transition-transform duration-200 hover:-translate-y-0.5;
-}
-
-/* Gradient utilities */
-.gradient-text {
-  @apply bg-clip-text text-transparent bg-gradient-to-r from-primary to-emerald-500 font-bold;
-}
-
-.gradient-card {
-  background: linear-gradient(135deg, hsl(var(--gradient-start)), hsl(var(--gradient-end)));
-}
-
-.peak-gradient-bg {
-  background: linear-gradient(135deg, hsl(var(--gradient-start)), hsl(var(--gradient-end)));
-}
-
-/* Status pill styles */
-.status-pill {
-  @apply text-[10px] font-bold px-2.5 py-1 rounded-full border uppercase tracking-wider;
-}
-
-.status-pill-active {
-  @apply bg-emerald-500/10 text-emerald-400 border-emerald-500/20;
-}
-
-.status-pill-scheduled {
-  @apply bg-indigo-500/10 text-indigo-400 border-indigo-500/20;
-}
-
-.status-pill-paused {
-  @apply bg-amber-500/10 text-amber-400 border-amber-500/20;
-}
-
-.status-pill-failed {
-  @apply bg-rose-500/10 text-rose-400 border-rose-500/20;
-}
-
-.status-pill-sent {
-  @apply bg-emerald-500/10 text-emerald-400 border-emerald-500/20;
-}
-
-.status-pill-pending {
-  @apply bg-slate-800 text-slate-400 border-slate-700;
-}
-
-.status-pill-sending {
-  @apply bg-blue-500/10 text-blue-400 border-blue-500/20;
+/* What opens on top is a step lighter than the page behind it. */
+.dark .sheet-surface {
+  --background: 240 3.4% 11.4%;
+  --card: 240 2.2% 17.6%;
+  --muted: 240 1.7% 23.1%;
+  --border: 240 1.4% 28.6%;
+  --input: 240 2.2% 35.3%;
 }
 
 /* ── Scrollbar Styling ──────────────────────────────────── */
@@ -264,8 +215,6 @@ a, button, input, select, textarea, [contenteditable="true"] { scroll-margin-blo
 ::-webkit-scrollbar-thumb:hover {
   background: hsl(var(--muted-foreground) / 0.4);
 }
-
-/* ── Confetti animation ─────────────────────────────────── */
 
 /* Skip link visible on focus */
 /* The first stop of the Tab key: jumps past the menu. Out of sight until then, and never moves the page. */
@@ -292,178 +241,13 @@ a, button, input, select, textarea, [contenteditable="true"] { scroll-margin-blo
   }
 }
 
-@keyframes confetti-fall {
-  0% {
-    transform: translateY(0) rotate(0deg);
-    opacity: 1;
-  }
 
-  100% {
-    transform: translateY(100vh) rotate(720deg);
-    opacity: 0;
-  }
-}
-
-.animate-confetti-fall {
-  animation: confetti-fall 3s ease-out forwards;
-}
-
-/* ── Diagonal Scrolling Watermark ───────────────────────── */
-@keyframes diagonal-scroll {
-  0% {
-    background-position: 0 0;
-  }
-  100% {
-    background-position: 1000px -1000px;
-  }
-}
-
-.scrolling-watermark {
-  position: relative;
-}
-
-.scrolling-watermark::before {
-  display: none !important;
-}
-
-/* Disable scrolling watermark animation and hide background on mobile and reduced-motion devices to prevent GPU rendering glitches, static line artifacts, and heavy CPU drain */
 @media (max-width: 768px), (prefers-reduced-motion: reduce) {
-  .scrolling-watermark::before {
-    display: none !important;
-    animation: none !important;
-  }
-  
   /* Disable backdrop-filter on mobile to prevent GPU compositor rendering glitches, text doubling, static lines, and ghosting artifacts */
   * {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
   }
-}
-
-/* ── Premium $1M SaaS UI Animations & Styles ────────────────── */
-
-@keyframes row-entrance {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-.animate-row-entrance {
-  animation: row-entrance 0.28s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-@keyframes glow-pulse {
-  0%, 100% {
-    box-shadow: 0 0 8px rgba(99, 102, 241, 0.15), 0 0 15px rgba(99, 102, 241, 0.05);
-  }
-  50% {
-    box-shadow: 0 0 16px rgba(99, 102, 241, 0.35), 0 0 25px rgba(99, 102, 241, 0.15);
-  }
-}
-
-.animate-glow-pulse {
-  animation: glow-pulse 3s infinite ease-in-out;
-}
-
-@keyframes bounce-spring {
-  0% { transform: scale(0.4); opacity: 0; }
-  65% { transform: scale(1.12); }
-  85% { transform: scale(0.95); }
-  100% { transform: scale(1); opacity: 1; }
-}
-
-.animate-bounce-spring {
-  animation: bounce-spring 0.38s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
-}
-
-@keyframes float-slow {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-4px); }
-}
-
-.animate-float-slow {
-  animation: float-slow 4s ease-in-out infinite;
-}
-
-@keyframes spin-slow {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-.animate-spin-slow {
-  animation: spin-slow 12s linear infinite;
-}
-
-/* Glassmorphism premium highlights */
-.glass-glow-card {
-  background: rgba(15, 23, 42, 0.6);
-  backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
-  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.glass-glow-card:hover {
-  border-color: rgba(99, 102, 241, 0.4);
-  box-shadow: 0 12px 40px 0 rgba(99, 102, 241, 0.1);
-  transform: translateY(-2px);
-}
-
-/* Premium input styling */
-.premium-input {
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-}
-.premium-input:focus {
-  border-color: hsl(var(--primary));
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
-}
-
-/* Scroll Reveal Animations */
-.reveal-section {
-  opacity: 0;
-  transform: translateY(30px);
-  transition: opacity 0.8s cubic-bezier(0.16, 1, 0.3, 1), transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: transform, opacity;
-}
-
-.reveal-section.reveal-active {
-  opacity: 1;
-  transform: translateY(0);
-}
-
-/* ── Mobile Bottom Navigation Animations ──────────────────── */
-
-@keyframes slide-up {
-  from {
-    transform: translateY(100%);
-    opacity: 0;
-  }
-  to {
-    transform: translateY(0);
-    opacity: 1;
-  }
-}
-
-@keyframes scale-in {
-  from {
-    transform: translateX(-50%) scaleX(0);
-    opacity: 0;
-  }
-  to {
-    transform: translateX(-50%) scaleX(1);
-    opacity: 1;
-  }
-}
-
-.animate-slide-up {
-  animation: slide-up 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-.animate-scale-in {
-  animation: scale-in 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
 }
 
 /* ── Mobile-First Optimizations ──────────────────────────── */
@@ -531,11 +315,12 @@ a, button, input, select, textarea, [contenteditable="true"] { scroll-margin-blo
 
   /* Page headings */
   h1 {
-    font-size: 1.5rem !important;
+    font-size: var(--text-display) !important;
+    line-height: 1.2 !important;
   }
 
   h2 {
-    font-size: 1.25rem !important;
+    font-size: var(--text-xl) !important;
   }
 
   /* Full-width buttons on small screens */

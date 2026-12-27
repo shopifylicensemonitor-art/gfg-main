@@ -8,6 +8,7 @@ import { useLocation } from 'react-router-dom';
 import { findNavItem } from '@/lib/navigation';
 import { loadCurrentUser, type CurrentUser } from '@/lib/currentUser';
 import { timeAgo } from '@/lib/time';
+import { useLargeTitle } from '@/hooks/useLargeTitle';
 import { cn } from '@/lib/utils';
 import { UserPhoto } from '@/components/UserPhoto';
 import { Button } from '@/components/ui/button';
@@ -32,6 +33,7 @@ interface TopBarProps {
 
 export function TopBar({ onOpenSidebar, onOpenSearch }: TopBarProps) {
   const { pathname } = useLocation();
+  const { scrolled, titleGone } = useLargeTitle();
   const pageTitle = findNavItem(pathname)?.label ?? findNavItem('/' + pathname.split('/')[1])?.label ?? 'Peak Xender';
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -153,7 +155,7 @@ export function TopBar({ onOpenSidebar, onOpenSearch }: TopBarProps) {
 
   return (
     <>
-    <header className="sticky top-0 z-50 flex h-14 lg:h-16 w-full items-center justify-between gap-2 border-b border-border bg-background/80 px-2 sm:px-6 backdrop-blur-md">
+    <header className="sticky top-0 z-50 flex h-14 lg:h-16 w-full items-center justify-between gap-2 border-b bg-background px-2 transition-colors sm:px-6" style={{ borderColor: scrolled ? 'hsl(var(--border))' : 'transparent' }}>
       {/* Left side: Hamburger menu & Search */}
       <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-3">
         <button
@@ -165,7 +167,7 @@ export function TopBar({ onOpenSidebar, onOpenSearch }: TopBarProps) {
         </button>
 
         {/* Phones: the page you're on */}
-        <span className="min-w-0 truncate text-base font-semibold text-foreground sm:hidden">{pageTitle}</span>
+        <span aria-hidden={!titleGone} className={cn('min-w-0 truncate text-base font-semibold text-foreground transition-opacity duration-150 sm:hidden', !titleGone && 'opacity-0')}>{pageTitle}</span>
 
         {/* Tablet and up: a search box that opens the search dialog */}
         <button
@@ -175,7 +177,7 @@ export function TopBar({ onOpenSidebar, onOpenSearch }: TopBarProps) {
         >
           <Search className="h-4 w-4 shrink-0" />
           <span className="flex-1 truncate text-left">Search campaigns, contacts…</span>
-          <kbd className="hidden rounded border border-border bg-background px-1.5 py-0.5 text-[11px] font-medium md:inline">{isMac ? '⌘K' : 'Ctrl K'}</kbd>
+          <kbd className="hidden rounded border border-border bg-background px-1.5 py-0.5 text-xs font-medium md:inline">{isMac ? '⌘K' : 'Ctrl K'}</kbd>
         </button>
       </div>
 
@@ -214,7 +216,7 @@ export function TopBar({ onOpenSidebar, onOpenSearch }: TopBarProps) {
           >
             <Bell className="h-5 w-5" />
             {unreadCount > 0 && (
-              <span className="absolute right-1 top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-destructive-fill px-1 text-[11px] font-semibold text-white ring-2 ring-background">
+              <span className="absolute right-1 top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-destructive-fill px-1 text-xs font-semibold text-white ring-2 ring-background">
                 {unreadCount}
               </span>
             )}

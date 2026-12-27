@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
  * Status pill: one word and a dot. Text shades are picked for at least 4.5:1
  * contrast on their tint in both themes.
  * Colours carry meaning and nothing else:
- * green = done/good, amber = check this, red = failed/bad, indigo = in progress,
+ * green = done/good, amber = check this, red = failed/bad, the accent = in progress,
  * grey = neutral.
  */
 export type StatusKind =
@@ -33,7 +33,7 @@ const STATUS: Record<StatusKind, { label: string; tone: Tone }> = {
 
 const TONE: Record<Tone, { pill: string; dot: string }> = {
   neutral: { pill: "bg-muted text-muted-foreground", dot: "bg-muted-foreground/60" },
-  progress: { pill: "bg-primary/10 text-[hsl(239_70%_45%)] dark:text-[hsl(239_90%_78%)]", dot: "bg-primary" },
+  progress: { pill: "bg-primary/10 text-link dark:bg-primary/15", dot: "bg-primary" },
   good: { pill: "bg-success/15 text-[hsl(152_75%_22%)] dark:text-success", dot: "bg-success" },
   warn: { pill: "bg-warning/15 text-[hsl(28_90%_28%)] dark:text-warning", dot: "bg-warning" },
   bad: { pill: "bg-destructive/15 text-[hsl(350_75%_36%)] dark:text-[hsl(350_95%_72%)]", dot: "bg-destructive" },

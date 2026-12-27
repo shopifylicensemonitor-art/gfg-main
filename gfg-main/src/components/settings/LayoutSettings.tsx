@@ -203,7 +203,7 @@ export function LayoutSettings() {
                   on ? 'border-primary bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:text-foreground',
                 )}
               >
-                <span className={cn('flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold', on ? 'bg-primary text-primary-foreground' : 'border border-border')}>
+                <span className={cn('flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold', on ? 'bg-primary text-primary-foreground' : 'border border-border')}>
                   {on ? pos + 1 : ''}
                 </span>
                 <span className="truncate">{item.short || item.label}</span>

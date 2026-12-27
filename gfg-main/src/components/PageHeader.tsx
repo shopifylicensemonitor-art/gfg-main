@@ -19,7 +19,7 @@ interface PageHeaderProps {
  */
 export function PageHeader({ title, description, actions, children }: PageHeaderProps) {
   return (
-    <header className="space-y-3 pb-4 border-b border-border/60">
+    <header className="space-y-3">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <PageHeading title={title} description={description} />
         {actions && <div className="flex flex-wrap items-center gap-2 sm:justify-end shrink-0">{actions}</div>}
@@ -35,7 +35,7 @@ export function PageHeading({ title, description }: Pick<PageHeaderProps, 'title
   const item = findNavItem(pathname);
   return (
     <div className="min-w-0">
-      <h1 className="text-2xl font-semibold tracking-tight text-foreground">{title ?? item?.label}</h1>
+      <h1 className="text-display font-bold text-foreground">{title ?? item?.label}</h1>
       {(description ?? item?.description) && (
         <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">{description ?? item?.description}</p>
       )}
@@ -53,9 +53,9 @@ interface StatCardProps {
 
 const toneClass: Record<NonNullable<StatCardProps['tone']>, string> = {
   default: 'text-primary bg-primary/10',
-  good: 'text-emerald-500 bg-emerald-500/10',
-  warn: 'text-amber-500 bg-amber-500/10',
-  bad: 'text-rose-500 bg-rose-500/10',
+  good: 'text-success bg-success/10',
+  warn: 'text-warning bg-warning/10',
+  bad: 'text-destructive bg-destructive/10',
 };
 
 /** One number with a label, the same on every page. */
@@ -63,9 +63,9 @@ export function StatCard({ label, value, hint, icon: Icon, tone = 'default' }: S
   return (
     <div className="rounded-xl border border-border bg-card p-4 flex items-start justify-between gap-3">
       <div className="min-w-0">
-        <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{label}</p>
-        <p className="text-2xl font-extrabold tracking-tight text-foreground mt-1 tabular-nums">{value}</p>
-        {hint && <p className="text-[11px] text-muted-foreground mt-0.5">{hint}</p>}
+        <p className="text-xs font-bold text-muted-foreground">{label}</p>
+        <p className="text-2xl font-bold tracking-tight text-foreground mt-1 tabular-nums">{value}</p>
+        {hint && <p className="text-xs text-muted-foreground mt-0.5">{hint}</p>}
       </div>
       {Icon && (
         <div className={`hidden h-8 w-8 shrink-0 rounded-lg sm:flex items-center justify-center ${toneClass[tone]}`}>

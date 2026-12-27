@@ -29,9 +29,9 @@ export function ActionBar({ children, className, hint, error }: {
     <div
       className={cn(
         // Phone: fixed above the bottom tab bar and the home bar
-        "fixed inset-x-0 bottom-[calc(var(--bottom-tabs-height)+var(--safe-area-bottom))] z-40 border-t border-border bg-background/95 px-4 py-3 backdrop-blur",
+        "fixed inset-x-0 bottom-[calc(var(--bottom-tabs-height)+var(--safe-area-bottom))] z-40 border-t border-border bg-background px-4 py-3",
         // Desktop (where the bottom tabs are gone): in the page flow
-        "lg:static lg:z-auto lg:border-0 lg:bg-transparent lg:px-0 lg:py-0 lg:backdrop-blur-none",
+        "lg:static lg:z-auto lg:border-0 lg:bg-transparent lg:px-0 lg:py-0",
         className,
       )}
     >

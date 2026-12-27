@@ -73,7 +73,7 @@ export default function UiPreview() {
           actions={<Button variant="outline">Secondary</Button>}
         />
 
-        <Block title="Type and buttons" note="Sizes 12 / 14 / 16 / 20 / 24 / 32. One gradient, on the main action only. Buttons are 44px tall on phones.">
+        <Block title="Type and buttons" note="Apple’s sizes on phones, smaller on desktop. Buttons are 44px tall on phones.">
           <div className="space-y-1 rounded-xl border border-border bg-card p-4">
             <p className="text-display font-semibold">Display 32</p>
             <p className="text-2xl font-semibold">Heading 24</p>
@@ -93,7 +93,7 @@ export default function UiPreview() {
           <Input placeholder="Inputs have 10px corners" className="max-w-sm" />
         </Block>
 
-        <Block title="Status pills" note="Green only means good, amber means check this, red means failed, indigo means in progress.">
+        <Block title="Status pills" note="Green only means good, amber means check this, red means failed, the accent means in progress.">
           <div className="flex flex-wrap gap-2">
             {ALL_STATUSES.map((s) => <StatusPill key={s} status={s} />)}
           </div>

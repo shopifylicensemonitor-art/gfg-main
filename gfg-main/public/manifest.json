@@ -1,17 +1,17 @@
 {
     "name": "Peak Xender",
     "short_name": "Peak Xender",
-    "description": "Automated email outreach and campaign management platform",
+    "description": "One email and its follow-ups, sent at your pace.",
     "start_url": "/",
     "scope": "/",
     "display": "standalone",
-    "background_color": "#04060b",
-    "theme_color": "#04060b",
+    "background_color": "#000000",
+    "theme_color": "#000000",
     "orientation": "portrait-primary",
     "icons": [
         {
             "src": "/favicon.ico",
-            "sizes": "64x64",
+            "sizes": "32x32",
             "type": "image/x-icon"
         },
         {

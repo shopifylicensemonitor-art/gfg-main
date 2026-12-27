@@ -14,7 +14,6 @@ const tabClass = (active: boolean) =>
 function TabInner({ icon: Icon, label, active }: { icon: NavItem['icon']; label: string; active: boolean }) {
   return (
     <>
-      {active && <span className="absolute top-1 left-1/2 -translate-x-1/2 w-5 h-0.5 bg-link rounded-full" />}
       <Icon className={`h-5 w-5 ${active ? 'scale-110' : ''}`} />
       <span className={`whitespace-nowrap text-[12px] leading-tight ${active ? 'font-bold' : 'font-medium'}`}>{label}</span>
     </>
@@ -80,7 +79,7 @@ export const MobileBottomNav = memo(function MobileBottomNav() {
       </Sheet>
 
       <nav aria-label="Main" className="mobile-tabs fixed bottom-0 left-0 right-0 z-[80] lg:hidden">
-        <div className="bg-card/95 backdrop-blur-md border-t border-border shadow-[0_-4px_20px_rgba(0,0,0,0.1)]">
+        <div className="border-t border-border bg-card">
           <div className="flex items-stretch justify-around px-1">
             {tabs.map(tab => {
               const isActive = isUnder(currentPath, tab.path);

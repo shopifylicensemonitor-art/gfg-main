@@ -32,7 +32,7 @@ function Section({ title, link, children }: { title: string; link?: { label: str
   return (
     <section aria-label={title} className="min-w-0">
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-base font-semibold text-foreground">{title}</h2>
+        <h2 className="text-xl font-semibold text-foreground lg:text-base">{title}</h2>
         {link && <Link to={link.to} className="-my-3 flex items-center py-1 text-sm font-medium text-link hover:underline">{link.label}</Link>}
       </div>
       {children}
@@ -267,8 +267,8 @@ export default function Dashboard() {
       <SEO title="Dashboard" description="Today at a glance: sends, replies, campaigns and mailboxes." noindex />
       <div className="space-y-6">
         <header className="flex items-center gap-3">
-          <div className="flex min-w-0 flex-1 items-baseline justify-between gap-3 sm:justify-start">
-            <h1 className="truncate text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+          <div className="flex min-w-0 flex-1 flex-col-reverse gap-0.5">
+            <h1 className="break-words text-display font-bold text-foreground">
               {greeting()}{firstName && `, ${firstName}`}
             </h1>
             <p className="shrink-0 text-sm text-muted-foreground">{date}</p>

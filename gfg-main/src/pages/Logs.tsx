@@ -90,13 +90,13 @@ export default function Logs() {
                     : 'text-muted-foreground border-border/40 hover:bg-muted/40'
                 }`}
               >
-                <span>{status.toUpperCase()}</span>
+                <span className="capitalize">{status.toLowerCase()}</span>
               </Button>
             ))}
           </div>
 
           {/* Logs Table Card */}
-          <Card className="glass-card border-border/10 shadow-lg overflow-hidden">
+          <Card className="rounded-xl border-0 bg-card shadow-none overflow-hidden">
             <CardHeader className="border-b border-border/10 pb-4">
               <CardTitle className="text-base font-bold text-foreground">Transaction Trace Logs ({filteredLogs.length})</CardTitle>
               <CardDescription className="text-xs">
@@ -113,7 +113,7 @@ export default function Logs() {
                 <div className="overflow-x-auto">
                   <table data-dense className="w-full border-collapse text-left text-xs">
                     <thead>
-                      <tr className="bg-muted/40 border-b border-border/10 text-muted-foreground font-bold uppercase tracking-wider text-[9px]">
+                      <tr className="bg-muted/40 border-b border-border/10 text-muted-foreground font-bold text-xs">
                         <th className="p-3 w-10 text-center">Status</th>
                         <th className="p-3 w-40">Recipient</th>
                         <th className="p-3 w-40">Sender (Account)</th>
@@ -129,7 +129,7 @@ export default function Logs() {
                           <tr key={log.id} className="hover:bg-muted/5 font-medium transition-colors">
                             <td className="p-3 text-center">
                               {isSent ? (
-                                <CheckCircle className="h-4.5 w-4.5 text-emerald-500 mx-auto" />
+                                <CheckCircle className="h-4.5 w-4.5 text-success mx-auto" />
                               ) : (
                                 <XCircle className="h-4.5 w-4.5 text-destructive mx-auto" />
                               )}
@@ -144,11 +144,11 @@ export default function Logs() {
                               <div className="text-foreground font-bold">
                                 {log.campaign_name || 'Individual Send'}
                               </div>
-                              <div className={`text-[10px] ${isSent ? 'text-muted-foreground' : 'text-destructive font-semibold'}`}>
+                              <div className={`text-xs ${isSent ? 'text-muted-foreground' : 'text-destructive font-semibold'}`}>
                                 {log.message}
                               </div>
                             </td>
-                            <td className="p-3 text-right text-muted-foreground whitespace-nowrap text-[10px]">
+                            <td className="p-3 text-right text-muted-foreground whitespace-nowrap text-xs">
                               <span className="flex items-center justify-end gap-1.5 font-mono">
                                 <Calendar className="h-3 w-3" />
                                 {new Date(log.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
@@ -187,7 +187,7 @@ export default function Logs() {
       <Dialog open={isPreviewOpen} onOpenChange={setIsPreviewOpen}>
         <DialogContent className="max-w-3xl bg-background border-border p-6 rounded-2xl animate-in zoom-in-95 duration-200">
           <DialogHeader className="pb-3 border-b border-border/40">
-            <DialogTitle className="flex items-center gap-2 text-lg font-black tracking-tight">
+            <DialogTitle className="flex items-center gap-2 text-lg font-bold tracking-tight">
               <FileText className="h-5 w-5 text-primary" />
               <span>Sent Email Audit Log</span>
             </DialogTitle>
@@ -199,7 +199,7 @@ export default function Logs() {
           {selectedLog && (
             <div className="space-y-4 pt-4">
               <div className="border border-border/60 bg-muted/5 rounded-xl overflow-hidden shadow-sm">
-                <div className="px-4 py-2.5 bg-muted/40 border-b border-border/40 grid grid-cols-2 gap-2 text-[10px] font-mono text-muted-foreground">
+                <div className="px-4 py-2.5 bg-muted/40 border-b border-border/40 grid grid-cols-2 gap-2 text-xs font-mono text-muted-foreground">
                   <div>
                     <span className="font-bold text-foreground">To: </span>
                     <span>{selectedLog.recipient_email}</span>

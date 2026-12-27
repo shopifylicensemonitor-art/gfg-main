@@ -21,7 +21,7 @@ function systemTheme(): Theme {
 }
 
 /** The page background of each theme, for the browser's and the phone's own bars. */
-const PAGE_COLOR: Record<Theme, string> = { dark: '#04060b', light: '#f3f4f6' };
+const PAGE_COLOR: Record<Theme, string> = { dark: '#000000', light: '#f2f2f7' };
 
 function apply(theme: Theme) {
   const root = document.documentElement;

@@ -22,7 +22,7 @@ export function PageHeader({ title, description, eyebrow, primaryAction, actions
     <header className={cn("grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 sm:gap-x-6", className)}>
       <div className="min-w-0 self-center sm:self-start">
         {eyebrow && <p className="text-xs font-medium text-muted-foreground mb-1">{eyebrow}</p>}
-        <h1 className="text-xl sm:text-2xl font-semibold tracking-tight text-foreground truncate">{title}</h1>
+        <h1 className="break-words text-display font-bold text-foreground">{title}</h1>
       </div>
       {(actions || primaryAction) && (
         <div className="flex items-center gap-2 sm:row-span-2">

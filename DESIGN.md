@@ -5,7 +5,7 @@ Colours and corners are set in `gfg-main/src/index.css`, sizes and fonts in `gfg
 
 People use this app to send email, mostly from a phone. So: phone first, quiet screens, and one clear next step on each.
 
-**Still open:** the font and the indigo below are the ones we agreed in the plan. The newer house rules ask for other fonts than Inter and no default indigo or purple gradient. Changing that is one decision for the whole app, not for a single page.
+The look follows Apple's approach (chosen by the owner on 2026-12-27): plain grey layers, one accent colour used sparingly, big titles, grouped lists without outlines, and rounded buttons. The colours come from an "Ocean" palette made with Colormind.
 
 ## Colour
 
@@ -13,30 +13,34 @@ Dark is the default; a light theme uses the same roles.
 
 | Role | Dark | Light | Used for |
 |---|---|---|---|
-| Background (dominant) | `222 47% 3%` | `220 14% 96%` | The page |
-| Card | `222 47% 6%` | white | Lists, panels, fields |
-| Text | `210 40% 96%` | `222 47% 11%` | What you read |
-| Quiet text | `215 20% 70%` | `215 16% 40%` | The line under it |
-| Border | `217 33% 17%` | `220 13% 87%` | 1px, soft |
-| Accent (indigo) | `239 84% 57%` | same | The one main button, the current choice, progress |
-| Link | `239 84% 74%` | `239 84% 57%` | Words you can tap |
+| Background (dominant) | `#000000` | `#f2f2f7` | The page |
+| Panel | `#1c1c1e` | `#ffffff` | Lists, cards, fields |
+| Sheet and what's in it | `#1c1c1e`, panels `#2c2c2e` | `#f2f2f7`, panels white | One step lighter than the page behind |
+| Quiet fill | `#2c2c2e` | `#e5e5ea` | Second buttons, notices |
+| Text | `#ffffff` | `#000000` | What you read |
+| Quiet text | `#aeaeb2` | `#5f5f64` | The line under it |
+| Line | `#38383a` | `#d8d8dc` | Between rows, never around a panel |
+| Accent (Ocean) | `#6abbcc`, dark text on it | `#0b3550`, white text on it | The main button, links, the current tab, progress |
 
 - Green only means it worked, amber only means "check this", red only means it failed or deletes something.
-- One gradient, on the main button of a page.
+- A chosen filter is black on light and white on dark, so the accent stays with the main action.
+- No gradients.
 - No glows, no glass, no coloured boxes for decoration.
 
 ## Type
 
-Inter for headings and text (Fira Code only for code). Sizes: 12, 14, 16, 20, 24, 32. The public home page goes up to 48 for its headline.
+Apple's own font on iPhones and Macs (it can't be shipped to other devices), and its close match Geist everywhere else. Code uses the device's own code font.
 
 | | Phone and tablet | Desktop (from 1024px) |
 |---|---|---|
-| Page title | 24, semibold | 24, semibold |
-| Section title | 20 | 16 to 18 |
-| What you read, fields | 16 | 14 |
+| Page title | 34, bold | 28, bold |
+| Section title | 22, semibold | 16 to 20 |
+| What you read, fields | 16 to 17 | 14 |
 | The line under it | 14 | 12 |
-| Buttons, tabs | 14, medium | 14, medium |
-| Status pills | 12, medium | 12, medium |
+| Buttons, tabs | 15, medium | 14, medium |
+| Status pills | 13, medium | 12, medium |
+
+On phones the top bar names the page only once its large title has scrolled away. Nothing is smaller than 12.
 
 Normal case everywhere: no small capitals above headings, no labels in capitals.
 
@@ -44,7 +48,7 @@ Normal case everywhere: no small capitals above headings, no labels in capitals.
 
 - Steps of 4, 8, 16, 24, 32, 48 and 64px, with 12px inside cards and rows.
 - Page edges: 16px on phones, 24 to 32px from tablet up. Content is at most 1200px wide.
-- Corners: 12px on cards, 10px on buttons and fields, round for pills and chips.
+- Corners: 20px on panels, 28px on sheets, 12px on fields, and fully round for buttons, pills and chips.
 - Anything you tap is at least 44px high below 1024px.
 
 ## Building blocks
@@ -69,6 +73,12 @@ A card never sits inside another card. A list inside a panel is rows with lines 
 - Nothing moves by itself, except the grey placeholders while a page loads.
 - With "reduce motion" switched on, nothing moves.
 - Hover looks exist only where there's a mouse.
+
+## Logo
+
+The mountain, the X and the arrow, drawn flat in one colour: white on dark or navy, navy on light. It is code (`LogoMark.tsx`); `favicon.svg` is a simpler drawing for the browser tab. The share picture is `share.png`.
+
+One line describes the app everywhere: "One email and its follow-ups, sent at your pace."
 
 ## Words
 

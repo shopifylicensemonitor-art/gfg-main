@@ -3,22 +3,19 @@ import { Mail, MessageCircle, HelpCircle, Shield, FileText, Info, Home, Instagra
 
 export function Footer() {
   return (
-    <footer className="w-full py-12 mt-20 border-t border-border/40 bg-card/30 backdrop-blur-sm">
+    <footer className="w-full py-12 mt-20 border-t border-border">
       <div className="mx-auto max-w-4xl px-4 grid grid-cols-1 md:grid-cols-3 gap-8">
         {/* Brand Column */}
         <div className="space-y-3 text-center md:text-left">
           <p className="text-sm font-semibold tracking-tight text-foreground/90">Peak Xender</p>
           <p className="text-xs text-muted-foreground max-w-xs mx-auto md:mx-0 leading-relaxed">
-            Bulk email outreach tool designed for speed and simplicity.
-          </p>
-          <p className="text-[10px] text-muted-foreground/60 pt-2">
-            Accelerated email outreach v3.4.0
+            One email and its follow-ups, sent at your pace.
           </p>
         </div>
 
         {/* Navigation Column */}
         <div className="flex flex-col items-center md:items-start space-y-3">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground/80">Navigation</h4>
+          <h4 className="text-sm font-semibold text-muted-foreground/80">Navigation</h4>
           <div className="grid grid-cols-2 gap-x-6 gap-y-2 text-center md:text-left">
             <Link to="/" className="text-xs text-muted-foreground hover:text-primary transition-colors flex items-center gap-1.5 justify-center md:justify-start">
               <Home className="h-3 w-3" /> Home
@@ -55,7 +52,7 @@ export function Footer() {
 
         {/* Contact Column */}
         <div className="flex flex-col items-center md:items-start space-y-3">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground/80">Get In Touch</h4>
+          <h4 className="text-sm font-semibold text-muted-foreground/80">Get In Touch</h4>
           <div className="space-y-2 w-full max-w-[240px]">
             <a 
               href="mailto:peakconix@gmail.com" 
@@ -70,9 +67,9 @@ export function Footer() {
               href="https://wa.me/2347058176122" 
               target="_blank" 
               rel="noopener noreferrer" 
-              className="flex items-center gap-2.5 px-3 py-2 rounded-lg border border-border/60 bg-card/50 hover:bg-emerald-500/5 hover:border-emerald-500/30 transition-all group"
+              className="flex items-center gap-2.5 px-3 py-2 rounded-lg border border-border/60 bg-card/50 hover:bg-success/5 hover:border-success/30 transition-all group"
             >
-              <MessageCircle className="h-3.5 w-3.5 text-muted-foreground group-hover:text-emerald-400 transition-colors" />
+              <MessageCircle className="h-3.5 w-3.5 text-muted-foreground group-hover:text-success transition-colors" />
               <span className="text-xs font-mono text-muted-foreground group-hover:text-foreground transition-colors">
                 +234 705 817 6122
               </span>
@@ -81,9 +78,9 @@ export function Footer() {
               href="https://www.instagram.com/peakconix" 
               target="_blank" 
               rel="noopener noreferrer" 
-              className="flex items-center gap-2.5 px-3 py-2 rounded-lg border border-border/60 bg-card/50 hover:bg-pink-500/5 hover:border-pink-500/30 transition-all group"
+              className="flex items-center gap-2.5 px-3 py-2 rounded-lg border border-border/60 bg-card/50 hover:bg-destructive/5 hover:border-destructive/30 transition-all group"
             >
-              <Instagram className="h-3.5 w-3.5 text-muted-foreground group-hover:text-pink-500 transition-colors" />
+              <Instagram className="h-3.5 w-3.5 text-muted-foreground group-hover:text-destructive transition-colors" />
               <span className="text-xs font-mono text-muted-foreground group-hover:text-foreground transition-colors">
                 @peakxender
               </span>
@@ -92,9 +89,9 @@ export function Footer() {
               href="https://www.facebook.com/share/18ci8zQYkf/" 
               target="_blank" 
               rel="noopener noreferrer" 
-              className="flex items-center gap-2.5 px-3 py-2 rounded-lg border border-border/60 bg-card/50 hover:bg-blue-600/5 hover:border-blue-600/30 transition-all group"
+              className="flex items-center gap-2.5 px-3 py-2 rounded-lg border border-border/60 bg-card/50 hover:bg-primary/5 hover:border-primary/30 transition-all group"
             >
-              <Facebook className="h-3.5 w-3.5 text-muted-foreground group-hover:text-blue-500 transition-colors" />
+              <Facebook className="h-3.5 w-3.5 text-muted-foreground group-hover:text-link transition-colors" />
               <span className="text-xs font-mono text-muted-foreground group-hover:text-foreground transition-colors">
                 Facebook Page
               </span>

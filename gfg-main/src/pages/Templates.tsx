@@ -167,7 +167,7 @@ export default function Templates({ requirePin }: TemplatesProps) {
             {!showForm && (
               <Button
                 onClick={handleOpenNewForm}
-                className="h-10 gap-2 rounded-xl peak-gradient-bg border-none text-white font-semibold shadow-md shadow-primary/20 hover:opacity-90 transition-opacity"
+                className="h-10 gap-2 rounded-xl bg-primary text-primary-foreground font-semibold"
               >
                 <Plus className="h-4 w-4" />
                 <span>New Template</span>
@@ -188,7 +188,7 @@ export default function Templates({ requirePin }: TemplatesProps) {
 
           {/* Form Composer (Show when creating/editing) */}
           {showForm && (
-            <Card className="glass-card border-border/10 shadow-2xl p-6 space-y-4 animate-in slide-in-from-top duration-300">
+            <Card className="rounded-xl border-0 bg-card shadow-none p-6 space-y-4 animate-in slide-in-from-top duration-300">
               <div className="flex justify-between items-center pb-3 border-b border-border/10">
                 <h3 className="text-base font-bold text-foreground">
                   {editingTemplate ? 'Edit Template Details' : 'Design New Template'}
@@ -207,7 +207,7 @@ export default function Templates({ requirePin }: TemplatesProps) {
               {/* Title & Subject */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Template Name</label>
+                  <label className="text-xs font-bold text-muted-foreground">Template Name</label>
                   <input
                     type="text"
                     placeholder="e.g. Sales Intro - Type A"
@@ -217,7 +217,7 @@ export default function Templates({ requirePin }: TemplatesProps) {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Email Subject Line</label>
+                  <label className="text-xs font-bold text-muted-foreground">Email Subject Line</label>
                   <input
                     type="text"
                     placeholder="e.g. Quick question about {{email}}"
@@ -230,14 +230,14 @@ export default function Templates({ requirePin }: TemplatesProps) {
 
               {/* Editor Workspace */}
               <div className="space-y-1">
-                <label className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <label className="text-xs font-bold text-muted-foreground flex items-center gap-1.5">
                   <Sparkles className="h-3.5 w-3.5 text-primary" />
                   HTML Content &amp; Realtime Visualizer
                 </label>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border border-input rounded-xl overflow-hidden bg-card">
                   {/* Left: Code Editor */}
                   <div className="flex flex-col border-b md:border-b-0 md:border-r border-input">
-                    <div className="bg-muted px-4 py-2 border-b border-input text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
+                    <div className="bg-muted px-4 py-2 border-b border-input text-xs font-bold text-muted-foreground">
                       HTML Source Editor
                     </div>
                     <textarea
@@ -245,12 +245,12 @@ export default function Templates({ requirePin }: TemplatesProps) {
                       onChange={e => setBodyHtml(e.target.value)}
                       placeholder="Enter HTML layout..."
                       spellCheck={false}
-                      className="w-full p-4 font-mono text-[11px] sm:text-xs leading-relaxed resize-y h-64 focus:outline-none bg-background text-foreground"
+                      className="w-full p-4 font-mono text-xs sm:text-xs leading-relaxed resize-y h-64 focus:outline-none bg-background text-foreground"
                     />
                   </div>
                   {/* Right: IFrame Preview */}
                   <div className="flex flex-col">
-                    <div className="bg-muted px-4 py-2 border-b border-input text-[10px] font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                    <div className="bg-muted px-4 py-2 border-b border-input text-xs font-bold text-muted-foreground flex items-center gap-1.5">
                       <Eye className="h-3 w-3 text-primary" />
                       Live Sandbox Preview
                     </div>
@@ -266,7 +266,7 @@ export default function Templates({ requirePin }: TemplatesProps) {
 
               {/* Plain Text Fallback */}
               <div className="space-y-1">
-                <label className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
+                <label className="text-xs font-bold text-muted-foreground">
                   Plain-Text Alternative Quota (Spam Guard Fallback)
                 </label>
                 <textarea
@@ -280,7 +280,7 @@ export default function Templates({ requirePin }: TemplatesProps) {
           )}
 
           {/* Saved Templates List */}
-          <Card className="glass-card border-border/10 shadow-lg">
+          <Card className="rounded-xl border-0 bg-card shadow-none">
             <CardHeader className="border-b border-border/10 pb-4">
               <CardTitle className="text-base font-bold text-foreground">Saved Templates ({templates.length})</CardTitle>
               <CardDescription className="text-xs">Browse templates or click on them to preview code structures.</CardDescription>
@@ -304,7 +304,7 @@ export default function Templates({ requirePin }: TemplatesProps) {
                           </div>
                           <div className="min-w-0">
                             <div className="font-bold text-xs sm:text-sm text-foreground truncate">{t.name}</div>
-                            <div className="text-[10px] text-muted-foreground truncate">
+                            <div className="text-xs text-muted-foreground truncate">
                               Subject: {t.subject} · Created: {new Date(t.created_at).toLocaleDateString()}
                             </div>
                           </div>
@@ -349,7 +349,7 @@ export default function Templates({ requirePin }: TemplatesProps) {
                       {isExpanded && (
                         <div className="px-4 pb-4 animate-in fade-in duration-200">
                           <div className="rounded-xl border border-border bg-white overflow-hidden shadow-inner">
-                            <div className="bg-muted border-b border-border px-3.5 py-1.5 text-[9px] font-bold text-muted-foreground uppercase tracking-widest">
+                            <div className="bg-muted border-b border-border px-3.5 py-1.5 text-xs font-bold text-muted-foreground">
                               Visual Live Sandbox Frame
                             </div>
                             <iframe

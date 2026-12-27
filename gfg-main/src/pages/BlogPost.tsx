@@ -78,10 +78,10 @@ export default function BlogPost() {
               size="sm"
               onClick={handleLike}
               className={`h-8 gap-1.5 rounded-lg text-xs transition-all ${
-                liked ? 'border-red-500 bg-red-500/10 text-red-400 hover:bg-red-500/20' : 'text-muted-foreground'
+                liked ? 'border-destructive bg-destructive/10 text-destructive hover:bg-destructive/20' : 'text-muted-foreground'
               }`}
             >
-              <Heart className={`h-3.5 w-3.5 ${liked ? 'fill-red-400 text-red-400' : ''}`} />
+              <Heart className={`h-3.5 w-3.5 ${liked ? 'fill-destructive text-destructive' : ''}`} />
               <span>{likes}</span>
             </Button>
             <Button
@@ -99,7 +99,7 @@ export default function BlogPost() {
         {/* Hero Header */}
         <div className="space-y-4">
           <div className="flex items-center gap-2 flex-wrap">
-            <Badge className="bg-primary/10 text-primary border border-primary/20 font-bold uppercase tracking-wider text-[9px]">
+            <Badge className="bg-primary/10 text-primary border border-primary/20 font-bold text-xs">
               Deliverability
             </Badge>
             <span className="text-xs text-muted-foreground">•</span>
@@ -111,28 +111,27 @@ export default function BlogPost() {
               <Clock className="h-3.5 w-3.5" /> 6 min read
             </span>
           </div>
-          <h1 className="text-3xl sm:text-4xl md:text-5xl font-black tracking-tight leading-tight text-foreground">
+          <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight leading-tight text-foreground">
             Mastering Cold Email Deliverability in 2026: The Ultimate Guide
           </h1>
           <div className="flex items-center gap-3 pt-2">
-            <div className="h-9 w-9 rounded-full bg-slate-800 flex items-center justify-center font-bold text-xs text-white border border-border/40">
+            <div className="h-9 w-9 rounded-full bg-muted flex items-center justify-center font-bold text-xs text-foreground border border-border/40">
               OE
             </div>
             <div>
               <p className="text-xs font-bold text-foreground">Outreach Expert</p>
-              <p className="text-[10px] text-muted-foreground">Deliverability Engineer @ Peak Xender</p>
+              <p className="text-xs text-muted-foreground">Deliverability Engineer @ Peak Xender</p>
             </div>
           </div>
         </div>
 
         {/* Cover visual decorative box */}
-        <div className="h-44 sm:h-64 rounded-2xl border border-border/40 bg-gradient-to-br from-primary/10 via-indigo-500/5 to-card/5 flex flex-col justify-center items-center relative overflow-hidden shadow-inner text-center p-6 sm:p-10">
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_70%_20%,rgba(14,165,233,0.08),transparent_50%)] pointer-events-none" />
+        <div className="h-44 sm:h-64 rounded-2xl border border-border/40 bg-card flex flex-col justify-center items-center relative overflow-hidden shadow-inner text-center p-6 sm:p-10">
           <Cpu className="h-16 w-16 text-primary mb-3 sm:mb-4 animate-pulse" />
-          <h3 className="text-base sm:text-xl font-bold tracking-tight text-white max-w-md uppercase font-mono">
+          <h3 className="text-base sm:text-xl font-bold tracking-tight text-foreground max-w-md">
             Inbox Placement Architecture
           </h3>
-          <p className="text-xs text-slate-400 mt-2 max-w-sm sm:max-w-md">
+          <p className="text-xs text-muted-foreground mt-2 max-w-sm sm:max-w-md">
             Learn the protocols, rotation parameters, and copywriting strategies that guarantee direct inbox delivery.
           </p>
         </div>
@@ -141,12 +140,12 @@ export default function BlogPost() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 pt-4">
           {/* Main content body (Span 8) */}
           <div className="lg:col-span-8 space-y-8 text-foreground/90 leading-relaxed font-sans">
-            <p className="text-sm sm:text-base text-slate-300 font-semibold italic">
+            <p className="text-sm sm:text-base text-muted-foreground font-semibold italic">
               "Deliverability is not a one-time setup. It is a continuous loop of building reputation, configuring strict protocols, and pacing your outbound volume."
             </p>
 
             <section className="space-y-4">
-              <h2 className="text-lg sm:text-xl font-black text-foreground border-b border-border/30 pb-2">
+              <h2 className="text-lg sm:text-xl font-bold text-foreground border-b border-border/30 pb-2">
                 1. The Core Infrastructure (The Pillars)
               </h2>
               <p className="text-xs sm:text-sm">
@@ -156,7 +155,7 @@ export default function BlogPost() {
                 <div className="flex gap-3 items-start bg-card/45 border border-border/40 p-4 rounded-xl">
                   <CheckCircle className="h-4.5 w-4.5 text-primary shrink-0 mt-0.5" />
                   <div className="space-y-1">
-                    <h4 className="text-xs font-bold text-white uppercase font-mono tracking-wider">SPF (Sender Policy Framework)</h4>
+                    <h4 className="text-xs font-bold text-foreground">SPF (Sender Policy Framework)</h4>
                     <p className="text-xs text-muted-foreground leading-normal">
                       Specifies which mail servers are authorized to send email on behalf of your domain. Only one SPF record should exist per domain.
                     </p>
@@ -165,7 +164,7 @@ export default function BlogPost() {
                 <div className="flex gap-3 items-start bg-card/45 border border-border/40 p-4 rounded-xl">
                   <CheckCircle className="h-4.5 w-4.5 text-primary shrink-0 mt-0.5" />
                   <div className="space-y-1">
-                    <h4 className="text-xs font-bold text-white uppercase font-mono tracking-wider">DKIM (DomainKeys Identified Mail)</h4>
+                    <h4 className="text-xs font-bold text-foreground">DKIM (DomainKeys Identified Mail)</h4>
                     <p className="text-xs text-muted-foreground leading-normal">
                       Adds a cryptographic digital signature to your email headers, verifying that the email was sent by the domain owner and has not been altered in transit.
                     </p>
@@ -174,7 +173,7 @@ export default function BlogPost() {
                 <div className="flex gap-3 items-start bg-card/45 border border-border/40 p-4 rounded-xl">
                   <CheckCircle className="h-4.5 w-4.5 text-primary shrink-0 mt-0.5" />
                   <div className="space-y-1">
-                    <h4 className="text-xs font-bold text-white uppercase font-mono tracking-wider">DMARC (Domain-based Message Authentication)</h4>
+                    <h4 className="text-xs font-bold text-foreground">DMARC (Domain-based Message Authentication)</h4>
                     <p className="text-xs text-muted-foreground leading-normal">
                       Tells receiving servers what to do if SPF or DKIM checks fail. Start with a policy of <code>p=none</code> and graduate to <code>p=reject</code>.
                     </p>
@@ -184,7 +183,7 @@ export default function BlogPost() {
             </section>
 
             <section className="space-y-4">
-              <h2 className="text-lg sm:text-xl font-black text-foreground border-b border-border/30 pb-2">
+              <h2 className="text-lg sm:text-xl font-bold text-foreground border-b border-border/30 pb-2">
                 2. Senders Rotation (Protecting Box Health)
               </h2>
               <p className="text-xs sm:text-sm">
@@ -193,7 +192,7 @@ export default function BlogPost() {
               <p className="text-xs sm:text-sm">
                 Using Peak Xender's <strong>Gmail Rotation Accounts</strong> feature, you can connect multiple sender profiles. The scheduler automatically cycles campaigns across your active accounts (e.g. email 1 from sender A, email 2 from sender B). This keeps individual mailbox volumes below the daily limit threshold, preventing spam flagging.
               </p>
-              <div className="bg-amber-500/5 border border-amber-500/20 p-4 rounded-xl flex gap-3 text-xs text-amber-500">
+              <div className="bg-warning/5 border border-warning/20 p-4 rounded-xl flex gap-3 text-xs text-warning">
                 <ShieldAlert className="h-4.5 w-4.5 shrink-0 mt-0.5" />
                 <p className="leading-relaxed">
                   <strong>Reputation Warning:</strong> Do not send outreach from your primary business domain. Create secondary domain aliases (e.g., if primary is <code>mycompany.com</code>, use <code>getmycompany.com</code>) to shield your corporate email from potential blocklisting.
@@ -202,7 +201,7 @@ export default function BlogPost() {
             </section>
 
             <section className="space-y-4">
-              <h2 className="text-lg sm:text-xl font-black text-foreground border-b border-border/30 pb-2">
+              <h2 className="text-lg sm:text-xl font-bold text-foreground border-b border-border/30 pb-2">
                 3. Micro-Personalization & Link Shuffling
               </h2>
               <p className="text-xs sm:text-sm">
@@ -218,24 +217,24 @@ export default function BlogPost() {
             </section>
 
             <section className="space-y-4 pt-2">
-              <h2 className="text-lg sm:text-xl font-black text-foreground border-b border-border/30 pb-2">
+              <h2 className="text-lg sm:text-xl font-bold text-foreground border-b border-border/30 pb-2">
                 Summary Deliverability Checklist
               </h2>
               <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                 <li className="flex gap-2 items-center text-muted-foreground bg-muted/10 p-2.5 rounded-lg border border-border/30">
-                  <Check className="h-4 w-4 text-emerald-500 shrink-0" />
+                  <Check className="h-4 w-4 text-success shrink-0" />
                   <span>Setup SPF, DKIM, and DMARC</span>
                 </li>
                 <li className="flex gap-2 items-center text-muted-foreground bg-muted/10 p-2.5 rounded-lg border border-border/30">
-                  <Check className="h-4 w-4 text-emerald-500 shrink-0" />
+                  <Check className="h-4 w-4 text-success shrink-0" />
                   <span>Warm up domains for 14+ days</span>
                 </li>
                 <li className="flex gap-2 items-center text-muted-foreground bg-muted/10 p-2.5 rounded-lg border border-border/30">
-                  <Check className="h-4 w-4 text-emerald-500 shrink-0" />
+                  <Check className="h-4 w-4 text-success shrink-0" />
                   <span>Rotate multiple sender accounts</span>
                 </li>
                 <li className="flex gap-2 items-center text-muted-foreground bg-muted/10 p-2.5 rounded-lg border border-border/30">
-                  <Check className="h-4 w-4 text-emerald-500 shrink-0" />
+                  <Check className="h-4 w-4 text-success shrink-0" />
                   <span>Use custom variables &amp; encoding options</span>
                 </li>
               </ul>
@@ -246,7 +245,7 @@ export default function BlogPost() {
           <div className="lg:col-span-4 space-y-6">
             {/* Box 1: RFC References */}
             <div className="bg-card/30 border border-border/50 rounded-xl p-5 space-y-4">
-              <h4 className="text-xs font-bold uppercase tracking-widest text-primary">Protocol Specifications</h4>
+              <h4 className="text-xs font-bold text-primary">Protocol Specifications</h4>
               <div className="space-y-3 text-xs">
                 <p className="text-muted-foreground leading-normal">
                   Our system relies on the standardized Mailto URI scheme. Learn more by reading the official internet protocol RFC.
@@ -266,7 +265,7 @@ export default function BlogPost() {
 
             {/* Box 2: Quick Links */}
             <div className="bg-card/30 border border-border/50 rounded-xl p-5 space-y-4">
-              <h4 className="text-xs font-bold uppercase tracking-widest text-emerald-400">Related Resources</h4>
+              <h4 className="text-xs font-bold text-success">Related Resources</h4>
               <div className="space-y-2 text-xs">
                 <Link to="/help" className="block text-muted-foreground hover:text-foreground hover:underline">
                   • System Guide &amp; Setup FAQ
@@ -281,12 +280,12 @@ export default function BlogPost() {
             </div>
 
             {/* Box 3: Author Bio */}
-            <div className="border border-border/50 rounded-xl p-5 bg-gradient-to-t from-primary/[0.02] to-transparent space-y-3 text-center">
-              <div className="h-12 w-12 rounded-full bg-slate-800 flex items-center justify-center font-black text-white border border-border/30 mx-auto text-sm">
+            <div className="border border-border/50 rounded-xl p-5 bg-card space-y-3 text-center">
+              <div className="h-12 w-12 rounded-full bg-muted flex items-center justify-center font-bold text-foreground border border-border/30 mx-auto text-sm">
                 OE
               </div>
-              <h5 className="text-xs font-bold text-white">Outreach Expert</h5>
-              <p className="text-[10px] text-muted-foreground leading-normal">
+              <h5 className="text-xs font-bold text-foreground">Outreach Expert</h5>
+              <p className="text-xs text-muted-foreground leading-normal">
                 Outreach Expert builds automation schedules and optimizes email delivery networks for high-volume outreach campaigns.
               </p>
             </div>

@@ -50,13 +50,13 @@ export function FilterChips({ chips, value, onChange, label, className }: Filter
               "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-colors",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               on
-                ? "border-primary bg-primary text-primary-foreground"
-                : "border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted/50",
+                ? "border-transparent bg-foreground text-background"
+                : "border-transparent bg-card text-muted-foreground hover:text-foreground hover:bg-muted/50",
             )}
           >
             {c.label}
             {c.count != null && (
-              <span className={cn("tabular-nums text-xs", on ? "text-primary-foreground/80" : "text-muted-foreground")}>{c.count}</span>
+              <span className={cn("tabular-nums text-xs", on ? "text-background/80" : "text-muted-foreground")}>{c.count}</span>
             )}
           </button>
         );

@@ -60,8 +60,8 @@ export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onTog
         <LogoMark alt="Peak Xender" />
         {!collapsed && (
           <div className="flex flex-col -space-y-0.5 min-w-0">
-            <span className="text-base font-extrabold tracking-tight text-foreground">Peak Xender</span>
-            <span className="text-xs text-muted-foreground">Outreach console</span>
+            <span className="text-base font-bold tracking-tight text-foreground">Peak Xender</span>
+            <span className="text-xs text-muted-foreground">Email outreach</span>
           </div>
         )}
       </div>
@@ -72,7 +72,7 @@ export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onTog
           to="/campaigns/new"
           onClick={onClose}
           title={collapsed ? 'New campaign' : undefined}
-          className={`flex items-center ${collapsed ? 'justify-center' : 'gap-2 px-3'} h-9 rounded-lg bg-primary text-primary-foreground text-[13px] font-semibold hover:bg-primary/90 transition-colors`}
+          className={`flex items-center ${collapsed ? 'justify-center' : 'gap-2 px-3'} h-9 rounded-full bg-primary text-primary-foreground text-[13px] font-semibold hover:bg-primary/90 transition-colors`}
         >
           <Plus className="h-4 w-4" />
           {!collapsed && <span>New campaign</span>}
@@ -142,7 +142,7 @@ export const Sidebar = memo(function Sidebar({ isOpen, onClose, collapsed, onTog
       {/* Mobile drawer */}
       {isOpen && (
         <>
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[90] lg:hidden animate-fade-in" onClick={onClose} />
+          <div className="fixed inset-0 bg-black/60 z-[90] lg:hidden animate-fade-in" onClick={onClose} />
           <aside className="fixed left-0 top-0 h-dvh w-72 bg-sidebar border-r border-sidebar-border z-[91] pb-[var(--safe-area-bottom)] pt-[var(--safe-area-top)] lg:hidden animate-slide-in shadow-2xl">
             <button
               onClick={onClose}

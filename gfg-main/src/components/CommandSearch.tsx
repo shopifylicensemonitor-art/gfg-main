@@ -77,7 +77,7 @@ export function CommandSearch({ open, onOpenChange }: { open: boolean; onOpenCha
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-[95] bg-black/60 backdrop-blur-[2px] data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+        <DialogPrimitive.Overlay className="fixed inset-0 z-[95] bg-black/60 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         <DialogPrimitive.Content
           className="fixed inset-x-0 top-0 z-[96] mx-auto flex max-h-[100dvh] w-full flex-col overflow-hidden border-b border-border bg-card shadow-2xl outline-none pt-[var(--safe-area-top)] sm:top-[12vh] sm:max-h-[70vh] sm:max-w-xl sm:rounded-xl sm:border sm:pt-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-2"
         >
@@ -95,7 +95,7 @@ export function CommandSearch({ open, onOpenChange }: { open: boolean; onOpenCha
               <DialogPrimitive.Close className="shrink-0 rounded-control px-2 py-1 text-sm text-muted-foreground hover:bg-muted hover:text-foreground sm:hidden">
                 Cancel
               </DialogPrimitive.Close>
-              <kbd className="hidden shrink-0 rounded border border-border px-1.5 py-0.5 text-[11px] text-muted-foreground sm:inline">Esc</kbd>
+              <kbd className="hidden shrink-0 rounded border border-border px-1.5 py-0.5 text-xs text-muted-foreground sm:inline">Esc</kbd>
             </div>
             <Command.List className="min-h-0 flex-1 overflow-y-auto p-2">
               {q.trim().length >= 2 && !loading && found === 0 && pages.length === 0 && actions.length === 0 && (

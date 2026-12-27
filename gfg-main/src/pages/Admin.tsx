@@ -11,7 +11,7 @@ import { useCurrentUser } from '@/lib/currentUser';
 function Stat({ label, value }: { label: string; value: number | string }) {
   return (
     <div className="rounded-2xl border border-border bg-card p-4">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className="text-xs font-semibold text-muted-foreground">{label}</p>
       <p className="mt-1 text-2xl font-bold text-foreground tabular-nums">{value}</p>
     </div>
   );
@@ -34,7 +34,7 @@ function LimitsEditor({ user, onSaved }: { user: AdminUser; onSaved: () => void 
   return (
     <div className="grid grid-cols-3 gap-2 pt-3">
       {[['Mailboxes', m, setM, user.limits.mailboxes], ['Contacts', c, setC, user.limits.contacts], ['Sends / day', d, setD, user.limits.dailySends]].map(([label, value, set, current]) => (
-        <label key={label as string} className="text-[11px] font-semibold text-muted-foreground">
+        <label key={label as string} className="text-xs font-semibold text-muted-foreground">
           {label as string}
           <Input type="number" min={0} className="mt-1 h-9" value={value as string} placeholder={`Default (${current})`}
             onChange={(e) => (set as (v: string) => void)(e.target.value)} />
@@ -123,13 +123,13 @@ export default function Admin() {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-foreground truncate">
                     {u.email}
-                    {u.role === 'admin' && <span className="ml-2 text-[10px] font-bold uppercase text-primary">Admin</span>}
-                    {u.status === 'suspended' && <span className="ml-2 text-[10px] font-bold uppercase text-rose-600">Suspended</span>}
+                    {u.role === 'admin' && <span className="ml-2 text-xs font-bold text-primary">Admin</span>}
+                    {u.status === 'suspended' && <span className="ml-2 text-xs font-bold text-destructive">Suspended</span>}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     {u.mailboxes}/{u.limits.mailboxes} mailboxes · {u.contacts.toLocaleString()}/{u.limits.contacts.toLocaleString()} contacts · {u.sent_today}/{u.limits.dailySends} sent today · {u.campaigns} campaigns
                   </p>
-                  {u.status === 'suspended' && u.suspended_reason && <p className="text-xs text-rose-600 mt-0.5">Reason: {u.suspended_reason}</p>}
+                  {u.status === 'suspended' && u.suspended_reason && <p className="text-xs text-destructive mt-0.5">Reason: {u.suspended_reason}</p>}
                 </div>
                 <div className="flex gap-2 shrink-0">
                   <Button variant="outline" size="sm" onClick={() => setOpen(open === u.id ? null : u.id)}>Limits</Button>
