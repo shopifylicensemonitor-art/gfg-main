@@ -7,6 +7,7 @@ const LINKS = [
   { label: 'Contact', to: '/contact' },
   { label: 'Blog', to: '/blog' },
   { label: 'About', to: '/about' },
+  { label: 'Report abuse', to: '/report-abuse' },
 ];
 
 /** Bottom of the public pages. */

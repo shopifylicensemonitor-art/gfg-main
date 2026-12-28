@@ -48,7 +48,7 @@ export default function About() {
       <SEO
         title="About Peak Xender"
         description={DESCRIPTION}
-        keywords={['about Peak Xender', 'email outreach', 'cold email from Gmail']}
+        keywords={['about Peak Xender', 'email outreach', 'email follow-ups']}
         schema={{ '@context': 'https://schema.org', '@type': 'AboutPage', name: 'About Peak Xender', description: DESCRIPTION }}
       />
       <ReadingPage

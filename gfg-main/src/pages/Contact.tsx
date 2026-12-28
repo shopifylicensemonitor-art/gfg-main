@@ -2,11 +2,13 @@ import { ListGroup } from "@/components/ui/list-row";
 import { ChevronRight, Facebook, Instagram, Mail, MessageCircle } from "lucide-react";
 import { SEO } from "@/components/SEO";
 import { PageFrame, BackToDashboard } from "@/components/public/PageFrame";
+import { SUPPORT_EMAIL, supportLink } from '@/lib/support';
+import { Link } from 'react-router-dom';
 
 const WAYS = [
-  { icon: Mail, name: 'Email', detail: 'peakxender@gmail.com', href: 'mailto:peakconix@gmail.com' },
+  { icon: Mail, name: 'Email', detail: SUPPORT_EMAIL, href: supportLink() },
   { icon: MessageCircle, name: 'WhatsApp', detail: 'The quickest way to a reply', href: 'https://wa.me/2347058176122' },
-  { icon: Instagram, name: 'Instagram', detail: '@peakxender', href: 'https://www.instagram.com/peakconix?utm_source=qr&igsh=Y2xoanAxN3RjM2oy' },
+  { icon: Instagram, name: 'Instagram', detail: '@peakconix', href: 'https://www.instagram.com/peakconix?utm_source=qr&igsh=Y2xoanAxN3RjM2oy' },
   { icon: Facebook, name: 'Facebook', detail: 'Our page', href: 'https://www.facebook.com/share/18ci8zQYkf/' },
 ];
 
@@ -31,7 +33,7 @@ export default function Contact() {
             {
               '@type': 'ContactPoint',
               'contactType': 'customer support',
-              'email': 'peakconix@gmail.com',
+              'email': SUPPORT_EMAIL,
               'availableLanguage': ['English']
             },
             {
@@ -61,6 +63,7 @@ export default function Contact() {
             </a>
           ))}
         </ListGroup>
+        <p className="text-base text-muted-foreground">Got an email you didn’t want? <Link to="/report-abuse" className="font-medium text-link hover:underline">Report it here</Link>.</p>
       </div>
     </PageFrame>
   );

@@ -117,7 +117,7 @@ export default function Landing() {
   );
 
   return (
-    <div data-clarity-unmask="true" className="min-h-screen text-foreground">
+    <div className="min-h-screen text-foreground">
       <SEO
         title="Peak Xender - Automated Email Outreach & Campaign Management Platform"
         description="Peak Xender is an automated email outreach platform. Connect your Gmail account via Google OAuth to personalize, schedule, and send targeted email campaigns."

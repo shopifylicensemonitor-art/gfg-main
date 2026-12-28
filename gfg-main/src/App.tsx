@@ -7,12 +7,12 @@ import Landing from "./pages/Landing";
 import { initCapacitor, isNativePlatform } from "./lib/capacitor";
 import { navigateToRoute } from "./lib/router";
 import { startKeepingPlace } from "./lib/keepPlace";
-import clarity from "@microsoft/clarity";
 
 // Lazy-load non-critical routes for faster initial load
 const QuickSend = lazy(() => import("./pages/QuickSend"));
 const Help = lazy(() => import("./pages/Help"));
 const Privacy = lazy(() => import("./pages/Privacy"));
+const ReportAbuse = lazy(() => import("./pages/ReportAbuse"));
 const Terms = lazy(() => import("./pages/Terms"));
 const About = lazy(() => import("./pages/About"));
 const Contact = lazy(() => import("./pages/Contact"));
@@ -48,8 +48,6 @@ const loading = <div className="flex items-center justify-center h-screen text-m
 const SafePages = ({ children }: { children: ReactNode }) => (
   <ErrorBoundary resetKey={useLocation().pathname} loading={loading}><Suspense fallback={loading}>{children}</Suspense></ErrorBoundary>
 );
-
-const CLARITY_PROJECT_ID = "q6srfz9g0o";
 
 // ---------------------------------------------------------------------------
 // Security Protected Route Wrapper (JWT or PIN)
@@ -100,12 +98,6 @@ const App = () => {
 
   useEffect(() => {
     initCapacitor();
-    
-    // Microsoft Clarity shows how people use the pages. index.html hides the text on
-    // signed-in pages from it, as the Privacy Policy says.
-    if (import.meta.env.PROD) {
-      clarity.init(CLARITY_PROJECT_ID);
-    }
   }, []);
 
   return (
@@ -122,6 +114,7 @@ const App = () => {
             <Route path="/help" element={<Help />} />
             <Route path="/privacy" element={<Privacy />} />
             <Route path="/terms" element={<Terms />} />
+            <Route path="/report-abuse" element={<ReportAbuse />} />
             <Route path="/blog" element={<Blog />} />
             <Route path="/blog/:slug" element={<BlogPost />} />
             

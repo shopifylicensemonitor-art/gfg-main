@@ -1,266 +1,93 @@
-import { useState, useEffect } from 'react';
-import { Link, useParams, useNavigate } from 'react-router-dom';
-import { PageFrame } from '@/components/public/PageFrame';
+import { Link, Navigate, useParams } from 'react-router-dom';
 import { SEO } from '@/components/SEO';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { 
-  ArrowLeft, Calendar, Clock, User, Share2, 
-  CheckCircle, ShieldAlert, Cpu, Check, BookOpen, ExternalLink
-} from 'lucide-react';
-import { toast } from '@/hooks/use-toast';
+import { Facts, ReadingPage } from '@/components/public/ReadingPage';
+import { ARTICLE } from '@/lib/article';
+
+const outside = { target: '_blank', rel: 'noopener noreferrer' };
+
+const SECTIONS = [
+  {
+    id: 'who',
+    title: 'Write to the right people',
+    body: (
+      <>
+        <p>This matters more than any setting. Mail services watch what people do with your emails: open them, answer them, delete them or report them.</p>
+        <ul>
+          <li>Write to people who asked to hear from you, know you, or have a clear reason to care.</li>
+          <li>Don’t buy lists. They hold old addresses, and people who never heard of you.</li>
+          <li>Check a list before you use it. Emails to addresses that don’t exist come back, and that counts against you.</li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    id: 'prove',
+    title: 'Prove the email is yours',
+    body: (
+      <>
+        <p>If you send from your own domain, three records at your domain provider show that you’re allowed to. For a Gmail address, Google has done this already.</p>
+        <Facts
+          items={[
+            { name: 'SPF', text: 'Lists the servers that may send for your domain. A domain has only one SPF record.' },
+            { name: 'DKIM', text: 'Signs each email, so the receiver can see that it’s from you and wasn’t changed on the way.' },
+            { name: 'DMARC', text: <>Says what to do with email that fails both checks. Start with <code>p=none</code>, which only reports, and get stricter once all is well.</> },
+          ]}
+        />
+        <p><a href="https://support.google.com/mail/answer/81126" {...outside}>Google’s rules for senders</a> say what Gmail expects.</p>
+      </>
+    ),
+  },
+  {
+    id: 'slowly',
+    title: 'Start slowly',
+    body: (
+      <>
+        <p>A new mailbox that suddenly sends hundreds of emails looks like a stolen one. Start with a few a day and add more over some weeks.</p>
+        <p>Peak Xender does this for a new mailbox by itself. It also leaves a random gap between emails and stops at the daily limit you set.</p>
+      </>
+    ),
+  },
+  {
+    id: 'write',
+    title: 'Write like a person',
+    body: (
+      <ul>
+        <li>Say who you are and why you’re writing to them in particular.</li>
+        <li>Use a subject that says what’s inside. Never one that tricks people into opening it.</li>
+        <li>Keep it short, with one question and few links.</li>
+        <li>Read it once as if a stranger had sent it to you.</li>
+      </ul>
+    ),
+  },
+  {
+    id: 'stop',
+    title: 'Make it easy to stop',
+    body: (
+      <p>
+        Someone who can’t find the way out presses “Report spam” instead, and that hurts far more. Campaign emails sent with Peak Xender carry the unsubscribe
+        details mail apps use for their own button, and people who unsubscribe are left out from then on.
+      </p>
+    ),
+  },
+  {
+    id: 'no-promise',
+    title: 'What nobody can promise',
+    body: (
+      <p>
+        No tool can guarantee the inbox, ours included. The receiver’s mail service decides. If your emails start landing in spam, stop, find out why, and go on with fewer
+        and better ones. <Link to="/help">Help</Link> shows where the settings are.
+      </p>
+    ),
+  },
+];
 
 export default function BlogPost() {
   const { slug } = useParams<{ slug: string }>();
-  const navigate = useNavigate();
-  const [copied, setCopied] = useState(false);
-
-  // Redirect if slug is not the dummy post
-  useEffect(() => {
-    if (slug !== 'mastering-cold-email-deliverability') {
-      const timer = setTimeout(() => {
-        navigate('/blog');
-      }, 0);
-      return () => clearTimeout(timer);
-    }
-  }, [slug, navigate]);
-
-  const handleCopyLink = () => {
-    navigator.clipboard.writeText(window.location.href);
-    setCopied(true);
-    toast({
-      title: "Link Copied!",
-      description: "Post URL copied to clipboard.",
-    });
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  if (slug !== 'mastering-cold-email-deliverability') {
-    return null;
-  }
-
+  if (slug !== ARTICLE.slug) return <Navigate to="/blog" replace />;
   return (
-    <PageFrame>
-      <SEO
-        title="Mastering Cold Email Deliverability in 2026 - Guide"
-        description="Achieve 99% email deliverability. Learn the SPF, DKIM, and DMARC protocols, mailbox warmups, and client-side sender rotations to protect domain health."
-        keywords={['cold email deliverability', 'email authentication protocols', 'SPF DKIM DMARC configuration', 'inbox placement warmup']}
-      />
-
-      <div className="space-y-8 max-w-4xl mx-auto">
-        {/* Back and Share Row */}
-        <div className="flex items-center justify-between">
-          <Button asChild variant="ghost" size="sm" className="-ml-2 text-muted-foreground">
-            <Link to="/blog"><ArrowLeft /> Back to Blog</Link>
-          </Button>
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleCopyLink}
-            >
-              {copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Share2 className="h-3.5 w-3.5" />}
-              <span>{copied ? 'Copied' : 'Share'}</span>
-            </Button>
-          </div>
-        </div>
-
-        {/* Hero Header */}
-        <div className="space-y-4">
-          <div className="flex items-center gap-2 flex-wrap">
-            <Badge className="bg-primary/10 text-primary border border-primary/20 font-bold text-xs">
-              Deliverability
-            </Badge>
-            <span className="text-xs text-muted-foreground">•</span>
-            <span className="text-xs text-muted-foreground flex items-center gap-1">
-              <Calendar className="h-3.5 w-3.5" /> June 20, 2026
-            </span>
-            <span className="text-xs text-muted-foreground">•</span>
-            <span className="text-xs text-muted-foreground flex items-center gap-1">
-              <Clock className="h-3.5 w-3.5" /> 6 min read
-            </span>
-          </div>
-          <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight leading-tight text-foreground">
-            Mastering Cold Email Deliverability in 2026: The Ultimate Guide
-          </h1>
-          <div className="flex items-center gap-3 pt-2">
-            <div className="h-9 w-9 rounded-full bg-muted flex items-center justify-center font-bold text-xs text-foreground border border-border/40">
-              OE
-            </div>
-            <div>
-              <p className="text-xs font-bold text-foreground">Outreach Expert</p>
-              <p className="text-xs text-muted-foreground">Deliverability Engineer @ Peak Xender</p>
-            </div>
-          </div>
-        </div>
-
-        {/* Cover visual decorative box */}
-        <div className="h-44 sm:h-64 rounded-2xl border border-border/40 bg-card flex flex-col justify-center items-center relative overflow-hidden shadow-inner text-center p-6 sm:p-10">
-          <Cpu className="h-16 w-16 text-primary mb-3 sm:mb-4 animate-pulse" />
-          <h3 className="text-base sm:text-xl font-bold tracking-tight text-foreground max-w-md">
-            Inbox Placement Architecture
-          </h3>
-          <p className="text-xs text-muted-foreground mt-2 max-w-sm sm:max-w-md">
-            Learn the protocols, rotation parameters, and copywriting strategies that guarantee direct inbox delivery.
-          </p>
-        </div>
-
-        {/* Article Layout Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 pt-4">
-          {/* Main content body (Span 8) */}
-          <div className="lg:col-span-8 space-y-8 text-foreground/90 leading-relaxed font-sans">
-            <p className="text-sm sm:text-base text-muted-foreground font-semibold italic">
-              "Deliverability is not a one-time setup. It is a continuous loop of building reputation, configuring strict protocols, and pacing your outbound volume."
-            </p>
-
-            <section className="space-y-4">
-              <h2 className="text-lg sm:text-xl font-bold text-foreground border-b border-border/30 pb-2">
-                1. The Core Infrastructure (The Pillars)
-              </h2>
-              <p className="text-xs sm:text-sm">
-                Before sending a single email, you must prove to receiving mail servers (Gmail, Outlook) that you are the legitimate owner of the domain. In 2026, receiving servers block unauthorized bulk emails without hesitation. Ensure you have the following records active:
-              </p>
-              <div className="space-y-3.5">
-                <div className="flex gap-3 items-start bg-card/45 border border-border/40 p-4 rounded-xl">
-                  <CheckCircle className="h-4.5 w-4.5 text-primary shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <h4 className="text-xs font-bold text-foreground">SPF (Sender Policy Framework)</h4>
-                    <p className="text-xs text-muted-foreground leading-normal">
-                      Specifies which mail servers are authorized to send email on behalf of your domain. Only one SPF record should exist per domain.
-                    </p>
-                  </div>
-                </div>
-                <div className="flex gap-3 items-start bg-card/45 border border-border/40 p-4 rounded-xl">
-                  <CheckCircle className="h-4.5 w-4.5 text-primary shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <h4 className="text-xs font-bold text-foreground">DKIM (DomainKeys Identified Mail)</h4>
-                    <p className="text-xs text-muted-foreground leading-normal">
-                      Adds a cryptographic digital signature to your email headers, verifying that the email was sent by the domain owner and has not been altered in transit.
-                    </p>
-                  </div>
-                </div>
-                <div className="flex gap-3 items-start bg-card/45 border border-border/40 p-4 rounded-xl">
-                  <CheckCircle className="h-4.5 w-4.5 text-primary shrink-0 mt-0.5" />
-                  <div className="space-y-1">
-                    <h4 className="text-xs font-bold text-foreground">DMARC (Domain-based Message Authentication)</h4>
-                    <p className="text-xs text-muted-foreground leading-normal">
-                      Tells receiving servers what to do if SPF or DKIM checks fail. Start with a policy of <code>p=none</code> and graduate to <code>p=reject</code>.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            <section className="space-y-4">
-              <h2 className="text-lg sm:text-xl font-bold text-foreground border-b border-border/30 pb-2">
-                2. Senders Rotation (Protecting Box Health)
-              </h2>
-              <p className="text-xs sm:text-sm">
-                A single mailbox sending 500 emails a day is a red flag. The secret to scaling cold outreach is to **distribute the load**.
-              </p>
-              <p className="text-xs sm:text-sm">
-                Using Peak Xender's <strong>Gmail Rotation Accounts</strong> feature, you can connect multiple sender profiles. The scheduler automatically cycles campaigns across your active accounts (e.g. email 1 from sender A, email 2 from sender B). This keeps individual mailbox volumes below the daily limit threshold, preventing spam flagging.
-              </p>
-              <div className="bg-warning/5 border border-warning/20 p-4 rounded-xl flex gap-3 text-xs text-warning">
-                <ShieldAlert className="h-4.5 w-4.5 shrink-0 mt-0.5" />
-                <p className="leading-relaxed">
-                  <strong>Reputation Warning:</strong> Do not send outreach from your primary business domain. Create secondary domain aliases (e.g., if primary is <code>mycompany.com</code>, use <code>getmycompany.com</code>) to shield your corporate email from potential blocklisting.
-                </p>
-              </div>
-            </section>
-
-            <section className="space-y-4">
-              <h2 className="text-lg sm:text-xl font-bold text-foreground border-b border-border/30 pb-2">
-                3. Micro-Personalization & Link Shuffling
-              </h2>
-              <p className="text-xs sm:text-sm">
-                Spam filters use hash algorithms to check message body similarity. If they see 100 identical emails, they flag them as spam.
-              </p>
-              <p className="text-xs sm:text-sm">
-                Peak Xender combats this by randomizing space encodings (shuffling between `+` and `%20` parameters) and substituting variables:
-              </p>
-              <ul className="list-disc list-inside space-y-1.5 text-xs text-muted-foreground ml-2">
-                <li>Dynamic variables like <code className="bg-muted px-1 rounded">{`{name}`}</code>, <code className="bg-muted px-1 rounded">{`{store}`}</code>, and <code className="bg-muted px-1 rounded">{`{sname}`}</code> ensure every email is textually unique.</li>
-                <li>Adding small dynamic signatures or custom parameters prevents filters from caching identical body templates.</li>
-              </ul>
-            </section>
-
-            <section className="space-y-4 pt-2">
-              <h2 className="text-lg sm:text-xl font-bold text-foreground border-b border-border/30 pb-2">
-                Summary Deliverability Checklist
-              </h2>
-              <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                <li className="flex gap-2 items-center text-muted-foreground bg-muted/10 p-2.5 rounded-lg border border-border/30">
-                  <Check className="h-4 w-4 text-success shrink-0" />
-                  <span>Setup SPF, DKIM, and DMARC</span>
-                </li>
-                <li className="flex gap-2 items-center text-muted-foreground bg-muted/10 p-2.5 rounded-lg border border-border/30">
-                  <Check className="h-4 w-4 text-success shrink-0" />
-                  <span>Warm up domains for 14+ days</span>
-                </li>
-                <li className="flex gap-2 items-center text-muted-foreground bg-muted/10 p-2.5 rounded-lg border border-border/30">
-                  <Check className="h-4 w-4 text-success shrink-0" />
-                  <span>Rotate multiple sender accounts</span>
-                </li>
-                <li className="flex gap-2 items-center text-muted-foreground bg-muted/10 p-2.5 rounded-lg border border-border/30">
-                  <Check className="h-4 w-4 text-success shrink-0" />
-                  <span>Use custom variables &amp; encoding options</span>
-                </li>
-              </ul>
-            </section>
-          </div>
-
-          {/* Sidebar Recommendations (Span 4) */}
-          <div className="lg:col-span-4 space-y-6">
-            {/* Box 1: RFC References */}
-            <div className="bg-card/30 border border-border/50 rounded-xl p-5 space-y-4">
-              <h4 className="text-xs font-bold text-primary">Protocol Specifications</h4>
-              <div className="space-y-3 text-xs">
-                <p className="text-muted-foreground leading-normal">
-                  Our system relies on the standardized Mailto URI scheme. Learn more by reading the official internet protocol RFC.
-                </p>
-                <a
-                  href="https://datatracker.ietf.org/doc/html/rfc6068"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-1.5 text-primary hover:underline font-semibold"
-                >
-                  <BookOpen className="h-3.5 w-3.5" />
-                  <span>Read RFC 6068 Spec</span>
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              </div>
-            </div>
-
-            {/* Box 2: Quick Links */}
-            <div className="bg-card/30 border border-border/50 rounded-xl p-5 space-y-4">
-              <h4 className="text-xs font-bold text-success">Related Resources</h4>
-              <div className="space-y-2 text-xs">
-                <Link to="/help" className="block text-muted-foreground hover:text-foreground hover:underline">
-                  • System Guide &amp; Setup FAQ
-                </Link>
-                <Link to="/about" className="block text-muted-foreground hover:text-foreground hover:underline">
-                  • About Peak Xender Privacy
-                </Link>
-                <Link to="/contact" className="block text-muted-foreground hover:text-foreground hover:underline">
-                  • System Support Desk
-                </Link>
-              </div>
-            </div>
-
-            {/* Box 3: Author Bio */}
-            <div className="border border-border/50 rounded-xl p-5 bg-card space-y-3 text-center">
-              <div className="h-12 w-12 rounded-full bg-muted flex items-center justify-center font-bold text-foreground border border-border/30 mx-auto text-sm">
-                OE
-              </div>
-              <h5 className="text-xs font-bold text-foreground">Outreach Expert</h5>
-              <p className="text-xs text-muted-foreground leading-normal">
-                Outreach Expert builds automation schedules and optimizes email delivery networks for high-volume outreach campaigns.
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </PageFrame>
+    <>
+      <SEO title={ARTICLE.title} description={ARTICLE.summary} ogType="article" schema={{ '@context': 'https://schema.org', '@type': 'Article', headline: ARTICLE.title, description: ARTICLE.summary, dateModified: '2026-12-28', author: { '@type': 'Organization', name: 'Peak Xender' } }} />
+      <ReadingPage title={ARTICLE.title} intro={ARTICLE.summary} updated="28 December 2026" sections={SECTIONS} />
+    </>
   );
 }

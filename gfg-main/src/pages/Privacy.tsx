@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { SEO } from '@/components/SEO';
 import { Facts, ReadingPage } from '@/components/public/ReadingPage';
+import { SUPPORT_EMAIL, supportLink } from '@/lib/support';
 
 const DESCRIPTION = 'What Peak Xender keeps about you, how it uses your Gmail account, who else handles your data, and how to delete it.';
 
@@ -107,15 +108,6 @@ const SECTIONS = [
               name: 'Your AI service',
               text: 'Only if you add an AI key, and only when you press an AI button. It gets the text you’re working on and your AI rules. For a reply it also gets the message you’re answering and what you’ve saved about that contact. Your own agreement with that service applies.',
             },
-            {
-              name: 'Microsoft Clarity',
-              text: (
-                <>
-                  Shows us how people use our pages: what they open, click and scroll to. It uses cookies. It doesn’t get the text on the pages behind your sign-in, so it
-                  can’t see your contacts, emails or replies. See <a href="https://www.microsoft.com/privacy/privacystatement" {...outside}>Microsoft’s privacy statement</a>.
-                </>
-              ),
-            },
           ]}
         />
       </>
@@ -148,7 +140,7 @@ const SECTIONS = [
       <>
         <p>
           Our customers choose whom they email and are responsible for those emails. To stop a sender’s emails, use the Unsubscribe button most mail apps show, or reply
-          and ask them to stop.
+          and ask them to stop. You can also <Link to="/report-abuse">report a sender to us</Link>.
         </p>
         <p>
           In that customer’s account we keep your address and what they entered about you, the emails they sent you, how often those were opened or clicked, and your
@@ -164,7 +156,7 @@ const SECTIONS = [
       <>
         <p>When we change how we handle data, we update this page. We’ll ask you before we use data from Google in a new way.</p>
         <p>
-          For questions, or a request about your data, write to <a href="mailto:peakconix@gmail.com">peakconix@gmail.com</a>. This policy covers Peak Xender at{' '}
+          For questions, or a request about your data, write to <a href={supportLink()}>{SUPPORT_EMAIL}</a>. This policy covers Peak Xender at{' '}
           <a href="https://send.peakconix.site/">send.peakconix.site</a>.
         </p>
       </>

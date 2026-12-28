@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { SEO } from '@/components/SEO';
 import { ReadingPage } from '@/components/public/ReadingPage';
+import { SUPPORT_EMAIL, supportLink } from '@/lib/support';
 
 const DESCRIPTION = 'The rules for using Peak Xender: what the service does, your responsibilities when you email people, and our policy on spam.';
 
@@ -38,7 +39,7 @@ const SECTIONS = [
     body: (
       <p>
         You agree not to use Peak Xender to send unsolicited spam, deceptive subject lines, malware, or phishing campaigns. Accounts engaging in high bounce rates,
-        abusive sending patterns, or illegal activity are subject to immediate suspension.
+        abusive sending patterns, or illegal activity are subject to immediate suspension. Anyone can <Link to="/report-abuse">report abuse</Link>.
       </p>
     ),
   },
@@ -59,7 +60,7 @@ const SECTIONS = [
     title: 'Disclaimer and support',
     body: (
       <p>
-        Peak Xender is provided “as is”. For support or questions about these terms, write to <a href="mailto:peakconix@gmail.com">peakconix@gmail.com</a>.
+        Peak Xender is provided “as is”. For support or questions about these terms, write to <a href={supportLink()}>{SUPPORT_EMAIL}</a>.
       </p>
     ),
   },
@@ -77,7 +78,7 @@ export default function Terms() {
       <ReadingPage
         title="Terms of Service"
         intro="The rules for using Peak Xender. By signing in you agree to them."
-        updated="23 December 2026"
+        updated="28 December 2026"
         sections={SECTIONS}
       />
     </>
