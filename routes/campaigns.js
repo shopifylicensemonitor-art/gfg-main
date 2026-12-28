@@ -345,16 +345,21 @@ router.post('/:id/retry-processing', forCampaign(async (db, c) => {
 
 /**
  * Put this campaign's failed emails back in line with fresh tries. Ones whose
- * mailbox was removed go out from another. A paused campaign stays paused.
+ * mailbox was removed go out from another. Ones that may have gone out already
+ * are left out. A paused campaign stays paused.
  */
 router.post('/:id/retry-all', forCampaign(async (db, c) => {
   if (c.status === 'draft') throw new Refused('Launch the campaign first.');
+  let maybeSent = 0;
   const requeued = await db.transaction(async (tx) => {
     await shareOut(tx, c.id, await chosenMailboxes(tx, c.user_id, c.sender_ids), "status = 'failed' AND (account_id IS NULL OR account_id NOT IN (SELECT id FROM accounts))");
-    const { changes } = await tx.prepare("UPDATE queue SET status = 'pending', retry_count = 0, error = NULL, scheduled_at = ? WHERE campaign_id = ? AND status = 'failed'").run(new Date().toISOString(), c.id);
-    if (changes > 0) await tx.prepare("UPDATE campaigns SET failed_count = 0, status = CASE WHEN status = 'completed' THEN 'sending' ELSE status END WHERE id = ?").run(c.id);
+    const { changes } = await tx.prepare("UPDATE queue SET status = 'pending', retry_count = 0, error = NULL, scheduled_at = ? WHERE campaign_id = ? AND status = 'failed' AND sent_message_id IS NULL").run(new Date().toISOString(), c.id);
+    const left = await tx.prepare("SELECT COUNT(*) AS n FROM queue WHERE campaign_id = ? AND status = 'failed'").get(c.id);
+    maybeSent = Number(left.n);
+    if (changes > 0) await tx.prepare("UPDATE campaigns SET failed_count = ?, status = CASE WHEN status = 'completed' THEN 'sending' ELSE status END WHERE id = ?").run(maybeSent, c.id);
     return changes;
   })();
+  if (!requeued && maybeSent) throw new Refused('These emails may have gone out already, so they aren’t sent again.');
   if (!requeued) throw new Refused('No email in this campaign has failed.');
   return { requeued, ...(await sendDue(db, c)) };
 }));

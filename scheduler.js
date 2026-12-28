@@ -26,6 +26,7 @@ const { pacingFor, nextSendAt, isWaiting, gapBounds, parseTime } = require('./li
 const { limitsFor } = require('./lib/limits');
 const { google } = require('./lib/google');
 const { getDb } = require('./db');
+const { neverLeft, minutesToWait, MOST_WAITS, MAYBE_SENT } = require('./lib/outages');
 const logger = require('./logger');
 
 // Import helpers from the accounts route
@@ -78,7 +79,8 @@ function getContent(campaign, queueItem) {
 /**
  * Send one campaign email, with a plain-text version next to the HTML one.
  * thread = { inReplyTo, threadId } makes it a follow-up in the same
- * conversation. Returns { messageId, threadId }.
+ * conversation. leaving(messageId) runs right before the email goes out.
+ * Returns { messageId, threadId }.
  */
 async function sendEmail(account, to, { subject, html: body, text }, queueItemId, thread = {}) {
   const html = withFonts(body);
@@ -94,6 +96,7 @@ async function sendEmail(account, to, { subject, html: body, text }, queueItemId
   if (account.type === 'smtp') {
     // Send via Nodemailer SMTP transport
     const transport = createSmtpTransport(account);
+    if (thread.leaving) await thread.leaving(messageId);
     await transport.sendMail({
       from: fromAddr,
       to,
@@ -112,6 +115,7 @@ async function sendEmail(account, to, { subject, html: body, text }, queueItemId
     const gmail = google.gmail({ version: 'v1', auth: oauth2 });
     const raw = makeRawEmail(fromAddr, to, subject, html, { 'Message-ID': messageId, ...extraHeaders }, text);
 
+    if (thread.leaving) await thread.leaving(messageId);
     const sent = await gmail.users.messages.send({
       userId: 'me',
       requestBody: thread.threadId ? { raw, threadId: thread.threadId } : { raw },
@@ -264,6 +268,30 @@ async function recordSent(db, item, sent) {
   }
 }
 
+/** Emails this process sent but couldn't record yet: queue id → { item, sent, accountId }. */
+const unrecorded = new Map();
+
+/** Record them now, if the database is back. */
+async function recordLeftovers(db) {
+  for (const [id, { item, sent, accountId }] of unrecorded) {
+    try {
+      await recordSent(db, item, sent);
+    } catch (err) {
+      logger.error({ err, itemId: id }, 'Still could not record an email that went out');
+      continue; // never in the way of the other emails
+    }
+    unrecorded.delete(id);
+    await logEvent(db, item.campaign_id, accountId, item.recipient_email, 'sent', 'OK', item.id, item.user_id);
+    await completeCampaignIfNoActiveQueue(db, item.campaign_id);
+  }
+}
+
+/** How often this email was tried again already. */
+async function waitsSoFar(db, item) {
+  const row = await db.prepare("SELECT COUNT(*) AS n FROM logs WHERE campaign_id = ? AND queue_id = ? AND status = 'retry'").get(item.campaign_id, item.id);
+  return Number(row && row.n) || 0;
+}
+
 /** Due emails whose mailbox was removed can never go out, so say so. */
 async function failWithoutMailbox(db, group, nowIso, result) {
   const reason = 'The mailbox was removed';
@@ -408,6 +436,8 @@ async function processNextItem({ userId = null, campaignId = null } = {}) {
         const sentInfo = await sendEmail(account, item.recipient_email, email, item.id, {
           inReplyTo: item.in_reply_to,
           threadId: item.thread_id,
+          // From here on it may have gone out, even if the app stops now (recoverStuckSends)
+          leaving: (messageId) => db.prepare('UPDATE queue SET sent_message_id = ? WHERE id = ?').run(messageId, item.id),
         });
         sent = { ...sentInfo, subject: finalSubject, body: finalBody };
       } catch (err) {
@@ -427,20 +457,23 @@ async function processNextItem({ userId = null, campaignId = null } = {}) {
         // Check retry_count for exponential backoff. Nobody at that address: trying again won't help.
         const gone = saysNoSuchAddress(err.message);
         const currentRetryCount = gone ? 3 : item.retry_count || 0;
-        if (currentRetryCount < 3) {
-          const nextRetryCount = currentRetryCount + 1;
+        // Without a connection it waits, and that doesn't use up its tries.
+        const waits = neverLeft(err) ? await waitsSoFar(db, item) : MOST_WAITS;
+        const waiting = waits < MOST_WAITS;
+        if (waiting || currentRetryCount < 3) {
+          const nextRetryCount = waiting ? currentRetryCount : currentRetryCount + 1;
           // Exponential backoff minutes: 1st retry: 5 mins, 2nd: 15 mins, 3rd: 45 mins
-          const backoffMinutes = Math.pow(3, nextRetryCount - 1) * 5;
+          const backoffMinutes = waiting ? minutesToWait(waits) : Math.pow(3, nextRetryCount - 1) * 5;
           const nextAttempt = new Date(Date.now() + backoffMinutes * 60 * 1000);
 
-          await db.prepare("UPDATE queue SET status = 'pending', retry_count = ?, scheduled_at = ?, error = ? WHERE id = ?")
+          await db.prepare("UPDATE queue SET status = 'pending', retry_count = ?, scheduled_at = ?, error = ?, sent_message_id = NULL WHERE id = ?")
             .run(nextRetryCount, nextAttempt.toISOString(), err.message, item.id);
 
-          await logEvent(db, item.campaign_id, account.id, item.recipient_email, 'retry', `Attempt ${nextRetryCount} failed: ${err.message}. Retrying at ${nextAttempt.toISOString()}`, item.id, item.user_id);
+          await logEvent(db, item.campaign_id, account.id, item.recipient_email, 'retry', `Attempt ${waiting ? waits + 1 : nextRetryCount} failed: ${err.message}. Retrying at ${nextAttempt.toISOString()}`, item.id, item.user_id);
           logger.warn({ err, recipient: item.recipient_email, attempt: nextRetryCount, backoffMinutes }, 'Temporary sending failure');
         } else {
           // Mark as failed permanently
-            await db.prepare("UPDATE queue SET status = 'failed', error = ? WHERE id = ?").run(err.message, item.id);
+            await db.prepare("UPDATE queue SET status = 'failed', error = ?, sent_message_id = NULL WHERE id = ?").run(err.message, item.id);
           await db.prepare('UPDATE campaigns SET failed_count = failed_count + 1 WHERE id = ?').run(item.campaign_id);
           await logEvent(db, item.campaign_id, account.id, item.recipient_email, 'failed', err.message, item.id, item.user_id);
           if (gone) await recordBounce(db, item.user_id, item.recipient_email);
@@ -453,7 +486,13 @@ async function processNextItem({ userId = null, campaignId = null } = {}) {
 
       if (sent) {
         result.sent += 1;
-        await recordSent(db, item, sent);
+        try {
+          await recordSent(db, item, sent);
+        } catch (err) {
+          // The database is out for longer: the next runs record it (recordLeftovers).
+          unrecorded.set(item.id, { item, sent, accountId: account.id });
+          throw err;
+        }
         await logEvent(db, item.campaign_id, account.id, item.recipient_email, 'sent', 'OK', item.id, item.user_id);
         logger.info({ recipient: item.recipient_email, sender: account.email }, 'Email sent successfully');
         await completeCampaignIfNoActiveQueue(db, item.campaign_id);
@@ -580,14 +619,26 @@ const DAY_MS = 86400000;
 const STUCK_AFTER_MS = 15 * 60 * 1000;
 
 /**
- * Put emails stuck in 'sending' (a crash mid-send) back in the queue. Only
+ * Emails stuck in 'sending' (a crash mid-send): ones that hadn't left yet go
+ * back in the queue. Ones that may have gone out are never sent again. Only
  * ones claimed over 15 minutes ago: on Netlify several instances run at once,
  * and resetting one another instance is sending would send it twice.
  */
 async function recoverStuckSends(db, now = Date.now()) {
   const cutoff = new Date(now - STUCK_AFTER_MS).toISOString();
+  const maybeSent = await db.prepare(
+    "SELECT * FROM queue WHERE status = 'sending' AND sent_message_id IS NOT NULL AND (claimed_at IS NULL OR claimed_at < ?)"
+  ).all(cutoff);
+  for (const item of maybeSent) {
+    const failed = await db.prepare("UPDATE queue SET status = 'failed', error = ? WHERE id = ? AND status = 'sending'").run(MAYBE_SENT, item.id);
+    if (!failed.changes) continue; // another run was first
+    await db.prepare('UPDATE campaigns SET failed_count = failed_count + 1 WHERE id = ?').run(item.campaign_id);
+    await logEvent(db, item.campaign_id, item.account_id, item.recipient_email, 'failed', MAYBE_SENT, item.id, item.user_id);
+    await completeCampaignIfNoActiveQueue(db, item.campaign_id);
+  }
+
   const stuck = await db.prepare(
-    "UPDATE queue SET status = 'pending', claimed_at = NULL WHERE status = 'sending' AND (claimed_at IS NULL OR claimed_at < ?)"
+    "UPDATE queue SET status = 'pending', claimed_at = NULL WHERE status = 'sending' AND sent_message_id IS NULL AND (claimed_at IS NULL OR claimed_at < ?)"
   ).run(cutoff);
   if (stuck.changes > 0) logger.info({ count: stuck.changes }, 'Recovered stuck queue items');
   return stuck.changes || 0;
@@ -660,6 +711,7 @@ async function runTick({ checkInbox = true, now = Date.now() } = {}) {
   const db = await getDb();
   const result = { reset: 0, inbox: null };
   result.reset = await resetDailyCountersIfNewDay(db, now);
+  await recordLeftovers(db);
   await recoverStuckSends(db, now);
   await processNextItem();
 

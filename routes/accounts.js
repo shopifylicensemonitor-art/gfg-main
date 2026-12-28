@@ -188,6 +188,10 @@ function createSmtpTransport(account, { fresh = false } = {}) {
         user: account.smtp_user,
         pass: mailboxSecret(account, 'smtp_pass'),
       },
+      // Give up before the live site's 30 seconds for one run are over
+      dnsTimeout: 10000,
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
       // Enable pooling to avoid reconnect on every send
       pool: true,
       maxConnections: 5,
