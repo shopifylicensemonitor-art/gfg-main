@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { hasText } from '@/lib/emailHtml';
+import { fontAddress, fontsIn } from '@/lib/webFonts';
 import { cn } from '@/lib/utils';
 
 /** How most mail apps show an email: white, with their own font until the email brings one. */
-const page = (html: string) => `<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><style>
+const page = (html: string, fonts: string[]) => `<!doctype html><html><head><meta charset="utf-8"><base target="_blank">${fonts.map((name) => `<link rel="stylesheet" href="${fontAddress(name).replace(/&/g, '&amp;')}">`).join('')}<style>
 html{background:#fff}body{margin:0;padding:16px;font:15px/1.55 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#1f2328;overflow-wrap:anywhere}
 img{max-width:100%;height:auto}a{color:#1a56db}</style></head><body>${html}</body></html>`;
 
@@ -12,7 +13,7 @@ img{max-width:100%;height:auto}a{color:#1a56db}</style></head><body>${html}</bod
  * can run and links don't open, so neither an email's design nor something
  * hidden in an imported list can touch the app.
  */
-export function EmailBody({ html, title, className }: { html: string; title: string; className?: string }) {
+export function EmailBody({ html, title, className, fonts = false }: { html: string; title: string; className?: string; /** Fetch its web fonts: for emails written here, not for ones you got. */ fonts?: boolean }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(120);
   const watcher = useRef<ResizeObserver>();
@@ -37,7 +38,7 @@ export function EmailBody({ html, title, className }: { html: string; title: str
       title={title}
       // Same-origin only so its height can be measured; without allow-scripts nothing in it can run.
       sandbox="allow-same-origin"
-      srcDoc={page(html)}
+      srcDoc={page(html, fonts ? fontsIn(html) : [])}
       onLoad={fit}
       style={{ height }}
       className={cn('block w-full border-0 bg-white', className)}
@@ -65,7 +66,7 @@ export function EmailPreview({ subject, html, to, from, note }: EmailPreviewProp
           {from && <>From {from}<br /></>}To {to}
         </p>
       </header>
-      {hasText(html) ? <EmailBody html={html} title={`Email to ${to}`} /> : <p className="p-4 text-sm text-muted-foreground">No message</p>}
+      {hasText(html) ? <EmailBody fonts html={html} title={`Email to ${to}`} /> : <p className="p-4 text-sm text-muted-foreground">No message</p>}
     </article>
   );
 }

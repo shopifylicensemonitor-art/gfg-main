@@ -43,7 +43,19 @@ export interface Account {
   min_gap_seconds?: number;
   max_gap_seconds?: number;
   next_send_at?: string | null;
+  /** Other addresses Gmail verified for it. null: not looked up yet. */
+  aliases?: MailboxAlias[] | null;
+  /** The address emails go out from. */
+  send_as?: string;
+  /** Where answers go, when that isn't the address they came from. */
+  reply_to?: string | null;
+  /** The regular check: when, and what was wrong. */
+  checked_at?: string | null;
+  check_problem?: MailboxProblem | null;
 }
+
+export type MailboxProblem = 'signin' | 'connection' | 'alias';
+export interface MailboxAlias { email: string; name?: string }
 
 export interface Contact {
   id: number;
@@ -86,7 +98,9 @@ export interface DashboardSender {
   /** Emails queued on this mailbox in campaigns that are sending. */
   waiting: number;
   /** What stops it from sending, from its latest attempt. */
-  problem: 'signin' | 'limit' | 'connection' | null;
+  problem: 'limit' | MailboxProblem | null;
+  /** The address that is gone from Gmail, when that's the problem. */
+  send_as?: string | null;
 }
 
 export interface DashboardCampaign {
@@ -620,6 +634,9 @@ export const api = {
     method: 'PUT',
     body: JSON.stringify(data)
   }),
+  checkMailbox: (id: number) => apiFetch<{ checked_at: string; problem: MailboxProblem | null }>(`/api/accounts/${id}/check`, { method: 'POST' }),
+  refreshAliases: (id: number) => apiFetch<{ aliases: MailboxAlias[] }>(`/api/accounts/${id}/addresses/refresh`, { method: 'POST' }),
+  updateAddresses: (id: number, data: { send_as: string; reply_to: string }) => apiFetch<{ success: boolean }>(`/api/accounts/${id}/addresses`, { method: 'PUT', body: JSON.stringify(data) }),
   updateDisplayName: (id: number, displayName: string) => apiFetch<{ success: boolean }>(`/api/accounts/${id}/display-name`, {
     method: 'PUT',
     body: JSON.stringify({ display_name: displayName })
@@ -736,6 +753,7 @@ export const api = {
   /** A portion of a list; `last` says where to go on from. */
   verifyContactList: (listName: string, what: { after?: number; only?: 'unchecked'; ids?: number[] } = {}) =>
     apiFetch<{ summary: { total: number; valid: number; risky: number; invalid: number }; last: number | null }>(`/api/contacts/${encodeURIComponent(listName)}/verify`, { method: 'POST', body: JSON.stringify(what) }),
+  correctContact: (listName: string, id: number, email: string) => apiFetch<{ success: boolean; email: string }>(`/api/contacts/${encodeURIComponent(listName)}/correct`, { method: 'POST', body: JSON.stringify({ id, email }) }),
   removeContacts: (listName: string, who: { ids: number[] } | { status: 'invalid' }) => apiFetch<{ success: boolean; removed: number }>(`/api/contacts/${encodeURIComponent(listName)}/remove`, {
     method: 'POST',
     body: JSON.stringify(who)

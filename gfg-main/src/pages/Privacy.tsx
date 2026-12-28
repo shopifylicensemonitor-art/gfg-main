@@ -31,8 +31,8 @@ const SECTIONS = [
       <Facts
         items={[
           { name: 'Your account', text: 'Your name, email address and profile picture from Google. For each device you sign in on: its browser, IP address and when you used it. A history of sign-ins and important changes.' },
-          { name: 'Mailboxes', text: 'The address, your sending limits, and what it takes to send from it: keys from Google, or your mail server’s address, username and password.' },
-          { name: 'Contacts', text: 'The addresses and columns you import, whether an address looks valid, and who has unsubscribed.' },
+          { name: 'Mailboxes', text: 'The address, your sending limits, the other addresses Gmail lets you send from, whether it still works, and what it takes to send from it: keys from Google, or your mail server’s address, username and password.' },
+          { name: 'Contacts', text: 'The addresses and columns you import, whether an address looks valid or an email to it came back, and who has unsubscribed.' },
           { name: 'Emails', text: 'Your templates, campaigns and follow-ups, and every email sent: to whom, from which mailbox, when, its text, and whether it failed.' },
           { name: 'Replies', text: <>Who wrote it, the subject, the text, the time and what you answered here. <Link to={{ hash: 'google' }}>Your Google account</Link> explains which messages we keep.</> },
           { name: 'Opens and clicks', text: 'How often a campaign email was opened and its links were clicked. Those emails contain a tiny hidden image, and their links pass through our server. We only count: we don’t keep the reader’s location or device.' },
@@ -59,7 +59,9 @@ const SECTIONS = [
                   Finds replies, so follow-ups stop and you can read them in Peak Xender. About every five minutes, and when you press Check now in the Inbox, we open the
                   unread messages in your inbox and spam folder to see who sent them. We also check which messages from the last 30 days answer an email you sent here, and open
                   those even if you’ve already read them. We save the answers, and messages from your contacts and from people you’ve emailed here. We skip the rest and never
-                  save them. Google calls this <code>gmail.readonly</code>.
+                  save them. When an email you sent here comes back because the address doesn’t exist, we remember that address, so you don’t email it again. With the same
+                  permission we check every few hours that the mailbox still works, and see which other addresses you verified in Gmail under “Send mail as”, with their
+                  names, so you can send from them. Google calls this <code>gmail.readonly</code>.
                 </>
               ),
             },
@@ -98,7 +100,7 @@ const SECTIONS = [
         <p>These services do part of the work, and get only what they need for it:</p>
         <Facts
           items={[
-            { name: 'Google', text: 'Sends and reads email for Gmail mailboxes, and signs you in. Our pages also load their fonts from Google, which shows Google your IP address.' },
+            { name: 'Google', text: 'Sends and reads email for Gmail mailboxes, and signs you in. Our pages also load their fonts from Google, which shows Google your IP address. If you choose a web font for an email, some mail apps load it from Google in the same way.' },
             { name: 'Your mail server', text: 'Sends your emails, if you connect a mailbox with its SMTP details.' },
             { name: 'Netlify, Supabase', text: 'Run our website and store our database.' },
             {
@@ -182,7 +184,7 @@ export default function Privacy() {
       <ReadingPage
         title="Privacy Policy"
         intro="What Peak Xender keeps about you, what it’s used for, who else handles it, and how to delete it."
-        updated="23 December 2026"
+        updated="28 December 2026"
         sections={SECTIONS}
       />
     </>

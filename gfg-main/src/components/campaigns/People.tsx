@@ -65,7 +65,7 @@ function SentEmailRow({ email, open, onToggle }: { email: SentEmail; open: boole
       {open && (
         <div className="border-t border-border">
           <p className="px-4 py-2 text-sm font-medium text-foreground">{email.subject}</p>
-          <EmailBody html={email.body_html} title={emailName(email.step)} />
+          <EmailBody fonts html={email.body_html} title={emailName(email.step)} />
         </div>
       )}
     </div>

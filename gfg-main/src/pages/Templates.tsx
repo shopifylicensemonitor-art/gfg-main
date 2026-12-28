@@ -134,7 +134,7 @@ export default function Templates({ requirePin }: TemplatesProps) {
       </div>
 
       <Sheet open={Boolean(open)} onOpenChange={(o) => { if (!o) setOpenId(null); }} title={open?.name || ''} description={open ? `Subject: ${open.subject || 'none'}` : undefined} footer={open && <Button onClick={() => edit(open)}><Pencil /> Edit</Button>}>
-        {open && <EmailBody html={open.body_html} title={open.name} />}
+        {open && <EmailBody fonts html={open.body_html} title={open.name} />}
       </Sheet>
       <ConfirmSheet
         open={asking}

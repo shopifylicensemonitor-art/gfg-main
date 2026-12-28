@@ -425,11 +425,18 @@ test('you can see where each person is, search them, and read what they got', as
   assert.deepEqual([listed.people, listed.reached, listed.sent, listed.replied, listed.failed, listed.waiting, listed.follow_ups], [5, 4, 5, 1, 1, 1, 1]);
 
   const log = (await call(ann, 'GET', `/api/campaigns/${id}/activity`)).body;
-  const refused = log.find((l) => l.status === 'retry');
-  assert.match(refused.reason, /^This address doesn’t exist\.$/);
-  assert.ok(Date.parse(refused.retry_at) > Date.now());
+  assert.match(log.find((l) => l.status === 'failed').reason, /^This address doesn’t exist\.$/);
   const older = (await call(ann, 'GET', `/api/campaigns/${id}/activity?before=${log[1].id}&limit=2`)).body;
   assert.deepEqual(older.map((l) => l.id), log.slice(2, 4).map((l) => l.id));
+});
+
+test('an email the other side can’t take yet is tried again, and the log says when', async () => {
+  const ann = await owner(['busy@lead.example']);
+  const id = await create(ann);
+  await launch(ann, id);
+  await laterOn(id);
+  const [refused] = (await call(ann, 'GET', `/api/campaigns/${id}/activity`)).body.filter((l) => l.status === 'retry');
+  assert.ok(Date.parse(refused.retry_at) > Date.now());
 });
 
 test('it says when a campaign sends next, or why it can’t', async () => {

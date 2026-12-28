@@ -7,6 +7,9 @@
  *   GET    /api/accounts/callback  → Handle OAuth callback
  *   DELETE /api/accounts/:id       → Remove an account
  *   POST   /api/accounts/:id/test  → Send a test email
+ *   POST   /api/accounts/:id/check → See if it still works
+ *   POST   /api/accounts/:id/addresses/refresh → Ask Gmail which addresses it may send from
+ *   PUT    /api/accounts/:id/addresses → { send_as, reply_to }
  */
 
 const express = require('express');
@@ -29,7 +32,9 @@ const { loadLimits } = require('../lib/limits');
 const { recordEvent } = require('../lib/events');
 const { encrypt, decrypt } = require('../lib/secrets');
 const { htmlToText } = require('../lib/plainText');
+const { withFonts } = require('../lib/emailFonts');
 const { gmailResultPage } = require('../lib/simplePage');
+const { aliasesOf, ownsAddress, senderOf, refreshAliases, adoptGmailSetup, checkMailbox } = require('../lib/mailbox');
 
 // Every /:id route below works only on a mailbox the signed-in user owns.
 router.param('id', requireOwned('accounts', { notFound: 'Account not found.' }));
@@ -150,18 +155,25 @@ async function ensureFreshToken(account) {
 
     return newAccessToken;
   } catch (err) {
-    if (accessToken) {
-      return accessToken;
-    }
+    // Google may be out of reach for a moment. An expired key would only hide why.
+    if (accessToken && (!expiry || now < expiry)) return accessToken;
     throw err;
   }
 }
 
 
 /**
- * Create a Nodemailer transport from an SMTP account row.
+ * Create a Nodemailer transport from an SMTP account row. fresh: a connection of
+ * its own that gives up soon, for seeing whether the mailbox still works.
  */
-function createSmtpTransport(account) {
+function createSmtpTransport(account, { fresh = false } = {}) {
+  if (fresh) {
+    const { port, secure } = resolveSmtpSecurity(account.smtp_port, account.smtp_secure);
+    return nodemailer.createTransport({
+      host: account.smtp_host, port, secure, auth: { user: account.smtp_user, pass: mailboxSecret(account, 'smtp_pass') },
+      connectionTimeout: 8000, greetingTimeout: 8000, socketTimeout: 8000,
+    });
+  }
   // If account object has an id, cache the transport to reuse connections
   try {
     const key = account && account.id ? String(account.id) : null;
@@ -208,7 +220,8 @@ router.get('/', async (req, res) => {
       SELECT id, email, status, daily_sent, daily_limit, last_reset, display_name,
              type, smtp_host, smtp_port, smtp_secure, created_at,
              ramp_enabled, ramp_start, ramp_days, ramp_started_at,
-             min_gap_seconds, max_gap_seconds, next_send_at
+             min_gap_seconds, max_gap_seconds, next_send_at,
+             aliases, send_as, reply_to, checked_at, check_problem
       FROM accounts
       WHERE user_id = ?
       ORDER BY id
@@ -218,6 +231,8 @@ router.get('/', async (req, res) => {
       const gap = gapBounds(a);
       return {
         ...a,
+        aliases: a.aliases ? aliasesOf(a) : null, // null: not looked up yet
+        send_as: senderOf(a).email,
         today_limit: p.todayLimit,
         ramp_day: p.rampDay,
         ramp_days: p.rampDays,
@@ -294,15 +309,18 @@ router.get('/callback', async (req, res) => {
             refresh_token = COALESCE(?, refresh_token),
             token_expiry  = ?,
             status        = 'active',
-            type          = 'oauth'
+            type          = 'oauth',
+            check_problem = NULL, check_failures = 0, checked_at = ?
         WHERE id = ? AND user_id = ?
-      `).run(encrypt(tokens.access_token), encrypt(tokens.refresh_token), tokens.expiry_date, existing.id, userId);
+      `).run(encrypt(tokens.access_token), encrypt(tokens.refresh_token), tokens.expiry_date, new Date().toISOString(), existing.id, userId);
     } else {
       await db.prepare(`
-        INSERT INTO accounts (email, access_token, refresh_token, token_expiry, type, user_id)
-        VALUES (?, ?, ?, ?, 'oauth', ?)
-      `).run(email, encrypt(tokens.access_token), encrypt(tokens.refresh_token), tokens.expiry_date, userId);
+        INSERT INTO accounts (email, access_token, refresh_token, token_expiry, type, user_id, checked_at)
+        VALUES (?, ?, ?, ?, 'oauth', ?, ?)
+      `).run(email, encrypt(tokens.access_token), encrypt(tokens.refresh_token), tokens.expiry_date, userId, new Date().toISOString());
     }
+    const { id } = await db.prepare('SELECT id FROM accounts WHERE email = ? AND user_id = ?').get(email, userId);
+    await adoptGmailSetup(db, id, google.gmail({ version: 'v1', auth: oauth2 }), { isNew: !existing });
     await recordEvent(db, userId, existing ? 'mailbox.reconnected' : 'mailbox.connected', email);
 
     res.send(gmailResultPage({ result: 'connected', email }));
@@ -352,14 +370,15 @@ router.post('/smtp', async (req, res) => {
       await db.prepare(`
         UPDATE accounts
         SET type = 'smtp', smtp_host = ?, smtp_port = ?, smtp_user = ?, smtp_pass = ?,
-            smtp_secure = ?, display_name = COALESCE(?, display_name), status = 'active'
+            smtp_secure = ?, display_name = COALESCE(?, display_name), status = 'active',
+            check_problem = NULL, check_failures = 0, checked_at = ?
         WHERE id = ? AND user_id = ?
-      `).run(host, security.port, user, encrypt(pass), security.secure ? 1 : 0, display_name || '', existing.id, userId);
+      `).run(host, security.port, user, encrypt(pass), security.secure ? 1 : 0, display_name || '', new Date().toISOString(), existing.id, userId);
     } else {
       await db.prepare(`
-        INSERT INTO accounts (email, type, smtp_host, smtp_port, smtp_user, smtp_pass, smtp_secure, display_name, user_id)
-        VALUES (?, 'smtp', ?, ?, ?, ?, ?, ?, ?)
-      `).run(email, host, security.port, user, encrypt(pass), security.secure ? 1 : 0, display_name || '', userId);
+        INSERT INTO accounts (email, type, smtp_host, smtp_port, smtp_user, smtp_pass, smtp_secure, display_name, user_id, checked_at)
+        VALUES (?, 'smtp', ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(email, host, security.port, user, encrypt(pass), security.secure ? 1 : 0, display_name || '', userId, new Date().toISOString());
     }
     transportCache.delete(String(existing ? existing.id : ''));
     await recordEvent(db, userId, existing ? 'mailbox.reconnected' : 'mailbox.connected', email);
@@ -464,6 +483,51 @@ router.put('/:id/display-name', async (req, res) => {
   }
 });
 
+/** See whether it still works, now. */
+router.post('/:id/check', async (req, res) => {
+  try {
+    const db = await getDb();
+    const account = await db.prepare('SELECT * FROM accounts WHERE id = ? AND user_id = ?').get(req.params.id, ownerId(req));
+    const { checked_at, problem, failures } = await checkMailbox(db, account);
+    // Someone is waiting for the answer, so one failed connection is worth saying.
+    res.json({ checked_at, problem: problem || (failures ? 'connection' : null) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/** The addresses Gmail lets this mailbox send from. */
+router.post('/:id/addresses/refresh', async (req, res) => {
+  try {
+    const db = await getDb();
+    const account = await db.prepare('SELECT * FROM accounts WHERE id = ? AND user_id = ?').get(req.params.id, ownerId(req));
+    if (account.type === 'smtp') return res.json({ aliases: [] });
+    res.json({ aliases: await refreshAliases(db, account) });
+  } catch (err) {
+    res.status(502).json({ error: `Gmail didn’t list the addresses. ${explainSmtpError(err)}` });
+  }
+});
+
+/** Which of its addresses it sends from, and where answers go. Both only ever to addresses of your own. */
+router.put('/:id/addresses', async (req, res) => {
+  try {
+    const db = await getDb();
+    const userId = ownerId(req);
+    const boxes = await db.prepare('SELECT * FROM accounts WHERE user_id = ?').all(userId);
+    const account = boxes.find((a) => Number(a.id) === Number(req.params.id));
+    const wanted = (key) => String((req.body && req.body[key]) || '').trim().toLowerCase();
+    const sendAs = wanted('send_as');
+    const replyTo = wanted('reply_to');
+    if (sendAs && !ownsAddress(account, sendAs)) return res.status(400).json({ error: 'Gmail hasn’t verified that address for this mailbox. Add it in Gmail under “Send mail as” first.' });
+    if (replyTo && !boxes.some((a) => ownsAddress(a, replyTo))) return res.status(400).json({ error: 'Answers can only go to one of your own mailboxes or its addresses.' });
+    await db.prepare("UPDATE accounts SET send_as = ?, reply_to = ?, check_problem = CASE WHEN check_problem = 'alias' THEN NULL ELSE check_problem END WHERE id = ? AND user_id = ?")
+      .run(sendAs || null, replyTo || null, account.id, userId);
+    res.json({ success: true, send_as: sendAs || account.email, reply_to: replyTo || null });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 /** Send a test email from a specific account (supports both OAuth and SMTP). */
 router.post('/:id/test', async (req, res) => {
   const { to } = req.body;
@@ -474,27 +538,7 @@ router.post('/:id/test', async (req, res) => {
     const account = await db.prepare('SELECT * FROM accounts WHERE id = ? AND user_id = ?').get(req.params.id, ownerId(req));
     if (!account) return res.status(404).json({ error: 'Account not found.' });
 
-    if (account.type === 'smtp') {
-      // Send via Nodemailer SMTP
-      const transport = createSmtpTransport(account);
-      await transport.sendMail({
-        from: account.display_name
-          ? `"${account.display_name}" <${account.email}>`
-          : account.email,
-        to,
-        subject: 'Peak Xender Test',
-        html: '<p>This is a test email from Peak Xender via your custom SMTP server.</p>',
-      });
-    } else {
-      // Send via Gmail API (OAuth)
-      const accessToken = await ensureFreshToken(account);
-      const oauth2 = getOAuth2Client();
-      oauth2.setCredentials({ access_token: accessToken });
-
-      const gmail = google.gmail({ version: 'v1', auth: oauth2 });
-      const raw = makeRawEmail(account.email, to, 'Peak Xender Test', 'This is a test email from Peak Xender.');
-      await gmail.users.messages.send({ userId: 'me', requestBody: { raw } });
-    }
+    await sendViaAccount(account, { to, subject: 'Peak Xender Test', html: '<p>This is a test email from Peak Xender.</p>' });
 
     res.json({ success: true, message: `Test email sent to ${to}` });
   } catch (err) {
@@ -540,19 +584,16 @@ router.post('/send-direct', async (req, res) => {
   }
 });
 
-/** "Name" <email> when the account has a display name. */
-function formatFrom(account) {
-  const name = String(account.display_name || '').replace(/["\r\n]/g, '').trim();
-  return name ? `"${name}" <${account.email}>` : account.email;
-}
-
 /**
  * Send one email from an account, over SMTP or the Gmail API.
  * headers: extra headers such as In-Reply-To / References.
  * threadId: Gmail thread to file the message in (Gmail API only).
+ * address: one of the mailbox's own addresses to send this one from.
  */
-async function sendViaAccount(account, { to, subject, html, headers = {}, threadId } = {}) {
-  const from = formatFrom(account);
+async function sendViaAccount(account, { to, subject, html: body, headers: extra = {}, threadId, address } = {}) {
+  const html = withFonts(body);
+  const { from, replyTo } = senderOf(account, address);
+  const headers = { ...(replyTo && { 'Reply-To': replyTo }), ...extra };
   if (account.type === 'smtp') {
     const transport = createSmtpTransport(account);
     await transport.sendMail({ from, to, subject, html, text: htmlToText(html), headers });
@@ -578,7 +619,7 @@ function makeRawEmail(from, to, subject, html, extraHeaders = {}, text = htmlToT
 
   const boundary = `peakx-${crypto.randomUUID()}`;
   const headerLines = [
-    `From: ${from}`,
+    `From: ${from.replace(/^"([^"]*)"/, (quoted, name) => (/[^\x00-\x7F]/.test(name) ? `=?UTF-8?B?${Buffer.from(name, 'utf-8').toString('base64')}?=` : quoted))}`,
     `To: ${to}`,
     `Subject: ${cleanSubject}`,
     'MIME-Version: 1.0',

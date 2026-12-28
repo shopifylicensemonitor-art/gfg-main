@@ -184,12 +184,12 @@ test('the mailbox that has been free longest goes first', async () => {
 });
 
 test('an email that fails does not change the mailbox’s daily count', async () => {
-  const tryAgain = await customerWith({ mailbox: { daily_sent: 5 }, emails: { to: 'nobody' } });
+  const tryAgain = await customerWith({ mailbox: { daily_sent: 5 }, emails: { to: 'busy' } });
   await processNextItem();
   assert.deepEqual(await emailsOf(tryAgain.campaignId), { pending: 1 }, 'it is tried again later');
   assert.equal((await mailboxRow(tryAgain.mailboxId)).daily_sent, 5);
 
-  const forGood = await customerWith({ mailbox: { daily_sent: 5 }, emails: { to: 'nobody', retries: 3 } });
+  const forGood = await customerWith({ mailbox: { daily_sent: 5 }, emails: { to: 'busy', retries: 3 } });
   await processNextItem();
   assert.deepEqual(await emailsOf(forGood.campaignId), { failed: 1 });
   assert.equal((await mailboxRow(forGood.mailboxId)).daily_sent, 5);

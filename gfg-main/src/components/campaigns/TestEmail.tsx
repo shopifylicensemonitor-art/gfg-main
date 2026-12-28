@@ -84,7 +84,7 @@ export function TestEmail({ open, onOpenChange, title, subject, html, note, sett
           <div>
             <label htmlFor={`${id}-from`} className="text-sm font-medium text-foreground">Send the test from</label>
             <Select id={`${id}-from`} className="mt-1.5" value={mailbox.id} onChange={(e) => setFrom(Number(e.target.value))}>
-              {mailboxes.map((m) => <option key={m.id} value={m.id}>{m.email}</option>)}
+              {mailboxes.map((m) => <option key={m.id} value={m.id}>{m.send_as || m.email}</option>)}
             </Select>
           </div>
         )}

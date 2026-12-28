@@ -20,6 +20,7 @@ const KEYS = new Set([
   'theme',              // dark | light | system
   'accent',             // the main colour, as #rrggbb
   'eye_care',           // true: warmer, softer colours
+  'email_fonts',        // your own fonts for emails: [{ name, kind }]
   'goal_alarm',         // Goal & Alarm settings
   'targets',            // daily / weekly targets
   'chart_type',         // chart style on the Dashboard

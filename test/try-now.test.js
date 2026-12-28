@@ -71,7 +71,10 @@ test('it says why when the email could not go out', async () => {
   const r = await tryNow(refused);
   assert.deepEqual([r.sent, r.failed], [0, 1]);
   assert.match(r.send_error, /^This address doesn’t exist\.$/);
-  assert.equal(await statusOf(refused), 'pending', 'it is tried again later');
+  assert.equal(await statusOf(refused), 'failed', 'an address that doesn’t exist isn’t tried again');
+  const busy = await campaignWith('busy', 'busy@lead.example');
+  await tryNow(busy);
+  assert.equal(await statusOf(busy), 'pending', 'it is tried again later');
 
   // A mail server that isn't there (a port that was just closed).
   const gone = await pretendMailServer();

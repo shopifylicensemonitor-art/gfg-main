@@ -31,22 +31,26 @@ function Sent({ email }: { email: ContactHistory['sends'][number] }) {
       {open && (
         <div className="space-y-2 px-4 pb-4">
           {email.error && <p className="break-words text-sm text-destructive">{email.error}</p>}
-          {email.body ? <EmailBody html={email.body} title={`Email: ${email.subject || 'No subject'}`} /> : <p className="text-sm text-muted-foreground">The text is written when it goes out.</p>}
+          {email.body ? <EmailBody fonts html={email.body} title={`Email: ${email.subject || 'No subject'}`} /> : <p className="text-sm text-muted-foreground">The text is written when it goes out.</p>}
         </div>
       )}
     </div>
   );
 }
 
+/** The address the check thinks was meant. */
+const meant = (reason: string | null) => /Did you mean (\S+@\S+)\?/.exec(reason || '')?.[1];
+
 interface PersonSheetProps {
   person: ContactPerson | null;
+  onCorrect: (person: ContactPerson, email: string) => void;
   onClose: () => void;
   onRemove: (person: ContactPerson) => void;
   onBlock: (person: ContactPerson) => void;
 }
 
 /** Someone on a list: what you know about them, what you sent and what they answered. */
-export function PersonSheet({ person, onClose, onRemove, onBlock }: PersonSheetProps) {
+export function PersonSheet({ person, onClose, onCorrect, onRemove, onBlock }: PersonSheetProps) {
   const [history, setHistory] = useState<ContactHistory | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Stays while the sheet slides away.
@@ -63,6 +67,7 @@ export function PersonSheet({ person, onClose, onRemove, onBlock }: PersonSheetP
 
   if (!shown) return null;
   const fields = Object.entries(shown.fields).map(([k, v]) => [k, String(v ?? '').trim()]).filter(([, v]) => v);
+  const better = meant(shown.verify_reason);
   const site = websiteOf({ email: shown.email, fields: Object.fromEntries(fields), ok: true });
 
   return (
@@ -80,7 +85,8 @@ export function PersonSheet({ person, onClose, onRemove, onBlock }: PersonSheetP
       <div className="space-y-6">
         <div className="space-y-2">
           <PersonPill person={shown} />
-          {shown.verify_reason && <p className="text-sm text-muted-foreground">{shown.verify_reason.replace(/; /g, '. ')}.</p>}
+          {shown.verify_reason && <p className="text-sm text-muted-foreground">{`${shown.verify_reason.replace(/; /g, '. ')}.`.replace('?.', '?')}</p>}
+          {better && <Button size="sm" variant="outline" className="h-auto min-h-11 whitespace-normal py-2 [overflow-wrap:anywhere] lg:min-h-9" onClick={() => onCorrect(shown, better)}>Change to {better}</Button>}
           {shown.do_not_contact && <p className="text-sm text-muted-foreground">Campaigns skip them, because they’re on your Do not contact list.</p>}
         </div>
 

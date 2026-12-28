@@ -34,7 +34,9 @@ function mailboxItem(s: DashboardSender): AttentionItem | null {
     case 'signin':
       return s.type === 'smtp'
         ? item('bad', `${s.email} can’t sign in`, 'Its mail server refused the password. Enter it again.', { label: 'Update password', to: '/accounts' })
-        : item('bad', `${s.email} is disconnected`, 'Google no longer lets Peak Xender send from it.', { label: 'Reconnect', to: '/accounts' });
+        : item('bad', `${s.email} is disconnected`, s.waiting ? `Google no longer lets Peak Xender send from it. ${emails(s.waiting)} will go out once you reconnect it.` : 'Google no longer lets Peak Xender send from it.', { label: 'Reconnect', to: '/accounts' });
+    case 'alias':
+      return item('warn', `${s.email} can’t send from ${s.send_as || 'the address you chose'}`, 'That address is gone from Gmail, so emails go out from the mailbox itself. Add it in Gmail again or choose another.', { label: 'Choose address', to: '/accounts' });
     case 'connection':
       return item('bad', `${s.email} can’t reach its mail server`, 'Check the server address and port.', { label: 'Check settings', to: '/accounts' });
     case 'limit':

@@ -4,15 +4,20 @@ import { api, type Account } from '../api';
 import { AppShell } from '@/components/AppShell';
 import { SEO } from '@/components/SEO';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { toast } from '@/hooks/use-toast';
-import { Mail, Plus, Trash2, RefreshCw, Play, Pause, User, AlertTriangle, Info, Server, Gauge } from 'lucide-react';
+import { EmptyState } from '@/components/ui/empty-state';
+import { ListGroup, MoreMenu, type RowAction } from '@/components/ui/list-row';
+import { SkeletonRows } from '@/components/ui/skeleton';
+import { StatusPill } from '@/components/ui/status-pill';
+import { UsageBar } from '@/components/ui/usage-bar';
+import { showError, toast } from '@/hooks/use-toast';
+import { AtSign, Gauge, Mail, Pause, Play, RefreshCw, Server, ShieldCheck, Trash2 } from 'lucide-react';
+import { MailboxSheet } from '@/components/MailboxSheet';
 import { SendingPaceSheet } from '@/components/SendingPaceSheet';
 import { SmtpSheet } from '@/components/SmtpSheet';
 import { openGoogleWindow } from '@/lib/googleWindow';
-import { Input } from '@/components/ui/input';
 import { ConfirmSheet, type ConfirmSheetProps } from '@/components/ui/confirm-sheet';
-import { PageHeading, StatCard } from '@/components/PageHeader';
+import { PageHeader } from '@/components/PageHeader';
+import { timeAgo } from '@/lib/time';
 
 interface AccountsProps {
   requirePin?: (label: string, action: () => void) => void;
@@ -32,16 +37,29 @@ function formatGap(seconds?: number): string {
   return s >= 60 ? `${Math.round((s / 60) * 10) / 10} min` : `${s} s`;
 }
 
+const limitOf = (a: Account) => a.today_limit ?? a.daily_limit ?? 450;
+
+/** What the regular check found, and the way out of it. */
+function problemOf(a: Account): { pill: string; text: string; action: string; stops: boolean } | null {
+  if (a.check_problem === 'signin') return a.type === 'smtp'
+    ? { pill: 'Can’t sign in', text: 'Your mail server no longer accepts the password. Connect it again with the new one. Its emails wait until then.', action: 'Reconnect', stops: true }
+    : { pill: 'Can’t sign in', text: 'Google no longer lets Peak Xender use this mailbox. Its emails wait until you connect it again.', action: 'Reconnect', stops: true };
+  if (a.check_problem === 'connection') return { pill: 'No connection', text: 'The last checks couldn’t reach this mailbox. It’s tried again by itself.', action: 'Check now', stops: false };
+  if (a.check_problem === 'alias') return { pill: 'Check address', text: 'The address you chose to send from is gone from Gmail, so emails go out from the mailbox itself.', action: 'Choose address', stops: false };
+  return null;
+}
+
 export default function Accounts({ requirePin }: AccountsProps) {
   const [question, setQuestion] = useState<Omit<ConfirmSheetProps, 'open' | 'onOpenChange'> | null>(null);
   const [params, setParams] = useSearchParams();
   /** Google's page is open: reload the list when we're back. */
   const atGoogle = useRef(false);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState<boolean>(false);
-  const [editingName, setEditingName] = useState<Record<number, string>>({});
   const [pacingAccount, setPacingAccount] = useState<Account | null>(null);
-  const [savingNameId, setSavingNameId] = useState<number | null>(null);
+  const [addressing, setAddressing] = useState<Account | null>(null);
+  const [checking, setChecking] = useState<number | null>(null);
 
   const [showSmtp, setShowSmtp] = useState(false);
   // null = unknown yet; false = server has no Google OAuth keys
@@ -51,11 +69,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
     try {
       const data = await api.getAccounts();
       setAccounts(data);
-      const names: Record<number, string> = {};
-      data.forEach(a => {
-        names[a.id] = a.display_name || '';
-      });
-      setEditingName(names);
+      setLoaded(true);
     } catch (e: any) {
       toast({
         variant: 'destructive',
@@ -209,229 +223,106 @@ export default function Accounts({ requirePin }: AccountsProps) {
     }
   };
 
-  const handleSaveName = async (id: number) => {
+  const handleCheck = async (acct: Account) => {
+    setChecking(acct.id);
     try {
-      setSavingNameId(id);
-      await api.updateDisplayName(id, editingName[id] || '');
-      toast({
-        title: 'Display name updated',
-        description: `Emails will now show as "${editingName[id]}".`
-      });
-      loadAccounts();
-    } catch (e: any) {
-      toast({
-        variant: 'destructive',
-        title: 'Error saving display name',
-        description: e.message
-      });
-    } finally {
-      setSavingNameId(null);
+      const { problem } = await api.checkMailbox(acct.id);
+      if (!problem) toast({ title: 'It works', description: `${acct.email} is connected.` });
+      await loadAccounts();
+    } catch (e) {
+      showError(e);
     }
+    setChecking(null);
   };
 
-  const getInitials = (email: string) => {
-    const username = email.split('@')[0];
-    const parts = username.split(/[._-]/);
-    return parts.map(p => p[0]?.toUpperCase() || '').join('').slice(0, 2) || email.slice(0, 2).toUpperCase();
-  };
-
-  const activeCount = accounts.filter(a => a.status === 'active').length;
-  const pausedCount = accounts.filter(a => a.status === 'paused').length;
-  const totalSentToday = accounts.reduce((sum, a) => sum + (a.daily_sent || 0), 0);
+  const active = accounts.filter((a) => a.status === 'active');
+  const sentToday = accounts.reduce((sum, a) => sum + (a.daily_sent || 0), 0);
+  const allowed = active.reduce((n, a) => n + limitOf(a), 0);
 
   return (
     <AppShell>
       <SEO
-        title="Manage Senders - Peak Xender"
-        description="Connect and configure rotating Gmail and SMTP accounts with automated daily caps and name personalization."
+        title="Sender Accounts"
+        description="Your mailboxes, their addresses, limits and pace."
         noindex={true}
       />
       <div className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <PageHeading description="Connect Gmail or SMTP mailboxes and set each one's daily limit and pace." />
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                onClick={handleConnect}
-                disabled={loading}
-              >
-                <Mail className="h-4 w-4" />
-                <span>Connect Gmail</span>
-              </Button>
-              <Button
-                onClick={handleConnectSmtp}
-                disabled={loading}
-                variant="outline"
-              >
-                <Server className="h-4 w-4" />
-                <span>Connect SMTP</span>
-              </Button>
-            </div>
-          </div>
+        <PageHeader
+          description={accounts.length > 0
+            ? `${sentToday.toLocaleString()} of ${allowed.toLocaleString()} emails sent today. Campaigns take turns across your active mailboxes.`
+            : 'The mailboxes your emails go out from.'}
+          actions={(
+            <>
+              <Button onClick={handleConnect} disabled={loading}><Mail className="h-4 w-4" />Connect Gmail</Button>
+              <Button onClick={handleConnectSmtp} disabled={loading} variant="outline"><Server className="h-4 w-4" />Connect SMTP</Button>
+            </>
+          )}
+        />
 
-          {/* Totals */}
-          <div className="grid grid-cols-3 gap-3">
-            <StatCard label="Mailboxes" value={accounts.length} icon={Mail} />
-            <StatCard label="Sending" value={activeCount} hint={accounts.length - activeCount ? `${accounts.length - activeCount} paused` : 'All active'} icon={Play} tone="good" />
-            <StatCard
-              label="Sent today"
-              value={totalSentToday}
-              hint={`of ${accounts.filter(a => a.status === 'active').reduce((n, a) => n + (a.today_limit ?? a.daily_limit ?? 450), 0)} allowed`}
-              icon={Gauge}
-            />
-          </div>
-
-          {/* Info Banner */}
-          <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4 flex gap-3 text-xs text-foreground leading-relaxed shadow-sm">
-            <Info className="h-5 w-5 shrink-0 text-link mt-0.5" />
-            <div className="space-y-1.5">
-              <p className="font-bold">How sending is shared</p>
-              <p>
-                Campaign emails take turns across all <strong>active</strong> mailboxes. Each mailbox follows its own pace:
-                a gradual ramp-up while it is new, a random gap between emails, and its daily limit
-                (Gmail allows about 500 a day; Google Workspace about 2,000). Use <strong>Pace</strong> on a mailbox to change these.
-              </p>
-            </div>
-          </div>
-
-          {/* Connected Senders List */}
-          <Card className="rounded-xl border-0 bg-card shadow-none">
-            <CardHeader className="border-b border-border/10 pb-4">
-              <CardTitle className="text-base font-bold text-foreground">Connected Senders ({accounts.length})</CardTitle>
-              <CardDescription className="text-xs">The name people see, and how fast each mailbox sends.</CardDescription>
-            </CardHeader>
-            <CardContent className="p-0 divide-y divide-border/10">
-              {accounts.length === 0 ? (
-                <div className="text-center p-12 text-muted-foreground text-xs space-y-2">
-                  <Mail className="h-8 w-8 mx-auto opacity-30 text-muted-foreground" />
-                  <p>No connected Gmail senders. Press Connect Gmail to add your first mailbox.</p>
-                </div>
-              ) : (
-                accounts.map(acct => (
-                  <div key={acct.id} className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 transition-colors hover:bg-muted/10">
-                    
-                    {/* Left: Account Details */}
-                    <div className="flex items-start gap-4">
-                      <div className={`h-11 w-11 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 border shadow-inner ${
-                        acct.status === 'paused' 
-                          ? 'bg-destructive/10 text-destructive border-destructive/20' 
-                          : 'bg-primary/10 text-primary border-primary/20'
-                      }`}>
-                        {getInitials(acct.email)}
+        {!loaded ? <SkeletonRows rows={3} /> : accounts.length === 0 ? (
+          <EmptyState icon={Mail} title="No mailbox yet" description="Connect the Gmail you send from. For another provider, use its SMTP details." action={<Button onClick={handleConnect} disabled={loading}>Connect Gmail</Button>} />
+        ) : (
+          <ul className="space-y-4">
+            {accounts.map((acct) => {
+              const paused = acct.status !== 'active';
+              const trouble = problemOf(acct);
+              const from = acct.send_as || acct.email;
+              const status = <StatusPill status={paused ? 'paused' : trouble ? (trouble.stops ? 'failed' : 'risky') : 'active'} label={paused ? undefined : trouble?.pill} />;
+              const actions: RowAction[] = [
+                { label: 'Check now', icon: ShieldCheck, onSelect: () => handleCheck(acct) },
+                { label: 'Reset today’s count', icon: RefreshCw, onSelect: () => handleReset(acct.id, acct.email) },
+                { label: 'Disconnect', icon: Trash2, destructive: true, onSelect: () => handleDelete(acct.id, acct.email) },
+              ];
+              return (
+                <li key={acct.id}>
+                  <ListGroup>
+                    <div className="flex items-start gap-3 p-4 pr-2">
+                      <div className="min-w-0 flex-1">
+                        <h2 className="!text-base font-semibold text-foreground [overflow-wrap:anywhere]">{acct.email}</h2>
+                        <p className="mt-0.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                          {acct.display_name || from !== acct.email ? `Sends as ${[acct.display_name, from !== acct.email && from].filter(Boolean).join(', ')}` : acct.type === 'smtp' ? `Through ${acct.smtp_host}` : 'Gmail'}
+                        </p>
+                        <div className="mt-2 sm:hidden">{status}</div>
                       </div>
-                      <div className="space-y-1.5">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-xs sm:text-sm text-foreground">{acct.email}</span>
-                          <span className={`text-xs font-bold px-2 py-0.5 rounded-full border ${
-                            acct.type === 'smtp'
-                              ? 'bg-primary/10 text-link border-primary/20'
-                              : 'bg-warning/10 text-warning border-warning/20'
-                          }`}>
-                            {acct.type === 'smtp' ? 'SMTP' : 'GMAIL'}
-                          </span>
-                          <span className={`text-xs font-bold px-2 py-0.5 rounded-full border ${
-                            acct.status === 'active' 
-                              ? 'bg-success/10 text-success border-success/20' 
-                              : 'bg-destructive/10 text-destructive border-destructive/20'
-                          }`}>
-                            {acct.status.toUpperCase()}
-                          </span>
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                          {acct.daily_sent || 0} sent today 
-                          {acct.last_reset ? ` · Reset: ${new Date(acct.last_reset).toLocaleDateString()}` : ''}
-                          {acct.type === 'smtp' && ` · SMTP: ${acct.smtp_host}:${acct.smtp_port}`}
-                        </p>
-                        <p className="text-xs text-muted-foreground flex items-center gap-1">
-                          <Gauge className="h-3 w-3" />
-                          Today's limit {acct.today_limit ?? acct.daily_limit ?? 450}
-                          {acct.ramping && acct.ramp_day
-                            ? ` of ${acct.daily_limit} · ramp day ${acct.ramp_day} of ${acct.ramp_days}`
-                            : ''}
-                          {` · ${acct.min_gap_seconds === acct.max_gap_seconds ? formatGap(acct.min_gap_seconds) : `${formatGap(acct.min_gap_seconds)}–${formatGap(acct.max_gap_seconds)}`} between emails`}
-                        </p>
-                        
-                        {/* Display Name Input */}
-                        <div className="flex items-center gap-1.5">
-                          <User className="h-3.5 w-3.5 text-muted-foreground" />
-                          <input
-                            type="text"
-                            aria-label="Display name"
-                            placeholder="Set display name (e.g. Sales Team)"
-                            value={editingName[acct.id] || ''}
-                            onChange={e => setEditingName({ ...editingName, [acct.id]: e.target.value })}
-                            onKeyDown={e => e.key === 'Enter' && handleSaveName(acct.id)}
-                            className="h-11 w-full min-w-0 max-w-56 rounded-control border border-input bg-muted px-3 text-base focus:outline-none focus-visible:ring-2 focus-visible:ring-ring md:h-9 md:text-sm"
-                          />
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => handleSaveName(acct.id)}
-                            disabled={savingNameId === acct.id}
-                          >
-                            {savingNameId === acct.id ? 'Saving...' : 'Save'}
-                          </Button>
-                        </div>
-                        {acct.display_name && (
-                          <div className="break-words text-xs text-muted-foreground">
-                            Sends as {acct.display_name} &lt;{acct.email}&gt;
-                          </div>
-                        )}
+                      <div className="-mt-1.5 flex items-center gap-1">
+                        <div className="max-sm:hidden">{status}</div>
+                        <MoreMenu actions={actions} label={`More for ${acct.email}`} />
                       </div>
                     </div>
-
-                    {/* Right: Actions */}
-                    <div className="flex flex-wrap items-center gap-2 self-end md:self-center">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setPacingAccount(acct)}
-                      >
-                        <Gauge className="h-3.5 w-3.5" />
-                        <span>Pace</span>
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleToggleStatus(acct.id, acct.status)}
-                      >
-                        {acct.status === 'active' ? (
-                          <>
-                            <Pause className="h-3.5 w-3.5" />
-                            <span>Pause</span>
-                          </>
-                        ) : (
-                          <>
-                            <Play className="h-3.5 w-3.5" />
-                            <span>Resume</span>
-                          </>
-                        )}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleReset(acct.id, acct.email)}
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" />
-                        <span>Reset count</span>
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleDelete(acct.id, acct.email)}
-                        className="text-destructive hover:bg-destructive/10"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span>Disconnect</span>
+                    {trouble && (
+                      <div role="status" className="flex flex-col items-start gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                        <p className="text-sm text-foreground">{trouble.text}</p>
+                        <Button size="sm" className="shrink-0" disabled={loading || checking === acct.id} onClick={() => (acct.check_problem === 'alias' ? setAddressing(acct) : acct.check_problem === 'connection' ? handleCheck(acct) : acct.type === 'smtp' ? handleConnectSmtp() : handleConnect())}>{trouble.action}</Button>
+                      </div>
+                    )}
+                    <div className="space-y-2 p-4">
+                      <UsageBar label="Sent today" used={acct.daily_sent || 0} limit={limitOf(acct)} />
+                      <p className="text-sm text-muted-foreground">
+                        {[
+                          acct.ramping && acct.ramp_day ? `Warming up, day ${acct.ramp_day} of ${acct.ramp_days}` : null,
+                          `${acct.min_gap_seconds === acct.max_gap_seconds ? formatGap(acct.min_gap_seconds) : `${formatGap(acct.min_gap_seconds)} to ${formatGap(acct.max_gap_seconds)}`} between emails`,
+                          acct.reply_to ? `answers go to ${acct.reply_to}` : null,
+                        ].filter(Boolean).join(', ')}
+                      </p>
+                      <p className="text-sm text-muted-foreground">{checking === acct.id ? 'Checking the connection…' : acct.checked_at ? `Connection checked ${timeAgo(acct.checked_at)}` : 'Connection not checked yet'}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2 p-4">
+                      <Button size="sm" variant="outline" onClick={() => setAddressing(acct)}><AtSign className="h-4 w-4" />Name and addresses</Button>
+                      <Button size="sm" variant="outline" onClick={() => setPacingAccount(acct)}><Gauge className="h-4 w-4" />Pace</Button>
+                      <Button size="sm" variant="outline" onClick={() => handleToggleStatus(acct.id, acct.status)}>
+                        {paused ? <><Play className="h-4 w-4" />Resume</> : <><Pause className="h-4 w-4" />Pause</>}
                       </Button>
                     </div>
-
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
+                  </ListGroup>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {accounts.length > 0 && <p className="text-sm text-muted-foreground">Each mailbox is checked every few hours. If one stops working, its emails wait here until you reconnect it.</p>}
       </div>
 
+      <MailboxSheet account={addressing} accounts={accounts} onClose={() => setAddressing(null)} onSaved={loadAccounts} />
       <SendingPaceSheet account={pacingAccount} onClose={() => setPacingAccount(null)} onSaved={loadAccounts} />
 
       <SmtpSheet open={showSmtp} onOpenChange={setShowSmtp} onConnected={loadAccounts} />

@@ -15,7 +15,7 @@ export interface LivePreviewProps {
   html: string;
   people: SamplePerson[];
   /** The mailbox it comes from; {{brand}} is its name. */
-  sender?: { email: string; display_name: string };
+  sender?: { email: string; send_as?: string; display_name: string };
   note?: string;
 }
 
@@ -40,7 +40,7 @@ export function LivePreview({ subject, html, people, sender, note }: LivePreview
           <Button type="button" size="icon" variant="ghost" aria-label="Next person" onClick={() => setIndex((index + 1) % shown.length)}><ChevronRight /></Button>
         </div>
       </div>
-      <EmailPreview subject={fill(subject)} html={fill(html)} to={person.email} from={sender?.email} note={note} />
+      <EmailPreview subject={fill(subject)} html={fill(html)} to={person.email} from={sender?.send_as || sender?.email} note={note} />
     </div>
   );
 }

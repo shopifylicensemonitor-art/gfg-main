@@ -92,11 +92,11 @@ export function ReadingPage({ title, intro, updated, sections }: ReadingPageProp
 }
 
 /** Named facts: the name beside its text on wide screens, above it on phones. */
-export function Facts({ items }: { items: { name: string; text: ReactNode }[] }) {
+export function Facts({ items }: { items: { name: ReactNode; text: ReactNode }[] }) {
   return (
     <dl className="divide-y divide-border border-y border-border">
-      {items.map((item) => (
-        <div key={item.name} className="gap-x-6 py-4 sm:grid sm:grid-cols-[10rem_minmax(0,1fr)]">
+      {items.map((item, i) => (
+        <div key={i} className="gap-x-6 py-4 sm:grid sm:grid-cols-[10rem_minmax(0,1fr)]">
           <dt className="font-medium">{item.name}</dt>
           <dd className="text-muted-foreground max-sm:mt-1">{item.text}</dd>
         </div>

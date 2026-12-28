@@ -86,7 +86,7 @@ router.get('/events', async (req, res) => {
 
 // What an export includes. Passwords, mailbox tokens and AI keys are left out.
 const EXPORT = {
-  accounts: 'SELECT id, email, type, display_name, status, daily_limit, created_at FROM accounts WHERE user_id = ?',
+  accounts: 'SELECT id, email, aliases, send_as, reply_to, type, display_name, status, daily_limit, created_at FROM accounts WHERE user_id = ?',
   contacts: 'SELECT list_name, email, fields, verify_status, verify_reason, verified_at, created_at FROM contacts WHERE user_id = ?',
   manual_sends: 'SELECT method, recipient_count, subject, detail, sent_at FROM manual_sends WHERE user_id = ?',
   campaigns: 'SELECT * FROM campaigns WHERE user_id = ?',
@@ -96,6 +96,7 @@ const EXPORT = {
   logs: 'SELECT campaign_id, recipient_email, status, message, created_at FROM logs WHERE user_id = ?',
   inbox: 'SELECT sender_email, recipient_email, subject, body_text, created_at AS received_at, sentiment, reply_text AS your_reply, replied_at FROM inbox_messages WHERE user_id = ?',
   suppressions: 'SELECT email, source, created_at FROM suppressions WHERE user_id = ?',
+  bounces: 'SELECT email, created_at FROM bounces WHERE user_id = ?',
   ai_rules: 'SELECT rule_type, content FROM user_ai_rules WHERE user_id = ?',
   settings: 'SELECT key, value FROM user_settings WHERE user_id = ?',
   history: 'SELECT type, detail, created_at FROM account_events WHERE user_id = ?',
@@ -146,7 +147,7 @@ async function deleteAccountData(db, uid) {
     await tx.prepare(`DELETE FROM campaign_recipients WHERE campaign_id IN (${campaignIds})`).run(uid);
     await tx.prepare(`DELETE FROM campaign_steps WHERE campaign_id IN (${campaignIds})`).run(uid);
     for (const table of ['queue', 'logs', 'inbox_messages', 'campaigns', 'contacts', 'templates', 'accounts',
-      'ai_config', 'device_states', 'user_ai_rules', 'user_settings', 'suppressions', 'manual_sends', 'account_events', 'sessions']) {
+      'ai_config', 'device_states', 'user_ai_rules', 'user_settings', 'suppressions', 'bounces', 'manual_sends', 'account_events', 'sessions']) {
       await tx.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(uid);
     }
     await tx.prepare('DELETE FROM users WHERE id = ?').run(uid);

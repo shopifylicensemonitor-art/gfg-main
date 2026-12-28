@@ -157,6 +157,15 @@ export function ListPeople({ info, onAdd, onChanged, onDeleted }: ListPeopleProp
       <PersonSheet
         person={person}
         onClose={() => setPerson(null)}
+        onCorrect={async (p, email) => {
+          setPerson(null);
+          try {
+            await api.correctContact(list, p.id, email);
+            await check({ ids: [p.id] }, 1);
+          } catch (e) {
+            showError(e);
+          }
+        }}
         onRemove={(p) => { setPerson(null); askRemove({ ids: [p.id] }, `Take ${p.email} off?`); }}
         onBlock={(p) => {
           setPerson(null);

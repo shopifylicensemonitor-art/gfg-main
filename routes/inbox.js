@@ -18,6 +18,9 @@ const { optOut } = require('../lib/unsubscribe');
 const { ensureFreshToken, getOAuth2Client, sendViaAccount } = require('./accounts');
 const { ownerId, requireOwned } = require('../lib/ownership');
 const { isoOrNull } = require('../lib/dashboard');
+const { aliasesOf, ownsAddress, senderOf } = require('../lib/mailbox');
+const { addressesIn, recordBounce, forgetBounce } = require('../lib/bounces');
+const { sameMailboxKey } = require('../lib/addressRules');
 const { readReply, isAutoReply, kindOfReply, firstWords } = require('../lib/replies');
 
 // /:id routes work only on messages in the signed-in user's inbox.
@@ -42,13 +45,6 @@ async function knownAddresses(db, userId) {
   return new Set(rows.map((r) => r.e).filter(Boolean));
 }
 const logger = require('../logger');
-
-/** Gmail ignores dots and anything after a plus, so one person can write from a differently spelled address. */
-function samePersonKey(email) {
-  const [name, domain] = String(email || '').toLowerCase().split('@');
-  if (domain !== 'gmail.com' && domain !== 'googlemail.com') return `${name}@${domain}`;
-  return `${name.split('+')[0].replace(/\./g, '')}@gmail.com`;
-}
 
 /** The conversations our emails started in one mailbox: thread id → who we emailed. */
 async function emailedThreads(db, accountId) {
@@ -91,9 +87,40 @@ async function messagesToOpen(gmail, threads) {
   return [...found.values()];
 }
 
+/**
+ * The email of ours this one answers, going by the message ids it names. An
+ * answer from another address, or one that was forwarded on the way, can start
+ * a conversation of its own in Gmail, but it still names our email.
+ */
+async function answeredEmail(db, userId, headers) {
+  const ids = [...new Set(`${findHeaderValue(headers, 'In-Reply-To')} ${findHeaderValue(headers, 'References')}`.match(/<[^<>\s]+>/g) || [])].slice(-20);
+  if (ids.length === 0) return null;
+  return db.prepare(`SELECT LOWER(recipient_email) AS email, thread_id FROM queue
+    WHERE user_id = ? AND sent_message_id IN (${ids.map(() => '?').join(', ')}) ORDER BY id DESC LIMIT 1`).get(userId, ...ids);
+}
+
+/**
+ * Who wrote it. Some forwarding services and shared inboxes put their own
+ * address in From and the real writer in one of these.
+ */
+function writersIn(headers) {
+  return ['X-Original-From', 'X-Original-Sender', 'Reply-To'].map((name) => parseEmailAddress(findHeaderValue(headers, name))).filter((a) => a.includes('@'));
+}
+
+/** The machine-readable part of a bounce. */
+function deliveryReport(payload) {
+  if (!payload) return '';
+  const own = /^message\/delivery-status/i.test(payload.mimeType || '') && payload.body && payload.body.data ? decodeBase64Url(payload.body.data) : '';
+  // Gmail takes the report apart: each address is then a part whose lines are its headers.
+  const lines = (payload.headers || []).filter((h) => /^(final-recipient|original-recipient|action|status|diagnostic-code)$/i.test(h.name)).map((h) => `${h.name}: ${h.value}`).join('\n');
+  return [own, lines, ...(payload.parts || []).map(deliveryReport)].filter(Boolean).join('\n\n');
+}
+
 /** Bounces and out-of-office notes arrive in the same conversation, but nobody answered. */
 const isAutomatic = (sender, subject, headers) => /^(mailer-daemon|postmaster)@/i.test(sender)
   || isAutoReply(subject, (name) => findHeaderValue(headers, name));
+
+const isBounce = (sender) => /^(mailer-daemon|postmaster)@/i.test(sender);
 
 /**
  * Decode Gmail API base64url payload into UTF-8 text.
@@ -310,12 +337,13 @@ async function syncInboxes({ userId = null } = {}) {
         const known = await knownAddresses(db, ownerUserId);
         perUser.set(ownerUserId, {
           known,
-          spelling: new Map([...known].map((e) => [samePersonKey(e), e])),
+          spelling: new Map([...known].map((e) => [sameMailboxKey(e), e])),
           saved: new Set((await db.prepare('SELECT message_id FROM inbox_messages WHERE user_id = ? AND message_id IS NOT NULL').all(ownerUserId))
+            .concat(await db.prepare('SELECT message_id FROM bounces WHERE user_id = ? AND message_id IS NOT NULL').all(ownerUserId))
             .map((m) => String(m.message_id))),
           // Mail between your own mailboxes (tests, seeds) is never a prospect reply.
-          ownMailboxes: new Set((await db.prepare('SELECT email FROM accounts WHERE user_id = ?').all(ownerUserId))
-            .map((a) => String(a.email || '').toLowerCase())),
+          ownMailboxes: new Set((await db.prepare('SELECT email, aliases FROM accounts WHERE user_id = ?').all(ownerUserId))
+            .flatMap((a) => [String(a.email || '').toLowerCase(), ...aliasesOf(a).map((x) => x.email)])),
         });
       }
       return perUser.get(ownerUserId);
@@ -346,14 +374,22 @@ async function syncInboxes({ userId = null } = {}) {
           const to = findHeaderValue(headers, 'To') || account.email;
           const subject = findHeaderValue(headers, 'Subject') || '';
 
-          const writtenFrom = parseEmailAddress(from) || '';
-          // The address we know them by, when Gmail spells it differently.
-          const sender_email = known.has(writtenFrom) ? writtenFrom : spelling.get(samePersonKey(writtenFrom)) || writtenFrom;
+          let writtenFrom = parseEmailAddress(from) || '';
+          // The address we know them by, when it's spelled differently.
+          const knownAs = (address) => (known.has(address) ? address : spelling.get(sameMailboxKey(address)));
+          // Passed on by a service or a shared inbox: go by the person behind it, if we know them.
+          if (!isBounce(writtenFrom) && !knownAs(writtenFrom)) {
+            const behind = writersIn(headers).find((a) => !ownMailboxes.has(a) && knownAs(a));
+            if (behind) writtenFrom = behind;
+          }
+          const sender_email = knownAs(writtenFrom) || writtenFrom;
           const recipient_email = parseEmailAddress(to) || account.email;
           const messageId = String(messageResponse.data.id || item.id);
 
           const threadId = messageResponse.data.threadId || null;
-          const emailed = threads.get(String(threadId));
+          const answers = threads.has(String(threadId)) ? null : await answeredEmail(db, account.user_id, headers);
+          const emailed = threads.get(String(threadId)) || (answers && answers.email);
+          const ourThread = (answers && answers.thread_id) || threadId;
 
           const automatic = isAutomatic(sender_email, subject, headers);
 
@@ -362,6 +398,20 @@ async function syncInboxes({ userId = null } = {}) {
           // Everything else in the mailbox stays private.
           // Mail from this or any other of the owner's mailboxes is not a prospect reply.
           if (ownMailboxes.has(writtenFrom) || ownMailboxes.has(sender_email)) continue;
+          // Our email came back: whoever it was for is remembered as not existing.
+          // Only for people we really emailed, and only as an answer to that email.
+          if (isBounce(sender_email)) {
+            const { body_text } = extractMessageBody(payload);
+            const failed = !emailed ? [] : addressesIn({ report: deliveryReport(payload), failed: findHeaderValue(headers, 'X-Failed-Recipients'), text: body_text }).map(knownAs).filter(Boolean);
+            for (const address of failed) {
+              await recordBounce(db, account.user_id, address, { messageId });
+              await db.prepare("INSERT INTO logs (account_id, recipient_email, status, message, user_id) VALUES (?, ?, 'failed', ?, ?)")
+                .run(account.id, address, 'It came back: this address doesn’t exist.', account.user_id);
+            }
+            if (failed.length) saved.add(messageId);
+            else skippedUnknown += 1;
+            continue;
+          }
           if (!known.has(sender_email) && (!emailed || automatic)) {
             skippedUnknown += 1;
             continue;
@@ -382,16 +432,17 @@ async function syncInboxes({ userId = null } = {}) {
 
           if (insertResult && insertResult.changes > 0) {
             newMessages += 1;
+            await forgetBounce(db, account.user_id, sender_email);
             // An out-of-office note is shown, but nobody answered yet: their follow-ups go on.
             if (automatic) continue;
             // A reply stops that prospect's follow-ups in the owner's campaigns.
-            await stopFollowUpsForReply(db, sender_email, account.user_id, threadId);
+            await stopFollowUpsForReply(db, sender_email, account.user_id, ourThread);
             // They answered from another address: stop the ones to the address we emailed.
-            if (emailed && !known.has(sender_email)) await stopFollowUpsForReply(db, emailed, account.user_id, threadId);
+            if (emailed && emailed !== sender_email) await stopFollowUpsForReply(db, emailed, account.user_id, ourThread);
             // A mail app's Unsubscribe button sends an email with just this subject when there is no one-click link.
             if (/^\s*unsubscribe\s*$/i.test(subject)) {
               await optOut(db, account.user_id, sender_email, 'email');
-              if (emailed && !known.has(sender_email)) await optOut(db, account.user_id, emailed, 'email');
+              if (emailed && emailed !== sender_email) await optOut(db, account.user_id, emailed, 'email');
             }
           }
         }
@@ -430,6 +481,12 @@ router.post('/sync', async (req, res) => {
   }
 });
 
+/**
+ * The address to answer from: the one they wrote to when it's one of the
+ * mailbox's own, so the conversation keeps the same name.
+ */
+const answerAddress = (account, msg) => senderOf(account, ownsAddress(account, msg.recipient_email) ? msg.recipient_email : undefined).email;
+
 /** What an answer goes out from: the mailbox that got the message. Never another one without saying so. */
 async function replyFrom(db, msg, userId) {
   const own = msg.account_id ? await db.prepare('SELECT * FROM accounts WHERE id = ? AND user_id = ?').get(msg.account_id, userId) : null;
@@ -463,7 +520,7 @@ router.get('/:id', async (req, res) => {
       subject: msg.subject, sentiment: msg.sentiment, is_read: msg.is_read, created_at: isoOrNull(msg.created_at),
       ...readReply(msg),
       replied_at: msg.replied_at, reply_text: msg.reply_text,
-      reply_from: account ? account.email : null, reply_problem: problem || null,
+      reply_from: account ? answerAddress(account, msg) : null, reply_problem: problem || null,
       campaign: campaign || null, do_not_contact: Boolean(stopped),
       ...aboutSender(contacts.get(sender)),
     });
@@ -512,6 +569,7 @@ router.post('/:id/reply', async (req, res) => {
       html: replyHtml || `<p>${escaped}</p>`,
       headers,
       threadId: sameGmailAccount ? msg.thread_id : undefined,
+      address: answerAddress(account, msg),
     });
 
     // First of all what stops it from being sent twice.
@@ -522,7 +580,7 @@ router.post('/:id/reply', async (req, res) => {
       VALUES (?, ?, 'replied', ?, ?)
     `).run(account.id, msg.sender_email, `Reply sent to ${msg.sender_email}`, userId);
 
-    res.json({ success: true, message: `Reply sent to ${msg.sender_email} from ${account.email}.` });
+    res.json({ success: true, message: `Reply sent to ${msg.sender_email} from ${answerAddress(account, msg)}.` });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

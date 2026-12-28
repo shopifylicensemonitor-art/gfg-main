@@ -41,7 +41,7 @@ router.get('/logs/recent', async (req, res) => {
     res.json(logs.map((l) => ({
       ...l,
       created_at: isoOrNull(l.created_at),
-      reason: ['failed', 'retry', 'error'].includes(l.status) ? explainSmtpError(l.message) || null : null,
+      reason: ['failed', 'retry', 'error'].includes(l.status) ? explainSmtpError(String(l.message || '').replace(/^Attempt \d+ failed: ([\s\S]*)\. Retrying at \S+$/, '$1')) || null : null,
       final_body: withoutTracking(l.final_body),
     })));
   } catch (err) {

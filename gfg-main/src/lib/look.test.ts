@@ -25,12 +25,13 @@ it('colours the page, remembers it, and goes back to Ocean', () => {
 
 /** Quiet words and links also stand on the mountains behind the page (index.css). */
 const hsl = (h: number, s: number, l: number) => { const a = (s / 100) * Math.min(l / 100, 1 - l / 100); return [0, 8, 4].map((n) => { const k = (n + h / 30) % 12; return l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }) as [number, number, number]; };
-const DARKEST = 1 - 0.65 * 0.55 * 0.4;
+/** Where the three ridges lie over each other: the most any spot of ridges.svg covers. */
+const DARKEST = 0.86;
 it.each([
-  ['light', false, 0.13, hsl(240, 23.8, 95.9), hsl(240, 2.6, 38.2)],
-  ['dark', true, 0.2, hsl(0, 0, 0), hsl(240, 2.5, 69)],
-  ['light eye care', false, 0.13, hsl(41.4, 54.7, 89.6), hsl(33, 20, 31)],
-  ['dark eye care', true, 0.2, hsl(33, 24, 7), hsl(35, 20, 68)],
+  ['light', false, 0.15, hsl(240, 23.8, 95.9), hsl(240, 2.6, 38.2)],
+  ['dark', true, 0.27, hsl(0, 0, 0), hsl(240, 2.5, 69)],
+  ['light eye care', false, 0.15, hsl(41.4, 54.7, 89.6), hsl(33, 20, 31)],
+  ['dark eye care', true, 0.27, hsl(33, 24, 7), hsl(35, 20, 68)],
 ] as const)('words read well over the mountains: %s', (_name, dark, ridge, page, quiet) => {
   const worst = COLOURS.map(({ name, hex: h }) => {
     const colour = h === OCEAN ? (dark ? hsl(190.4, 49, 60.8) : hsl(203.5, 75.8, 17.8)) : shades(h, dark).rgb;

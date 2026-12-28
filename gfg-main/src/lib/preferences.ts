@@ -26,6 +26,8 @@ export interface Preferences {
   accent?: string;
   /** Warmer, softer colours. */
   eye_care?: boolean;
+  /** Your own fonts for emails. */
+  email_fonts?: { name: string; kind: string }[];
   start_page?: string;
   chart_type?: 'bar' | 'line';
   setup_hidden?: boolean;

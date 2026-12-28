@@ -55,7 +55,7 @@ function createPgAdapter() {
     if (
       /^INSERT\s/i.test(trimmed) &&
       !/RETURNING\s/i.test(trimmed) &&
-      !/INSERT\s+INTO\s+(campaign_recipients|settings|device_states|user_settings|user_ai_rules|suppressions)\b/i.test(trimmed)
+      !/INSERT\s+INTO\s+(campaign_recipients|settings|device_states|user_settings|user_ai_rules|suppressions|bounces)\b/i.test(trimmed)
     ) {
       return trimmed.replace(/;?\s*$/, ' RETURNING id');
     }

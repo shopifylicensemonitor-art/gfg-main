@@ -9,7 +9,7 @@ The look follows Apple's approach (chosen by the owner on 2026-12-27): plain gre
 
 ## Colour
 
-Dark is the default; a light theme uses the same roles.
+The theme follows the device until someone picks Dark or Light in Settings, Layout. Both use the same roles.
 
 | Role | Dark | Light | Used for |
 |---|---|---|---|
@@ -24,10 +24,11 @@ Dark is the default; a light theme uses the same roles.
 
 - Green only means it worked, amber only means "check this", red only means it failed or deletes something.
 - A chosen filter is black on light and white on dark, so the accent stays with the main action.
-- No gradients.
+- No gradients, except the mist in the mountains behind the page.
+- A panel has a hairline of light along its top edge on dark, and a barely visible shadow on light. That edge is all that lifts it off the page.
 - The accent is the person's choice (Settings, Layout): nine ready-made colours or their own, Ocean by default. `lib/look.ts` makes it darker on light and lighter on dark until words on it, and words in it, reach 4.5 to 1.
 - Eye care swaps the greys for warm ones: page `#f3ead6` and panels `#fbf5e7` on light, page `#16120e` and panels `#2a231b` on dark. Any accent works with it.
-- Behind every page, at the bottom of the screen: the logo's mountain ridges, flat, in the accent at 13% on light and 20% on dark. It stays still while you scroll, and quiet text still reads at 4.5 to 1 over it.
+- Behind every page, at the bottom of the screen: a mountain range from the logo, in the accent. Three natural ridgelines, each strongest at its crest and fading into mist, so the near one stands clear of the far one (`src/assets/ridges.svg`; 13% of the accent on light, 20% on dark). It stays still while you scroll, and quiet text still reads at 4.5 to 1 over it.
 - No glows, no glass, no coloured boxes for decoration.
 
 ## Type

@@ -187,6 +187,13 @@ a, button, input, select, textarea, [contenteditable="true"] { scroll-margin-blo
 
 /* Panels stand out by their shade, not by an outline. */
 [class~="border-border"][class~="bg-card"] { border-color: transparent; }
+/* A thin edge lifts them: light from above on dark, a trace of shadow on light. */
+[class~="bg-card"]:is([class~="border-border"], [class~="border-0"]):is([class~="rounded-xl"], [class~="rounded-2xl"]) { box-shadow: 0 1px 2px hsl(0 0% 0% / 0.05); }
+.dark [class~="bg-card"]:is([class~="border-border"], [class~="border-0"]):is([class~="rounded-xl"], [class~="rounded-2xl"]) { box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.07); }
+
+/* Notices are tinted but solid, so the mountains don't show through their words. */
+[class~="border"][class*=" bg-destructive/"]:not(button, span) { background-color: color-mix(in srgb, hsl(var(--destructive)) 9%, hsl(var(--background))); }
+[class~="border"][class*=" bg-warning/"]:not(button, span) { background-color: color-mix(in srgb, hsl(var(--warning)) 9%, hsl(var(--background))); }
 
 /* What opens on top is a step lighter than the page behind it. */
 .dark .sheet-surface {
@@ -248,19 +255,19 @@ a, button, input, select, textarea, [contenteditable="true"] { scroll-margin-blo
   --input: 32 13% 36%;
 }
 
-/* ── The page behind everything: mountain ridges from the logo, in your colour ── */
-:root { --ridge: 0.13; }
-.dark { --ridge: 0.2; }
+/* ── The page behind everything: mountains in the mist, in your colour ── */
+:root { --ridge: 0.15; }
+.dark { --ridge: 0.27; }
 body::after {
   content: "";
   position: fixed;
   inset: auto 0 0;
   z-index: -1;
   pointer-events: none;
-  height: min(46vh, 30rem);
+  height: min(52vh, 34rem);
   background: hsl(var(--primary) / var(--ridge));
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 400' preserveAspectRatio='none'%3E%3Cpath opacity='.35' d='M0 400V250L185 151L320 224L521 62L640 237L830 117L960 229L1098 144L1280 226L1475 76L1600 246V400Z'/%3E%3Cpath opacity='.45' d='M0 400V310L91 230L229 301L349 160L457 302L566 186L686 297L807 214L914 292L1015 145L1143 302L1234 181L1371 302L1509 184L1600 306V400Z'/%3E%3Cpath opacity='.6' d='M0 400V365L97 315L160 359L240 304L320 358L420 286L480 357L571 308L640 364L705 310L800 360L887 299L960 352L1017 313L1120 352L1176 291L1280 355L1356 301L1440 362L1543 296L1600 353V400Z'/%3E%3C/svg%3E") bottom center / max(100%, 60rem) 100% no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 400' preserveAspectRatio='none'%3E%3Cpath opacity='.35' d='M0 400V250L185 151L320 224L521 62L640 237L830 117L960 229L1098 144L1280 226L1475 76L1600 246V400Z'/%3E%3Cpath opacity='.45' d='M0 400V310L91 230L229 301L349 160L457 302L566 186L686 297L807 214L914 292L1015 145L1143 302L1234 181L1371 302L1509 184L1600 306V400Z'/%3E%3Cpath opacity='.6' d='M0 400V365L97 315L160 359L240 304L320 358L420 286L480 357L571 308L640 364L705 310L800 360L887 299L960 352L1017 313L1120 352L1176 291L1280 355L1356 301L1440 362L1543 296L1600 353V400Z'/%3E%3C/svg%3E") bottom center / max(100%, 60rem) 100% no-repeat;
+  -webkit-mask: url("./assets/ridges.svg") bottom center / max(100%, 60rem) 100% no-repeat;
+  mask: url("./assets/ridges.svg") bottom center / max(100%, 60rem) 100% no-repeat;
 }
 @media print { body::after { display: none; } }
 

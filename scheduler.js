@@ -16,6 +16,10 @@ const { injectTracking } = require('./lib/tracking');
 const { isWithinSendingWindow } = require('./lib/sendingHours');
 const { personalise, parseFields } = require('./lib/personalise');
 const { htmlToText } = require('./lib/plainText');
+const { senderOf, checkDueMailboxes } = require('./lib/mailbox');
+const { saysNoSuchAddress, recordBounce } = require('./lib/bounces');
+const { mailboxProblem } = require('./lib/dashboard');
+const { withFonts } = require('./lib/emailFonts');
 const crypto = require('crypto');
 const { followUpSubject, threadHeaders } = require('./lib/followUps');
 const { pacingFor, nextSendAt, isWaiting, gapBounds, parseTime } = require('./lib/sendPacing');
@@ -76,17 +80,16 @@ function getContent(campaign, queueItem) {
  * thread = { inReplyTo, threadId } makes it a follow-up in the same
  * conversation. Returns { messageId, threadId }.
  */
-async function sendEmail(account, to, { subject, html, text }, queueItemId, thread = {}) {
-  const domain = String(account.email || '').split('@')[1] || 'localhost';
+async function sendEmail(account, to, { subject, html: body, text }, queueItemId, thread = {}) {
+  const html = withFonts(body);
+  const { email, from: fromAddr, replyTo } = senderOf(account);
+  const domain = String(email || '').split('@')[1] || 'localhost';
   const messageId = `<${crypto.randomUUID()}@${domain}>`;
-  const fromAddr = account.display_name
-    ? `"${String(account.display_name).replace(/["\r\n]/g, '')}" <${account.email}>`
-    : account.email;
 
   // RFC 8058 List-Unsubscribe headers (required by Gmail for bulk senders).
   // Requests reach the sender's own mailbox, or the app's one-click link.
   const unsubHeaders = unsubscribeHeaders(account.email, queueItemId, publicAddress());
-  const extraHeaders = { ...unsubHeaders, ...threadHeaders(thread.inReplyTo) };
+  const extraHeaders = { ...(replyTo && { 'Reply-To': replyTo }), ...unsubHeaders, ...threadHeaders(thread.inReplyTo) };
 
   if (account.type === 'smtp') {
     // Send via Nodemailer SMTP transport
@@ -155,6 +158,8 @@ async function loadMailboxes(db, ids) {
 /** True if this mailbox may send an email right now. */
 function canSend(mailbox) {
   return mailbox.status === 'active'
+    // It can't sign in: its emails wait for it instead of failing one by one.
+    && mailbox.check_problem !== 'signin'
     && !isWaiting(mailbox)
     && (mailbox.daily_sent || 0) < pacingFor(mailbox).todayLimit
     && Number(mailbox.owner_sent || 0) < limitsFor(mailbox).dailySends;
@@ -416,8 +421,12 @@ async function processNextItem({ userId = null, campaignId = null } = {}) {
           logger.error({ err: decErr, account: account.id }, 'Failed to decrement daily_sent after send failure');
         }
 
-        // Check retry_count for exponential backoff
-        const currentRetryCount = item.retry_count || 0;
+        // Look at the mailbox itself soon: is it still connected?
+        if (mailboxProblem(err.message) === 'signin') await db.prepare('UPDATE accounts SET checked_at = NULL WHERE id = ?').run(account.id);
+
+        // Check retry_count for exponential backoff. Nobody at that address: trying again won't help.
+        const gone = saysNoSuchAddress(err.message);
+        const currentRetryCount = gone ? 3 : item.retry_count || 0;
         if (currentRetryCount < 3) {
           const nextRetryCount = currentRetryCount + 1;
           // Exponential backoff minutes: 1st retry: 5 mins, 2nd: 15 mins, 3rd: 45 mins
@@ -434,6 +443,7 @@ async function processNextItem({ userId = null, campaignId = null } = {}) {
             await db.prepare("UPDATE queue SET status = 'failed', error = ? WHERE id = ?").run(err.message, item.id);
           await db.prepare('UPDATE campaigns SET failed_count = failed_count + 1 WHERE id = ?').run(item.campaign_id);
           await logEvent(db, item.campaign_id, account.id, item.recipient_email, 'failed', err.message, item.id, item.user_id);
+          if (gone) await recordBounce(db, item.user_id, item.recipient_email);
           await pauseOnFailureSpike(db, item.user_id);
             logger.error({ err, recipient: item.recipient_email }, 'Permanent sending failure');
 
@@ -628,6 +638,18 @@ async function resetDailyCountersIfNewDay(db, now = Date.now()) {
   return reset;
 }
 
+/** See whether the connected mailboxes still work. Never in the way of the rest. */
+async function checkMailboxesSafely(db, now) {
+  try {
+    const r = await checkDueMailboxes(db, now);
+    if (r.checked) logger.info(r, 'Mailbox check');
+    return r;
+  } catch (err) {
+    logger.error({ err }, 'Mailbox check failed');
+    return null;
+  }
+}
+
 /**
  * One worker step: reset counters on a new day, send what is due (first
  * emails and follow-ups), and check for replies at most every 5 minutes.
@@ -645,6 +667,7 @@ async function runTick({ checkInbox = true, now = Date.now() } = {}) {
     const row = await db.prepare("SELECT value FROM settings WHERE key = 'last_inbox_check'").get();
     const last = row ? Number(row.value) : 0;
     if (!last || now - last >= 5 * 60000) {
+      result.mailboxes = await checkMailboxesSafely(db, now);
       await db.prepare(
         "INSERT INTO settings (key, value) VALUES ('last_inbox_check', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
       ).run(String(now));
@@ -686,6 +709,7 @@ if (schedulerEnabled && !isServerless) {
   // person's follow-ups without anyone pressing Sync.
   inboxTask = cron.schedule('*/5 * * * *', async () => {
     try {
+      await checkMailboxesSafely(await getDb());
       const { syncInboxes } = require('./routes/inbox');
       const result = await syncInboxes();
       if (result.newMessages || (result.failures && result.failures.length)) {

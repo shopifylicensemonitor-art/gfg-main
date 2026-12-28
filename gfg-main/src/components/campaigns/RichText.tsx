@@ -1,10 +1,12 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type ComponentType, type KeyboardEvent, type ReactNode } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Link2, List, ListOrdered, RemoveFormatting, Strikethrough, Type, Underline } from 'lucide-react';
+import { FontPicker } from '@/components/campaigns/FontPicker';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { cleanHtml, hasColour, hasText } from '@/lib/emailHtml';
 import { cn } from '@/lib/utils';
+import { fontsIn, loadFonts } from '@/lib/webFonts';
 
 export interface RichTextHandle {
   /** Put this where the cursor is, or at the end if it was never there. */
@@ -29,11 +31,6 @@ const FORMATS: { command: string; label: string; icon: ComponentType }[] = [
   { command: 'underline', label: 'Underline', icon: Underline },
   { command: 'insertUnorderedList', label: 'Bulleted list', icon: List },
   { command: 'insertOrderedList', label: 'Numbered list', icon: ListOrdered },
-];
-/** Fonts every mail app has; others fall back to something else at the reader's end. */
-const FONTS = [
-  ['Arial', 'Arial, Helvetica, sans-serif'], ['Georgia', 'Georgia, serif'], ['Tahoma', 'Tahoma, Geneva, sans-serif'],
-  ['Times New Roman', '"Times New Roman", Times, serif'], ['Trebuchet MS', '"Trebuchet MS", Helvetica, sans-serif'], ['Verdana', 'Verdana, Geneva, sans-serif'], ['Courier New', '"Courier New", Courier, monospace'],
 ];
 const SIZES = [['Small', '2'], ['Normal', '3'], ['Large', '5'], ['Very large', '6']];
 /** Readable on the white most mail apps use. */
@@ -72,6 +69,7 @@ export const RichText = forwardRef<RichTextHandle, RichTextProps>(function RichT
   useLayoutEffect(() => {
     if (!box.current || value === shown.current) return;
     box.current.innerHTML = cleanHtml(value);
+    loadFonts(fontsIn(value));
     shown.current = value;
     cursor.current = null;
   }, [value]);
@@ -177,10 +175,7 @@ export const RichText = forwardRef<RichTextHandle, RichTextProps>(function RichT
         {styling && (
           <div role="group" aria-label="Font, colour and alignment" className="space-y-2 border-t border-border px-2 py-2">
             <div className="flex flex-wrap items-center gap-2">
-              <Select aria-label="Font" value="" onChange={(e) => command('fontName', e.target.value, true)} className="w-auto min-w-28 flex-1 sm:flex-none">
-                <option value="" disabled>Font</option>
-                {FONTS.map(([name, font]) => <option key={name} value={font}>{name}</option>)}
-              </Select>
+              <FontPicker onPick={(font) => command('fontName', font, true)} />
               <Select aria-label="Size" value="" onChange={(e) => command('fontSize', e.target.value, true)} className="w-auto min-w-28 flex-1 sm:flex-none">
                 <option value="" disabled>Size</option>
                 {SIZES.map(([name, size]) => <option key={name} value={size}>{name}</option>)}

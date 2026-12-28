@@ -16,6 +16,8 @@ const express = require('express');
 const router = express.Router();
 const { getDb } = require('../db');
 const { verifyEmails, checkSyntax } = require('../lib/emailVerify');
+const { cleanAddress } = require('../lib/addressRules');
+const { bouncedAddresses, REASON: BOUNCED } = require('../lib/bounces');
 const { isoOrNull } = require('../lib/dashboard');
 const { readReply } = require('../lib/replies');
 const { withoutTracking } = require('../lib/tracking');
@@ -229,7 +231,7 @@ router.post('/import-bulk', async (req, res) => {
     let skipped = 0;
 
     for (const c of contacts) {
-      const email = String(c.email || '').trim();
+      const email = cleanAddress(c.email);
       if (checkSyntax(email)) {
         skipped++;
         continue;
@@ -309,6 +311,25 @@ router.post('/', async (req, res) => {
   }
 });
 
+/** Put a misspelled address right: { id, email }. It counts as not checked yet. */
+router.post('/:listName/correct', async (req, res) => {
+  const email = cleanAddress(req.body && req.body.email).toLowerCase();
+  if (checkSyntax(email)) return res.status(400).json({ error: 'That isn’t a complete email address.' });
+  try {
+    const db = await getDb();
+    const userId = ownerId(req);
+    const id = Number(req.body.id);
+    const person = await db.prepare('SELECT id FROM contacts WHERE id = ? AND list_name = ? AND user_id = ?').get(id, req.params.listName, userId);
+    if (!person) return res.status(404).json({ error: 'They’re no longer on this list.' });
+    const twin = await db.prepare('SELECT id FROM contacts WHERE list_name = ? AND user_id = ? AND LOWER(email) = ? AND id <> ?').get(req.params.listName, userId, email, id);
+    if (twin) return res.status(409).json({ error: `${email} is already on this list. Take this one off instead.` });
+    await db.prepare('UPDATE contacts SET email = ?, verify_status = NULL, verify_reason = NULL, verified_at = NULL WHERE id = ? AND user_id = ?').run(email, id, userId);
+    res.json({ success: true, email });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 /** So many at a time: looking up slow domains must fit in one request. */
 const CHECK_AT_ONCE = 100;
 
@@ -334,6 +355,15 @@ router.post('/:listName/verify', async (req, res) => {
     }
     const rows = await db.prepare(`SELECT id, email FROM contacts WHERE ${where} ORDER BY id LIMIT ?`).all(...params, CHECK_AT_ONCE);
     const { results, summary } = await verifyEmails(rows.map((r) => r.email), { concurrency: 25, timeoutMs: 3000 });
+
+    // What really came back beats any guess.
+    const bounced = await bouncedAddresses(db, userId);
+    for (const r of results) {
+      if (!bounced.has(r.email)) continue;
+      summary[r.status] -= 1;
+      summary.invalid += 1;
+      Object.assign(r, { status: 'invalid', reasons: [BOUNCED] });
+    }
 
     // The same answer goes to many: one update for each kind.
     const same = new Map();

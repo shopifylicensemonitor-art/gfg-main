@@ -7,14 +7,23 @@ import { applyLook, isHex, keptLook } from '@/lib/look';
 type Theme = 'light' | 'dark';
 
 /** Read by the script in index.html before the page paints. */
-const THEME_KEY = 'bulk-email-theme';
+const THEME_KEY = 'peak:theme';
+/** Before the device decided, dark was written here for everyone, chosen or not. */
+const OLD_KEY = 'bulk-email-theme';
+
+function keepChoice(choice: ThemePref) {
+  try {
+    localStorage.setItem(THEME_KEY, choice);
+    localStorage.removeItem(OLD_KEY);
+  } catch { /* storage off */ }
+}
 
 function storedChoice(): ThemePref {
   const server = getPreferences().theme;
   if (server === 'dark' || server === 'light' || server === 'system') return server;
   const local = typeof window !== 'undefined' ? localStorage.getItem(THEME_KEY) : null;
-  if (local === 'dark' || local === 'light' || local === 'system') return local;
-  return 'dark'; // Dark is the default look; light stays one tap away.
+  if (local === 'dark' || local === 'light') return local;
+  return 'system';
 }
 
 function systemTheme(): Theme {
@@ -64,11 +73,11 @@ export function useTheme() {
 
   useEffect(() => {
     apply(theme, { accent, eyeCare });
-    try { localStorage.setItem(THEME_KEY, choice); } catch { /* ignore */ }
+    keepChoice(choice);
   }, [theme, choice, accent, eyeCare]);
 
   const setChoice = (next: ThemePref) => {
-    try { localStorage.setItem(THEME_KEY, next); } catch { /* ignore */ }
+    keepChoice(next);
     if (localStorage.getItem('auth_token')) setPreference('theme', next).catch(() => {});
     else apply(next === 'system' ? systemTheme() : next, { accent, eyeCare });
   };
