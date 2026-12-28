@@ -8,5 +8,8 @@
 /favicon.ico      /favicon.ico      200
 /google6a0a634643144f6d.html  /google6a0a634643144f6d.html  200
 
+# A file of an older version: not found, never the app in its place
+/assets/*  /missing.html  404
+
 # SPA catch-all (must be last)
 /*        /index.html                                       200

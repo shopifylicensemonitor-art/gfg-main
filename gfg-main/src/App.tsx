@@ -1,7 +1,8 @@
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { BrowserRouter, HashRouter, Routes, Route, Navigate } from "react-router-dom";
-import { lazy, Suspense, useEffect, useState, useCallback } from "react";
+import { BrowserRouter, HashRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { lazy, Suspense, useEffect, useState, useCallback, type ReactNode } from "react";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import Landing from "./pages/Landing";
 import { initCapacitor, isNativePlatform } from "./lib/capacitor";
 import { navigateToRoute } from "./lib/router";
@@ -40,6 +41,13 @@ const BlogPost = lazy(() => import("./pages/BlogPost"));
 // Use HashRouter in native apps (no server to handle URL paths),
 // BrowserRouter on web where Netlify handles routing.
 const Router = isNativePlatform() ? HashRouter : BrowserRouter;
+
+const loading = <div className="flex items-center justify-center h-screen text-muted-foreground bg-background">Loading...</div>;
+
+/** A page that can't open never leaves the screen blank. */
+const SafePages = ({ children }: { children: ReactNode }) => (
+  <ErrorBoundary resetKey={useLocation().pathname} loading={loading}><Suspense fallback={loading}>{children}</Suspense></ErrorBoundary>
+);
 
 const CLARITY_PROJECT_ID = "q6srfz9g0o";
 
@@ -105,7 +113,7 @@ const App = () => {
       <Toaster />
 
       <Router>
-        <Suspense fallback={<div className="flex items-center justify-center h-screen text-muted-foreground bg-background">Loading...</div>}>
+        <SafePages>
           <Routes>
             <Route path="/" element={<Landing />} />
             <Route path="/login" element={<Login />} />
@@ -203,7 +211,7 @@ const App = () => {
 
             <Route path="*" element={<NotFound />} />
           </Routes>
-        </Suspense>
+        </SafePages>
       </Router>
     </TooltipProvider>
   );

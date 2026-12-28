@@ -117,6 +117,8 @@ app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
 // Serve static frontend files if present
 app.use(express.static(path.join(__dirname, 'gfg-main', 'dist')));
+// A file of an older version is not found. The page itself would be a wrong answer.
+app.use('/assets', (_req, res) => res.status(404).set('Cache-Control', 'no-store').type('txt').send('Not found'));
 
 // ---------------------------------------------------------------------------
 // API Routes
