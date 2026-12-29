@@ -16,6 +16,7 @@ test('the Gmail window tells the app how it went', () => {
   const connected = gmailResultPage({ result: 'connected', email: 'ada@shop.example' });
   assert.match(connected, /"type":"GOOGLE_AUTH_SUCCESS","email":"ada@shop\.example"/);
   assert.match(connected, /accounts\?gmail=connected/);
+  assert.match(connected, /^leave\(\);/m, 'and doesn’t keep people waiting');
   assert.match(gmailResultPage({ result: 'failed', error: 'No' }), /"type":"GOOGLE_AUTH_ERROR","error":"No"/);
-  assert.doesNotMatch(gmailResultPage({ result: 'failed', error: 'No' }), /setTimeout\(leave/, 'a problem stays until it is read');
+  assert.doesNotMatch(gmailResultPage({ result: 'failed', error: 'No' }), /^leave\(\);/m, 'a problem stays until it is read');
 });

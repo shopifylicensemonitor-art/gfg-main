@@ -18,7 +18,7 @@ const { google } = require('../lib/google');
 const nodemailer = require('nodemailer');
 const crypto = require('crypto');
 const { getDb } = require('../db');
-const { pacingFor, gapBounds, validatePacing } = require('../lib/sendPacing');
+const { pacingFor, gapBounds, validatePacing, parseTime } = require('../lib/sendPacing');
 const {
   isGoogleConfigured,
   NOT_CONFIGURED_MESSAGE,
@@ -274,6 +274,26 @@ router.post('/auth-url', (req, res) => {
   }
 });
 
+/**
+ * The mailbox this same try has already connected, or null. Google's code works
+ * once, but phones ask for the page again (reload, reopened tab, weak signal),
+ * so a refused code can belong to a try that went well. The first request may
+ * still be saving: give it a few seconds.
+ */
+async function alreadyConnected(userId, state, waitMs = 4000) {
+  const { iat } = jwt.decode(String(state));
+  const db = await getDb();
+  for (const until = Date.now() + waitMs; ;) {
+    const last = await db.prepare(`
+      SELECT detail, created_at FROM account_events
+      WHERE user_id = ? AND type IN ('mailbox.connected', 'mailbox.reconnected') ORDER BY id DESC LIMIT 1
+    `).get(userId);
+    if (last && parseTime(last.created_at) >= iat * 1000) return last.detail;
+    if (Date.now() >= until) return null;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
 /** A reason worth showing the person as it is. */
 class ConnectError extends Error {}
 
@@ -286,8 +306,17 @@ router.get('/callback', async (req, res) => {
   try {
     const userId = readConnectState(req.query.state);
     if (!userId) throw new ConnectError('This took too long, or didn’t start in Peak Xender. Go back and press Connect Gmail again.');
+    getDb().catch(() => {}); // wakes the database up while Google answers
     const oauth2 = getOAuth2Client(req);
-    const { tokens } = await oauth2.getToken(code);
+    let tokens;
+    try {
+      ({ tokens } = await oauth2.getToken(code));
+    } catch (err) {
+      if (!/invalid_grant/.test(`${err.message} ${err.response?.data?.error || ''}`)) throw err;
+      const email = await alreadyConnected(userId, req.query.state);
+      if (email) return res.send(gmailResultPage({ result: 'connected', email }));
+      throw new ConnectError('Google’s sign-in link works only once and for a few minutes, and this one can’t be used any more. Go back and press Connect Gmail again.');
+    }
     // Google lets people untick each permission and still finish. Without both,
     // emails fail, or follow-ups go to people who already replied.
     const granted = String(tokens.scope || '').split(' ').filter(Boolean);
@@ -296,10 +325,10 @@ router.get('/callback', async (req, res) => {
     }
     oauth2.setCredentials(tokens);
 
-    // Fetch the email address
-    const oauth2Api = google.oauth2({ version: 'v2', auth: oauth2 });
-    const { data } = await oauth2Api.userinfo.get();
-    const email = data.email;
+    // Google's answer usually names the address already. It comes straight from
+    // Google, so it needs no further check; otherwise ask.
+    let email = jwt.decode(tokens.id_token || '')?.email;
+    if (!email) ({ data: { email } } = await google.oauth2({ version: 'v2', auth: oauth2 }).userinfo.get());
 
     const db = await getDb();
     const check = await checkMailboxOwner(db, userId, email);
@@ -324,8 +353,10 @@ router.get('/callback', async (req, res) => {
       `).run(email, encrypt(tokens.access_token), encrypt(tokens.refresh_token), tokens.expiry_date, userId, new Date().toISOString());
     }
     const { id } = await db.prepare('SELECT id FROM accounts WHERE email = ? AND user_id = ?').get(email, userId);
-    await adoptGmailSetup(db, id, google.gmail({ version: 'v1', auth: oauth2 }), { isNew: !existing });
-    await recordEvent(db, userId, existing ? 'mailbox.reconnected' : 'mailbox.connected', email);
+    await Promise.all([
+      adoptGmailSetup(db, id, google.gmail({ version: 'v1', auth: oauth2 }), { isNew: !existing }),
+      recordEvent(db, userId, existing ? 'mailbox.reconnected' : 'mailbox.connected', email),
+    ]);
 
     res.send(gmailResultPage({ result: 'connected', email }));
   } catch (err) {

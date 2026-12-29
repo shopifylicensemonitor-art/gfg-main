@@ -20,10 +20,15 @@ const path = require('node:path');
 const HOUR = 3600 * 1000;
 const { google } = require('../lib/google');
 const gmail = { sendAs: [], sent: [], inbox: [], fails: null };
+const usedCodes = new Set(['spent']); // like Google's, each code works once
 require('../lib/googleOAuth').createOAuth2Client = () => ({
   setCredentials() {},
   generateAuthUrl: ({ state }) => `https://google.example/?state=${encodeURIComponent(state)}`,
-  getToken: async () => ({ tokens: { access_token: 'a', refresh_token: 'r', expiry_date: Date.now() + HOUR } }),
+  getToken: async (code) => {
+    if (usedCodes.has(code)) throw new Error('invalid_grant');
+    usedCodes.add(code);
+    return { tokens: { access_token: 'a', refresh_token: 'r', id_token: gmail.idToken, expiry_date: Date.now() + HOUR } };
+  },
 });
 google.oauth2 = () => ({ userinfo: { get: async () => ({ data: { email: 'new-box@example.com' } }) } });
 google.gmail = () => ({
@@ -113,6 +118,35 @@ test('a new mailbox starts with the address and name Gmail was already set to', 
   const saved = await one('SELECT send_as, checked_at FROM accounts WHERE user_id = ?', user.id);
   assert.equal(saved.send_as, 'sales@brand.example');
   assert.ok(saved.checked_at);
+});
+
+test('the address in Google’s answer saves asking Google for it again', async () => {
+  const user = await person();
+  const state = new URL((await call(user, 'POST', '/api/accounts/auth-url')).body.url).searchParams.get('state');
+  gmail.idToken = require('jsonwebtoken').sign({ email: 'named@example.com' }, 'google');
+  await fetch(`${base}/api/accounts/callback?code=named&state=${encodeURIComponent(state)}`);
+  gmail.idToken = undefined;
+  assert.equal((await one('SELECT email FROM accounts WHERE user_id = ?', user.id)).email, 'named@example.com');
+});
+
+test('opening Google’s answer twice shows that it worked, and a spent code says what to do', async () => {
+  const start = async (user) => new URL((await call(user, 'POST', '/api/accounts/auth-url')).body.url).searchParams.get('state');
+  const finish = async (code, state) => (await fetch(`${base}/api/accounts/callback?code=${code}&state=${encodeURIComponent(state)}`)).text();
+  await db.prepare("DELETE FROM accounts WHERE email = 'new-box@example.com'").run();
+
+  const user = await person();
+  const state = await start(user);
+  const pages = await Promise.all([finish('twice', state), finish('twice', state)]);
+  pages.push(await finish('twice', state)); // the phone reopens the tab
+  for (const page of pages) assert.match(page, /Gmail connected/);
+  assert.equal((await one('SELECT COUNT(*) AS n FROM accounts WHERE user_id = ?', user.id)).n, 1);
+
+  const other = await person();
+  const page = await finish('spent', await start(other));
+  assert.match(page, /Gmail not connected/);
+  assert.match(page, /press Connect Gmail again/);
+  assert.doesNotMatch(page, /invalid_grant|new-box@example/);
+  assert.match(page, /history\.replaceState/, 'a reload must not send the code again');
 });
 
 test('an answer from another address or through a forwarder is matched to the email it answers', async () => {

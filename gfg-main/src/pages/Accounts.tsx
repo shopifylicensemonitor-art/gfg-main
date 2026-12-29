@@ -15,6 +15,7 @@ import { MailboxSheet } from '@/components/MailboxSheet';
 import { SendingPaceSheet } from '@/components/SendingPaceSheet';
 import { SmtpSheet } from '@/components/SmtpSheet';
 import { openGoogleWindow } from '@/lib/googleWindow';
+import { prepareConnectLink, takeConnectLink } from '@/lib/connectLink';
 import { ConfirmSheet, type ConfirmSheetProps } from '@/components/ui/confirm-sheet';
 import { PageHeader } from '@/components/PageHeader';
 import { timeAgo } from '@/lib/time';
@@ -85,6 +86,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
       .then(s => {
         if (s.GOOGLE_OAUTH_CONFIGURED !== undefined) {
           setGoogleConfigured(s.GOOGLE_OAUTH_CONFIGURED === 'true');
+          if (s.GOOGLE_OAUTH_CONFIGURED === 'true') prepareConnectLink();
         }
       })
       .catch(() => { /* leave unknown; the click will report the error */ });
@@ -108,6 +110,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
       atGoogle.current = false;
       setLoading(false);
       loadAccounts();
+      prepareConnectLink();
     };
 
     window.addEventListener('message', handleMessage);
@@ -127,7 +130,8 @@ export default function Accounts({ requirePin }: AccountsProps) {
     setParams({}, { replace: true });
   }, [params, setParams]);
 
-  const handleConnect = () => {
+  /** `email`: the mailbox to connect again, so Google needn't ask which one. */
+  const handleConnect = (email?: string) => {
     const action = async () => {
       const notSetUp = () => toast({
         variant: 'destructive',
@@ -138,8 +142,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
       const google = openGoogleWindow();
       setLoading(true);
       try {
-        const { url } = await api.getAuthUrl();
-        atGoogle.current = google.go(url);
+        atGoogle.current = google.go(await takeConnectLink(email));
       } catch (e) {
         google.close();
         const message = e instanceof Error ? e.message : '';
@@ -253,14 +256,14 @@ export default function Accounts({ requirePin }: AccountsProps) {
             : 'The mailboxes your emails go out from.'}
           actions={(
             <>
-              <Button onClick={handleConnect} disabled={loading}><Mail className="h-4 w-4" />Connect Gmail</Button>
+              <Button onClick={() => handleConnect()} disabled={loading}><Mail className="h-4 w-4" />Connect Gmail</Button>
               <Button onClick={handleConnectSmtp} disabled={loading} variant="outline"><Server className="h-4 w-4" />Connect SMTP</Button>
             </>
           )}
         />
 
         {!loaded ? <SkeletonRows rows={3} /> : accounts.length === 0 ? (
-          <EmptyState icon={Mail} title="No mailbox yet" description="Connect the Gmail you send from. For another provider, use its SMTP details." action={<Button onClick={handleConnect} disabled={loading}>Connect Gmail</Button>} />
+          <EmptyState icon={Mail} title="No mailbox yet" description="Connect the Gmail you send from. For another provider, use its SMTP details." action={<Button onClick={() => handleConnect()} disabled={loading}>Connect Gmail</Button>} />
         ) : (
           <ul className="space-y-4">
             {accounts.map((acct) => {
@@ -292,7 +295,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
                     {trouble && (
                       <div role="status" className="flex flex-col items-start gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                         <p className="text-sm text-foreground">{trouble.text}</p>
-                        <Button size="sm" className="shrink-0" disabled={loading || checking === acct.id} onClick={() => (acct.check_problem === 'alias' ? setAddressing(acct) : acct.check_problem === 'connection' ? handleCheck(acct) : acct.type === 'smtp' ? handleConnectSmtp() : handleConnect())}>{trouble.action}</Button>
+                        <Button size="sm" className="shrink-0" disabled={loading || checking === acct.id} onClick={() => (acct.check_problem === 'alias' ? setAddressing(acct) : acct.check_problem === 'connection' ? handleCheck(acct) : acct.type === 'smtp' ? handleConnectSmtp() : handleConnect(acct.email))}>{trouble.action}</Button>
                       </div>
                     )}
                     <div className="space-y-2 p-4">
