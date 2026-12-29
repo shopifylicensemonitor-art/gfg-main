@@ -22,6 +22,7 @@ const { aliasesOf, ownsAddress, senderOf } = require('../lib/mailbox');
 const { addressesIn, recordBounce, forgetBounce } = require('../lib/bounces');
 const { sameMailboxKey } = require('../lib/addressRules');
 const { readReply, isAutoReply, kindOfReply, firstWords } = require('../lib/replies');
+const { settingsOf, incomingProblem, explainIncoming, newMessages: newInMailbox } = require('../lib/incoming');
 
 // /:id routes work only on messages in the signed-in user's inbox.
 router.param('id', requireOwned('inbox_messages', { notFound: 'Message not found.' }));
@@ -114,6 +115,72 @@ function deliveryReport(payload) {
   // Gmail takes the report apart: each address is then a part whose lines are its headers.
   const lines = (payload.headers || []).filter((h) => /^(final-recipient|original-recipient|action|status|diagnostic-code)$/i.test(h.name)).map((h) => `${h.name}: ${h.value}`).join('\n');
   return [own, lines, ...(payload.parts || []).map(deliveryReport)].filter(Boolean).join('\n\n');
+}
+
+/** One Gmail mailbox's messages. Each is opened only when its turn comes. */
+async function fromGmail(account, threads) {
+  const oauth2 = getOAuth2Client();
+  oauth2.setCredentials({ access_token: await ensureFreshToken(account) });
+  const gmail = google.gmail({ version: 'v1', auth: oauth2 });
+  return (await messagesToOpen(gmail, threads)).map((item) => ({
+    id: String(item.id),
+    open: async () => {
+      const { data } = await gmail.users.messages.get({ userId: 'me', id: item.id, format: 'full' });
+      return { ...data, id: String(data.id || item.id), threadId: data.threadId || null };
+    },
+  }));
+}
+
+const AFTER_REFUSAL_MS = 6 * 3600 * 1000;
+const MAILBOXES_A_RUN = 15;
+const AT_THE_SAME_TIME = 5;
+const START_WITHIN_MS = 6000; // slow servers must not use up the live site's 30 seconds; the rest goes first next time
+
+/** After a refused password, asking again every five minutes can get a mailbox locked. Check now always asks. */
+const isDue = (account) => !(account.imap_problem === 'signin' && Date.now() - Date.parse(account.imap_checked_at) < AFTER_REFUSAL_MS);
+
+/** Several other mailboxes at once: account id → { messages, skipped, state } or { error }. */
+async function fromOtherMailboxes(db, accounts, userContext) {
+  const found = new Map();
+  const waiting = [...accounts];
+  const started = Date.now();
+  const readOne = async (account) => {
+    const { spelling, known } = await userContext(account.user_id);
+    const isKnown = (address) => known.has(address) || spelling.has(sameMailboxKey(address));
+    return newInMailbox(settingsOf(account), {
+      state: parseFields(account.imap_state),
+      idFor: (messageId) => `imap:${account.user_id}:${messageId}`,
+      wanted: async (headers) => {
+        const from = parseEmailAddress(findHeaderValue(headers, 'From'));
+        return isBounce(from) || isKnown(from) || writersIn(headers).some(isKnown) || Boolean(await answeredEmail(db, account.user_id, headers));
+      },
+    });
+  };
+  await Promise.all(Array.from({ length: AT_THE_SAME_TIME }, async () => {
+    while (waiting.length && Date.now() - started < START_WITHIN_MS) {
+      const account = waiting.shift();
+      try {
+        // Noted first: if this run is cut short, the next one starts with another mailbox.
+        await db.prepare('UPDATE accounts SET imap_checked_at = ? WHERE id = ?').run(new Date().toISOString(), account.id);
+        found.set(account.id, await readOne(account));
+      } catch (error) {
+        found.set(account.id, { error });
+      }
+    }
+  }));
+  return found;
+}
+
+/** How the last look into an other mailbox went. One failed connection says little, so it's named after two. */
+async function saveOutcome(db, account, { state, error }) {
+  const at = new Date().toISOString();
+  if (!error) {
+    await db.prepare('UPDATE accounts SET imap_state = ?, imap_checked_at = ?, imap_problem = NULL, imap_failures = 0 WHERE id = ?').run(JSON.stringify(state), at, account.id);
+    return;
+  }
+  const failures = (Number(account.imap_failures) || 0) + 1;
+  const problem = incomingProblem(error) === 'signin' ? 'signin' : failures > 1 ? 'connection' : account.imap_problem || null;
+  await db.prepare('UPDATE accounts SET imap_checked_at = ?, imap_problem = ?, imap_failures = ? WHERE id = ?').run(at, problem, failures, account.id);
 }
 
 /** Bounces and out-of-office notes arrive in the same conversation, but nobody answered. */
@@ -285,7 +352,7 @@ router.get('/summary', async (req, res) => {
     const userId = ownerId(req);
     const rows = await db.prepare('SELECT sentiment, COUNT(*) AS n, SUM(CASE WHEN COALESCE(is_read, 0) = 0 THEN 1 ELSE 0 END) AS unread FROM inbox_messages WHERE user_id = ? GROUP BY sentiment').all(userId);
     const total = (key) => rows.reduce((sum, r) => sum + Number(r[key] || 0), 0);
-    const boxes = await db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE user_id = ? AND status = 'active' AND type IN ('oauth', 'google')").get(userId);
+    const boxes = await db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE user_id = ? AND status = 'active' AND (type IN ('oauth', 'google') OR (type = 'smtp' AND COALESCE(imap_host, '') <> ''))").get(userId);
     res.json({
       all: total('n'), unread: total('unread'),
       kinds: Object.fromEntries(rows.map((r) => [r.sentiment || 'neutral', Number(r.n)])),
@@ -300,7 +367,7 @@ router.get('/summary', async (req, res) => {
  * POST /api/inbox/sync — Trigger email receiving sync for connected accounts
  */
 /**
- * Import prospect replies from every active Gmail sender. Used by the
+ * Import prospect replies from every active mailbox we can read. Used by the
  * Check now button and, every few minutes, by the scheduler so replies stop
  * follow-ups without anyone clicking anything.
  */
@@ -309,16 +376,20 @@ async function syncInboxes({ userId = null } = {}) {
     await relabel(db);
     // The Check now button checks your own mailboxes; the worker checks everyone's
     // (each message is filed under the mailbox owner's account).
-    const accounts = userId
-      ? await db.prepare("SELECT * FROM accounts WHERE status = 'active' AND type IN ('oauth', 'google') AND user_id = ?").all(userId)
-      : await db.prepare(`SELECT a.* FROM accounts a JOIN users u ON u.id = a.user_id
-          WHERE a.status = 'active' AND a.type IN ('oauth', 'google') AND COALESCE(u.status, 'active') = 'active'`).all();
+    const readable = userId
+      ? await db.prepare("SELECT * FROM accounts WHERE status = 'active' AND (type IN ('oauth', 'google') OR (type = 'smtp' AND COALESCE(imap_host, '') <> '')) AND user_id = ?").all(userId)
+      : await db.prepare(`SELECT * FROM accounts WHERE status = 'active' AND (type IN ('oauth', 'google') OR (type = 'smtp' AND COALESCE(imap_host, '') <> ''))
+          AND user_id IN (SELECT id FROM users WHERE COALESCE(status, 'active') = 'active')`).all();
+    // Other mailboxes take longer, so a run does the ones that waited longest.
+    const others = readable.filter((a) => a.type === 'smtp' && a.user_id && (userId || isDue(a)))
+      .sort((a, b) => String(a.imap_checked_at || '').localeCompare(String(b.imap_checked_at || ''))).slice(0, MAILBOXES_A_RUN);
+    const accounts = [...readable.filter((a) => a.type !== 'smtp'), ...others];
 
     if (!Array.isArray(accounts) || accounts.length === 0) {
       return {
         status: 200,
         success: true,
-        message: 'No active Gmail sender accounts to sync.',
+        message: 'No active mailbox to read replies from.',
         syncedAccounts: 0,
         newMessages: 0,
         skippedUnknown: 0,
@@ -349,26 +420,24 @@ async function syncInboxes({ userId = null } = {}) {
       return perUser.get(ownerUserId);
     }
 
+    const other = await fromOtherMailboxes(db, others, userContext);
+
     for (const account of accounts) {
+      const isOther = account.type === 'smtp';
       try {
         if (!account.user_id) continue;
         const { known, spelling, saved, ownMailboxes } = await userContext(account.user_id);
-        const accessToken = await ensureFreshToken(account);
-        const oauth2 = getOAuth2Client();
-        oauth2.setCredentials({ access_token: accessToken });
-        const gmail = google.gmail({ version: 'v1', auth: oauth2 });
+        const read = other.get(account.id);
+        if (isOther && !read) continue; // no time left for it now
+        if (read && read.error) throw read.error;
+        if (read) skippedUnknown += read.skipped;
 
         const threads = await emailedThreads(db, account.id);
-        for (const item of await messagesToOpen(gmail, threads)) {
-          if (saved.has(String(item.id))) continue;
+        for (const item of read ? read.messages : await fromGmail(account, threads)) {
+          if (saved.has(item.id)) continue;
 
-          const messageResponse = await gmail.users.messages.get({
-            userId: 'me',
-            id: item.id,
-            format: 'full',
-          });
-
-          const payload = messageResponse.data.payload || {};
+          const message = item.open ? await item.open() : item;
+          const payload = message.payload || {};
           const headers = Array.isArray(payload.headers) ? payload.headers : [];
           const from = findHeaderValue(headers, 'From');
           const to = findHeaderValue(headers, 'To') || account.email;
@@ -384,9 +453,9 @@ async function syncInboxes({ userId = null } = {}) {
           }
           const sender_email = knownAs(writtenFrom) || writtenFrom;
           const recipient_email = parseEmailAddress(to) || account.email;
-          const messageId = String(messageResponse.data.id || item.id);
+          const messageId = message.id;
 
-          const threadId = messageResponse.data.threadId || null;
+          const { threadId } = message;
           const answers = threads.has(String(threadId)) ? null : await answeredEmail(db, account.user_id, headers);
           const emailed = threads.get(String(threadId)) || (answers && answers.email);
           const ourThread = (answers && answers.thread_id) || threadId;
@@ -421,7 +490,7 @@ async function syncInboxes({ userId = null } = {}) {
           const { body_text, body_html } = extractMessageBody(payload);
           const sentiment = kindOfReply(readReply({ body_text, body_html }).text, { subject, automatic });
           // When it arrived, not when we found it.
-          const arrived = new Date(Number(messageResponse.data.internalDate) || Date.now()).toISOString().replace('T', ' ').replace(/\.\d+/, '');
+          const arrived = new Date(Number(message.internalDate) || Date.now()).toISOString().replace('T', ' ').replace(/\.\d+/, '');
 
           const insertResult = await db.prepare(`
             INSERT INTO inbox_messages
@@ -447,18 +516,20 @@ async function syncInboxes({ userId = null } = {}) {
           }
         }
 
+        if (read) await saveOutcome(db, account, read);
         syncedAccounts += 1;
       } catch (accountErr) {
         logger.warn({ err: accountErr, account: account.email }, 'Inbox sync failed for one account');
+        if (isOther) await saveOutcome(db, account, { error: accountErr });
         failures.push({
           account: account.email,
-          error: isScopeError(accountErr) ? READ_SCOPE_MISSING : String(accountErr.message || accountErr),
+          error: isOther ? explainIncoming(accountErr) : isScopeError(accountErr) ? READ_SCOPE_MISSING : String(accountErr.message || accountErr),
         });
       }
     }
 
-    const parts = [`Checked ${syncedAccounts} of ${accounts.length} Gmail ${accounts.length === 1 ? 'mailbox' : 'mailboxes'}, ${newMessages} new ${newMessages === 1 ? 'email' : 'emails'}.`];
-    if (skippedUnknown) parts.push(`Left in Gmail: ${skippedUnknown} from people who aren’t your contacts.`);
+    const parts = [`Checked ${syncedAccounts} of ${accounts.length} ${accounts.length === 1 ? 'mailbox' : 'mailboxes'}, ${newMessages} new ${newMessages === 1 ? 'email' : 'emails'}.`];
+    if (skippedUnknown) parts.push(`Left in your mailbox: ${skippedUnknown} from people who aren’t your contacts.`);
     if (failures.length) parts.push(failures.map((f) => `${f.account}: ${f.error}`).join(' '));
 
     return {

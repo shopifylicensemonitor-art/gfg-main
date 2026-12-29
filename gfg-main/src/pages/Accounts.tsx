@@ -10,10 +10,11 @@ import { SkeletonRows } from '@/components/ui/skeleton';
 import { StatusPill } from '@/components/ui/status-pill';
 import { UsageBar } from '@/components/ui/usage-bar';
 import { showError, toast } from '@/hooks/use-toast';
-import { AtSign, Gauge, Mail, Pause, Play, RefreshCw, Server, ShieldCheck, Trash2 } from 'lucide-react';
+import { AtSign, Gauge, Mail, MessageSquareReply, Pause, Play, RefreshCw, Server, ShieldCheck, Trash2 } from 'lucide-react';
 import { MailboxSheet } from '@/components/MailboxSheet';
 import { SendingPaceSheet } from '@/components/SendingPaceSheet';
 import { SmtpSheet } from '@/components/SmtpSheet';
+import { IncomingSheet } from '@/components/IncomingSheet';
 import { openGoogleWindow } from '@/lib/googleWindow';
 import { prepareConnectLink, takeConnectLink } from '@/lib/connectLink';
 import { ConfirmSheet, type ConfirmSheetProps } from '@/components/ui/confirm-sheet';
@@ -50,6 +51,15 @@ function problemOf(a: Account): { pill: string; text: string; action: string; st
   return null;
 }
 
+/** Replies to it aren't coming in, and what that means. */
+function repliesMissing(a: Account): string | null {
+  if (a.type !== 'smtp') return null;
+  if (!a.receives) return 'Replies to this mailbox don’t come in here yet, so follow-ups also go to people who answered.';
+  if (a.imap_problem === 'signin') return 'We can’t get in to read replies any more, so follow-ups also go to people who answered. The password may have changed.';
+  if (a.imap_problem === 'connection') return 'The last checks for replies couldn’t reach the incoming server. It’s tried again by itself.';
+  return null;
+}
+
 export default function Accounts({ requirePin }: AccountsProps) {
   const [question, setQuestion] = useState<Omit<ConfirmSheetProps, 'open' | 'onOpenChange'> | null>(null);
   const [params, setParams] = useSearchParams();
@@ -61,6 +71,7 @@ export default function Accounts({ requirePin }: AccountsProps) {
   const [pacingAccount, setPacingAccount] = useState<Account | null>(null);
   const [addressing, setAddressing] = useState<Account | null>(null);
   const [checking, setChecking] = useState<number | null>(null);
+  const [receiving, setReceiving] = useState<number | null>(null);
 
   const [showSmtp, setShowSmtp] = useState(false);
   // null = unknown yet; false = server has no Google OAuth keys
@@ -263,16 +274,18 @@ export default function Accounts({ requirePin }: AccountsProps) {
         />
 
         {!loaded ? <SkeletonRows rows={3} /> : accounts.length === 0 ? (
-          <EmptyState icon={Mail} title="No mailbox yet" description="Connect the Gmail you send from. For another provider, use its SMTP details." action={<Button onClick={() => handleConnect()} disabled={loading}>Connect Gmail</Button>} />
+          <EmptyState icon={Mail} title="No mailbox yet" description="Connect the Gmail you send from. For another provider, use Connect SMTP." action={<Button onClick={() => handleConnect()} disabled={loading}>Connect Gmail</Button>} />
         ) : (
           <ul className="space-y-4">
             {accounts.map((acct) => {
               const paused = acct.status !== 'active';
               const trouble = problemOf(acct);
               const from = acct.send_as || acct.email;
+              const noReplies = trouble ? null : repliesMissing(acct);
               const status = <StatusPill status={paused ? 'paused' : trouble ? (trouble.stops ? 'failed' : 'risky') : 'active'} label={paused ? undefined : trouble?.pill} />;
               const actions: RowAction[] = [
                 { label: 'Check now', icon: ShieldCheck, onSelect: () => handleCheck(acct) },
+                ...(acct.type === 'smtp' ? [{ label: 'Set up replies', icon: MessageSquareReply, onSelect: () => setReceiving(acct.id) }] : []),
                 { label: 'Reset today’s count', icon: RefreshCw, onSelect: () => handleReset(acct.id, acct.email) },
                 { label: 'Disconnect', icon: Trash2, destructive: true, onSelect: () => handleDelete(acct.id, acct.email) },
               ];
@@ -296,6 +309,12 @@ export default function Accounts({ requirePin }: AccountsProps) {
                       <div role="status" className="flex flex-col items-start gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                         <p className="text-sm text-foreground">{trouble.text}</p>
                         <Button size="sm" className="shrink-0" disabled={loading || checking === acct.id} onClick={() => (acct.check_problem === 'alias' ? setAddressing(acct) : acct.check_problem === 'connection' ? handleCheck(acct) : acct.type === 'smtp' ? handleConnectSmtp() : handleConnect(acct.email))}>{trouble.action}</Button>
+                      </div>
+                    )}
+                    {noReplies && (
+                      <div role="status" className="flex flex-col items-start gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+                        <p className="text-sm text-foreground">{noReplies}</p>
+                        <Button size="sm" variant="outline" className="shrink-0" onClick={() => setReceiving(acct.id)}>Set up replies</Button>
                       </div>
                     )}
                     <div className="space-y-2 p-4">
@@ -328,7 +347,8 @@ export default function Accounts({ requirePin }: AccountsProps) {
       <MailboxSheet account={addressing} accounts={accounts} onClose={() => setAddressing(null)} onSaved={loadAccounts} />
       <SendingPaceSheet account={pacingAccount} onClose={() => setPacingAccount(null)} onSaved={loadAccounts} />
 
-      <SmtpSheet open={showSmtp} onOpenChange={setShowSmtp} onConnected={loadAccounts} />
+      <SmtpSheet open={showSmtp} onOpenChange={setShowSmtp} onConnected={async (id, replies) => { await loadAccounts(); if (!replies) setReceiving(id); }} />
+      <IncomingSheet account={accounts.find((a) => a.id === receiving) ?? null} onClose={() => setReceiving(null)} onSaved={loadAccounts} />
       {question && <ConfirmSheet open onOpenChange={(open) => { if (!open) setQuestion(null); }} {...question} />}
     </AppShell>
   );

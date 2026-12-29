@@ -3,7 +3,7 @@ import { SEO } from '@/components/SEO';
 import { Facts, ReadingPage } from '@/components/public/ReadingPage';
 import { SUPPORT_EMAIL, supportLink } from '@/lib/support';
 
-const DESCRIPTION = 'What Peak Xender keeps about you, how it uses your Gmail account, who else handles your data, and how to delete it.';
+const DESCRIPTION = 'What Peak Xender keeps about you, how it uses your mailboxes, who else handles your data, and how to delete it.';
 
 const outside = { target: '_blank', rel: 'noopener noreferrer' };
 
@@ -18,7 +18,7 @@ const SECTIONS = [
     body: (
       <ul>
         <li>We use your contacts, emails and mailboxes only for the features you use, such as sending, following up and showing you the replies.</li>
-        <li>From your Gmail inbox we keep only messages from your contacts and from people you’ve emailed here. We never keep the rest.</li>
+        <li>From your inbox we keep only messages from your contacts and from people you’ve emailed here. We never keep the rest.</li>
         <li>Mailbox passwords, Google keys and AI keys are encrypted before they’re saved.</li>
         <li>We don’t sell your data, use it for advertising or train AI models with it.</li>
         <li>You can download your data or delete your account yourself, at any time.</li>
@@ -32,10 +32,10 @@ const SECTIONS = [
       <Facts
         items={[
           { name: 'Your account', text: 'Your name, email address and profile picture from Google. For each device you sign in on: its browser, IP address and when you used it. A history of sign-ins and important changes.' },
-          { name: 'Mailboxes', text: 'The address, your sending limits, the other addresses Gmail lets you send from, whether it still works, and what it takes to send from it: keys from Google, or your mail server’s address, username and password.' },
+          { name: 'Mailboxes', text: 'The address, your sending limits, the other addresses Gmail lets you send from, whether it still works, and what it takes to send from it: keys from Google, or your mail servers’ addresses, username and password. For a mailbox that isn’t Gmail, also how far we’ve read, so we don’t read the same messages twice.' },
           { name: 'Contacts', text: 'The addresses and columns you import, whether an address looks valid or an email to it came back, and who has unsubscribed.' },
           { name: 'Emails', text: 'Your templates, campaigns and follow-ups, and every email sent: to whom, from which mailbox, when, its text, and whether it failed.' },
-          { name: 'Replies', text: <>Who wrote it, the subject, the text, the time and what you answered here. <Link to={{ hash: 'google' }}>Your Google account</Link> explains which messages we keep.</> },
+          { name: 'Replies', text: <>Who wrote it, the subject, the text, the time and what you answered here. <Link to={{ hash: 'google' }}>Your Google account</Link> and <Link to={{ hash: 'other-mailboxes' }}>Mailboxes that aren’t Gmail</Link> explain which messages we keep.</> },
           { name: 'Opens and clicks', text: 'How often a campaign email was opened and its links were clicked. Those emails contain a tiny hidden image, and their links pass through our server. We only count: we don’t keep the reader’s location or device.' },
           { name: 'Quick Send', text: 'The list, text and settings you’re working on, with your device’s IP address, so you can carry on later.' },
           { name: 'AI settings', text: 'The AI service and key you add, and the rules you write for it.' },
@@ -83,6 +83,24 @@ const SECTIONS = [
     ),
   },
   {
+    id: 'other-mailboxes',
+    title: 'Mailboxes that aren’t Gmail',
+    body: (
+      <>
+        <p>
+          When you connect one with its SMTP details, we also try to sign in to its incoming server with the same username and password, to find replies. If that works, or if you fill in that
+          server yourself, we look for new messages in the inbox and spam folder about every five minutes, and when you press Check now in the Inbox. The first time we go back 30 days.
+        </p>
+        <p>
+          Of each new message we first read only the headers, such as who sent it, the subject and which email it answers. We open and save it only if it answers an email you
+          sent here, or comes from one of your contacts or someone you’ve emailed here. We also open notices that an email came back, and remember the address that doesn’t
+          exist. We don’t open or save the rest. We only read: nothing in the mailbox is changed, deleted or marked as read.
+        </p>
+        <p>To stop this, choose Set up replies in the mailbox’s menu and then Stop reading replies, or remove the mailbox.</p>
+      </>
+    ),
+  },
+  {
     id: 'protection',
     title: 'How we protect it',
     body: (
@@ -102,7 +120,7 @@ const SECTIONS = [
         <Facts
           items={[
             { name: 'Google', text: 'Sends and reads email for Gmail mailboxes, and signs you in. Our pages also load their fonts from Google, which shows Google your IP address. If you choose a web font for an email, some mail apps load it from Google in the same way.' },
-            { name: 'Your mail server', text: 'Sends your emails, if you connect a mailbox with its SMTP details.' },
+            { name: 'Your mail servers', text: 'Send your emails and give us the replies, if you connect a mailbox that isn’t Gmail.' },
             { name: 'Netlify, Supabase', text: 'Run our website and store our database.' },
             {
               name: 'Your AI service',
@@ -176,7 +194,7 @@ export default function Privacy() {
       <ReadingPage
         title="Privacy Policy"
         intro="What Peak Xender keeps about you, what it’s used for, who else handles it, and how to delete it."
-        updated="28 December 2026"
+        updated="29 December 2026"
         sections={SECTIONS}
       />
     </>

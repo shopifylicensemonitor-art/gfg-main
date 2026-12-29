@@ -34,6 +34,7 @@ const { encrypt, decrypt } = require('../lib/secrets');
 const { htmlToText } = require('../lib/plainText');
 const { withFonts } = require('../lib/emailFonts');
 const { gmailResultPage } = require('../lib/simplePage');
+const { settingsOf, receives, explainIncoming, tryIncoming, findIncoming } = require('../lib/incoming');
 const { aliasesOf, ownsAddress, senderOf, refreshAliases, adoptGmailSetup, checkMailbox } = require('../lib/mailbox');
 
 // Every /:id route below works only on a mailbox the signed-in user owns.
@@ -225,7 +226,8 @@ router.get('/', async (req, res) => {
              type, smtp_host, smtp_port, smtp_secure, created_at,
              ramp_enabled, ramp_start, ramp_days, ramp_started_at,
              min_gap_seconds, max_gap_seconds, next_send_at,
-             aliases, send_as, reply_to, checked_at, check_problem
+             aliases, send_as, reply_to, checked_at, check_problem,
+             imap_host, imap_port, imap_user, imap_problem
       FROM accounts
       WHERE user_id = ?
       ORDER BY id
@@ -237,6 +239,7 @@ router.get('/', async (req, res) => {
         ...a,
         aliases: a.aliases ? aliasesOf(a) : null, // null: not looked up yet
         send_as: senderOf(a).email,
+        receives: receives(a),
         today_limit: p.todayLimit,
         ramp_day: p.rampDay,
         ramp_days: p.rampDays,
@@ -391,15 +394,21 @@ router.post('/smtp', async (req, res) => {
       port: security.port,
       secure: security.secure,
       auth: { user, pass },
+      connectionTimeout: 8000, greetingTimeout: 8000, socketTimeout: 8000,
     });
-
-    await transport.verify();
 
     const db = await getDb();
     const userId = ownerId(req);
     const check = await checkMailboxOwner(db, userId, email);
     if (check.error) return res.status(400).json({ error: check.error });
     const existing = check.existing;
+    // Someone who filled in where replies come in keeps that; for the rest we look for it.
+    const before = existing && await db.prepare('SELECT * FROM accounts WHERE id = ?').get(existing.id);
+    const kept = before && before.imap_host ? { host: before.imap_host, port: before.imap_port } : null;
+    const [, incoming] = await Promise.all([
+      transport.verify(),
+      kept ? tryIncoming(settingsOf({ ...before, smtp_user: user, smtp_pass: pass })).then(() => kept, () => null) : findIncoming(host, { user, pass }),
+    ]);
 
     if (existing) {
       await db.prepare(`
@@ -416,11 +425,52 @@ router.post('/smtp', async (req, res) => {
       `).run(email, host, security.port, user, encrypt(pass), security.secure ? 1 : 0, display_name || '', userId, new Date().toISOString());
     }
     transportCache.delete(String(existing ? existing.id : ''));
+    const { id } = await db.prepare('SELECT id FROM accounts WHERE LOWER(email) = ? AND user_id = ?').get(String(email).toLowerCase(), userId);
+    if (incoming) {
+      await db.prepare('UPDATE accounts SET imap_host = ?, imap_port = ?, imap_problem = NULL, imap_failures = 0 WHERE id = ?').run(incoming.host, incoming.port, id);
+    } else if (kept) {
+      await db.prepare("UPDATE accounts SET imap_problem = 'connection' WHERE id = ?").run(id);
+    }
     await recordEvent(db, userId, existing ? 'mailbox.reconnected' : 'mailbox.connected', email);
 
-    res.json({ success: true, message: `SMTP account ${email} connected and verified.` });
+    res.json({ success: true, id, replies: Boolean(incoming), message: `SMTP account ${email} connected and verified.` });
   } catch (err) {
     res.status(400).json({ error: `SMTP verification failed: ${explainSmtpError(err)}` });
+  }
+});
+
+/**
+ * PUT /:id/incoming — { host, port, user, pass }: where replies come in, for a
+ * mailbox that isn't Gmail. Tried before it's saved. Without a name or password
+ * it uses the ones for sending; without a host, replies are no longer read.
+ */
+router.put('/:id/incoming', async (req, res) => {
+  try {
+    const db = await getDb();
+    const account = await db.prepare('SELECT * FROM accounts WHERE id = ? AND user_id = ?').get(req.params.id, ownerId(req));
+    if (account.type !== 'smtp') return res.status(400).json({ error: 'Replies to a Gmail mailbox come in by themselves.' });
+    const text = (name) => String((req.body && req.body[name]) || '').trim();
+    const save = (host, port, user, pass) => db.prepare(`UPDATE accounts SET imap_host = ?, imap_port = ?, imap_user = ?, imap_pass = ?,
+      imap_state = NULL, imap_problem = NULL, imap_failures = 0, imap_checked_at = NULL WHERE id = ?`).run(host, port, user, pass, account.id);
+    const host = text('host').toLowerCase();
+    if (!host) {
+      await save(null, null, null, null);
+      return res.json({ success: true });
+    }
+    const port = Number(text('port')) || 993;
+    const user = text('user') && text('user') !== account.smtp_user ? text('user') : null;
+    // A password we already have is kept, but only for the same server and name.
+    const same = host === account.imap_host && user === (account.imap_user || null);
+    const pass = req.body.pass ? encrypt(String(req.body.pass)) : same ? account.imap_pass : null;
+    try {
+      await tryIncoming(settingsOf({ ...account, imap_host: host, imap_port: port, imap_user: user, imap_pass: pass }));
+    } catch (err) {
+      return res.status(400).json({ error: explainIncoming(err) });
+    }
+    await save(host, port, user, pass);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 

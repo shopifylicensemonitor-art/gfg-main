@@ -11,6 +11,7 @@ import { startKeepingPlace } from "./lib/keepPlace";
 // Lazy-load non-critical routes for faster initial load
 const QuickSend = lazy(() => import("./pages/QuickSend"));
 const Help = lazy(() => import("./pages/Help"));
+const Pricing = lazy(() => import("./pages/Pricing"));
 const Privacy = lazy(() => import("./pages/Privacy"));
 const ReportAbuse = lazy(() => import("./pages/ReportAbuse"));
 const Terms = lazy(() => import("./pages/Terms"));
@@ -112,6 +113,7 @@ const App = () => {
             <Route path="/about" element={<About />} />
             <Route path="/contact" element={<Contact />} />
             <Route path="/help" element={<Help />} />
+            <Route path="/pricing" element={<Pricing />} />
             <Route path="/privacy" element={<Privacy />} />
             <Route path="/terms" element={<Terms />} />
             <Route path="/report-abuse" element={<ReportAbuse />} />

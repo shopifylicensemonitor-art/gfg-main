@@ -8,7 +8,8 @@ import { toast } from '@/hooks/use-toast';
 interface SmtpSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onConnected: () => void;
+  /** `replies` is false when we couldn't find where its replies come in. */
+  onConnected: (id: number, replies: boolean) => void;
 }
 
 const EMPTY = { email: '', name: '', host: '', port: '587', user: '', pass: '', ssl: false };
@@ -26,7 +27,7 @@ export function SmtpSheet({ open, onOpenChange, onConnected }: SmtpSheetProps) {
     setBusy(true);
     setError(null);
     try {
-      await api.connectSmtp({
+      const { id: connected, replies } = await api.connectSmtp({
         email: form.email.trim(),
         smtp_host: form.host.trim(),
         smtp_port: Number(form.port) || 587,
@@ -35,10 +36,10 @@ export function SmtpSheet({ open, onOpenChange, onConnected }: SmtpSheetProps) {
         smtp_secure: form.ssl,
         display_name: form.name.trim() || undefined,
       });
-      toast({ title: 'Mailbox connected', description: `${form.email.trim()} is ready to send.` });
+      toast({ title: 'Mailbox connected', description: replies ? `${form.email.trim()} is ready to send, and replies show up in your Inbox here.` : `${form.email.trim()} is ready to send.` });
       setForm(EMPTY);
       onOpenChange(false);
-      onConnected();
+      onConnected(connected, replies);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The mailbox could not be reached.');
     }
@@ -51,7 +52,7 @@ export function SmtpSheet({ open, onOpenChange, onConnected }: SmtpSheetProps) {
       open={open}
       onOpenChange={(o) => { if (busy) return; setError(null); onOpenChange(o); }}
       title="Connect by SMTP"
-      description="For Outlook, your own domain and other mailboxes. Your email provider has these details."
+      description="For your own domain, Zoho, Yahoo and other mailboxes. Your email provider has these details. We find where replies come in ourselves."
       desktop="center"
       footer={
         <>

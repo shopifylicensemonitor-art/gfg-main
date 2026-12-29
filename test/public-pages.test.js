@@ -27,3 +27,10 @@ test('every public address in the sitemap is a page of the app', () => {
   assert.ok(listed.includes('/report-abuse'));
   for (const page of listed) assert.ok(routes.some((r) => new RegExp(`^${r.replace(/:\w+/g, '[^/]+')}$`).test(page)), page);
 });
+
+test('the Pricing page shows the limits accounts really have now', () => {
+  const { DEFAULTS } = require('../lib/limits');
+  const page = read('src/pages/Pricing.tsx');
+  const now = (name) => Number(new RegExp(`name: '${name}', now: '([\\d,]+)'`).exec(page)[1].replace(/,/g, ''));
+  assert.deepEqual({ mailboxes: now('Mailboxes'), dailySends: now('Emails a day'), contacts: now('Contacts') }, DEFAULTS);
+});

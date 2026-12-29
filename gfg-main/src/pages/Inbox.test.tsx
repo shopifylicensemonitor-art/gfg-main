@@ -59,7 +59,7 @@ describe('the list', () => {
     on.getInboxMessages.mockResolvedValue([]);
     on.getInboxSummary.mockResolvedValue({ all: 0, unread: 0, kinds: {}, can_receive: false });
     open();
-    expect(await screen.findByText('Connect Gmail to see replies')).toBeInTheDocument();
+    expect(await screen.findByText('Connect a mailbox to see replies')).toBeInTheDocument();
   });
 
   it('checks for new replies and says which mailbox failed', async () => {

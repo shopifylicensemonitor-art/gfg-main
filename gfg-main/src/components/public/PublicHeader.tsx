@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 const LINKS = [
   { label: 'Features', to: '/#features' },
   { label: 'How it works', to: '/#how-it-works' },
+  { label: 'Pricing', to: '/pricing' },
   { label: 'Your Google account', to: '/#security' },
   { label: 'Questions', to: '/#faq' },
   { label: 'Blog', to: '/blog' },

@@ -51,7 +51,7 @@ export function MailboxSheet({ account, accounts, onClose, onSaved }: MailboxShe
   if (!account) return null;
   const own = [...new Set([account.email, ...aliases.map((a) => a.email), ...accounts.flatMap((a) => [a.email, ...(a.aliases || []).map((x) => x.email)])])];
   const answersTo = replyTo || from;
-  const readable = accounts.some((a) => a.type === 'oauth' && a.email === answersTo);
+  const readable = accounts.some((a) => a.receives && a.email === answersTo);
   const preset = aliases.find((a) => a.email === from)?.name;
 
   const save = async (e: FormEvent) => {
@@ -108,7 +108,7 @@ export function MailboxSheet({ account, accounts, onClose, onSaved }: MailboxShe
           <p id={`${id}-reply-hint`} className={hint}>
             {readable
               ? 'Answers show up in your Inbox here, and stop that person’s follow-ups.'
-              : `Peak Xender reads answers in Gmail. If ${answersTo} isn’t forwarded to a Gmail you connected, choose that Gmail here, or you won’t see answers and follow-ups keep going.`}
+              : `Peak Xender doesn’t read ${answersTo}. If its mail isn’t forwarded to a mailbox we read, choose one we do read, or you won’t see answers and follow-ups keep going.`}
           </p>
         </div>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}

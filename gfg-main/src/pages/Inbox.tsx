@@ -106,7 +106,7 @@ export default function Inbox() {
       {summary?.all === 0 && !openId && (
         canCheck
           ? <EmptyState icon={InboxIcon} title="No replies yet" description="We look for new ones every 5 minutes. When someone answers, their follow-ups stop by themselves." />
-          : <EmptyState icon={InboxIcon} title="Connect Gmail to see replies" description="Peak Xender can read replies in Gmail mailboxes. For other mailboxes, look in your own email app." action={<Button asChild variant="outline"><Link to="/accounts">Open Sender Accounts</Link></Button>} />
+          : <EmptyState icon={InboxIcon} title="Connect a mailbox to see replies" description="Connect Gmail, or choose Set up replies on the mailbox you send from." action={<Button asChild variant="outline"><Link to="/accounts">Open Sender Accounts</Link></Button>} />
       )}
 
       {(openId !== null || (summary && summary.all > 0)) && (

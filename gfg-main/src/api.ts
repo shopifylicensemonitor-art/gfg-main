@@ -52,6 +52,12 @@ export interface Account {
   /** The regular check: when, and what was wrong. */
   checked_at?: string | null;
   check_problem?: MailboxProblem | null;
+  /** Replies to it come in here. Always for Gmail; other mailboxes need an incoming server. */
+  receives?: boolean;
+  imap_host?: string | null;
+  imap_port?: number | null;
+  imap_user?: string | null;
+  imap_problem?: 'signin' | 'connection' | null;
 }
 
 export type MailboxProblem = 'signin' | 'connection' | 'alias';
@@ -649,10 +655,12 @@ export const api = {
     smtp_pass: string;
     smtp_secure: boolean;
     display_name?: string;
-  }) => apiFetch<{ success: boolean; message: string }>('/api/accounts/smtp', {
+  }) => apiFetch<{ success: boolean; id: number; replies: boolean; message: string }>('/api/accounts/smtp', {
     method: 'POST',
     body: JSON.stringify(data)
   }),
+  /** Where replies come in. Without a host they're no longer read. */
+  saveIncoming: (id: number, data: { host: string; port?: number; user?: string; pass?: string }) => apiFetch<{ success: boolean }>(`/api/accounts/${id}/incoming`, { method: 'PUT', body: JSON.stringify(data) }),
   sendDirectEmail: (data: {
     account_id?: number | null;
     to: string;

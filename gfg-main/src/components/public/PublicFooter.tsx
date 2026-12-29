@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { LogoMark } from '@/components/LogoMark';
 
 const LINKS = [
+  { label: 'Pricing', to: '/pricing' },
   { label: 'Privacy Policy', to: '/privacy' },
   { label: 'Terms of Service', to: '/terms' },
   { label: 'Contact', to: '/contact' },

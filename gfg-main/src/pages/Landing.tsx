@@ -22,13 +22,13 @@ const FEATURES = [
   },
   {
     title: 'Every reply in one inbox',
-    text: 'Replies to all your Gmail mailboxes arrive in one place. Answer there, or start from an AI draft using your own AI key.',
+    text: 'Replies to all your mailboxes arrive in one place. Answer there, or start from an AI draft using your own AI key.',
     graphic: <InboxGraphic />,
   },
 ];
 
 const STEPS = [
-  { title: 'Connect a mailbox', text: 'Allow Peak Xender to send from your Gmail, or add any mailbox with its SMTP details.' },
+  { title: 'Connect a mailbox', text: 'Allow Peak Xender to send from your Gmail, or add another mailbox with its SMTP details.' },
   { title: 'Import your contacts', text: 'Upload a CSV or paste addresses. Each column becomes a placeholder you can use in the email.' },
   { title: 'Write, test and launch', text: 'Write one email and up to five follow-ups, choose the hours they may go out, and send yourself a test first.' },
 ];
@@ -58,6 +58,14 @@ const QUESTIONS = [
     a: 'Yes. A Gmail mailbox sends through Gmail itself, so every email is also in your Sent folder. Any other mailbox sends through its own mail server.',
   },
   {
+    q: 'Who may I email?',
+    a: 'People who have a reason to hear from you, such as customers, people who asked, or a business you can really help. Google doesn’t allow unwanted bulk email from Gmail and can block a mailbox for it. If you write to people who don’t know you yet, use a mailbox at your own domain, keep the list short and follow the law where they live.',
+  },
+  {
+    q: 'What does it cost?',
+    a: 'Nothing for now, and you don’t need a card. Later there will be a free plan and one paid plan. The Pricing page shows what we plan to ask.',
+  },
+  {
     q: 'How many emails can I send a day?',
     a: 'You set a daily limit for each mailbox. A new mailbox starts at 20 a day and grows to its limit over 21 days. If you connect more than one, each campaign is shared between them.',
   },
@@ -67,7 +75,7 @@ const QUESTIONS = [
   },
   {
     q: 'Can I use a mailbox that isn’t Gmail?',
-    a: 'Yes, any mailbox with SMTP details can send. Replies are only picked up from Gmail mailboxes for now, so follow-ups from other mailboxes don’t stop by themselves.',
+    a: 'Yes, most mailboxes with SMTP details can send, such as one at your own domain. We also look for where its replies come in, so they show up here and stop the follow-ups. Outlook.com and Microsoft 365 usually don’t allow this way of connecting any more.',
   },
   {
     q: 'What can I import?',
@@ -119,9 +127,9 @@ export default function Landing() {
   return (
     <div className="min-h-screen text-foreground">
       <SEO
-        title="Peak Xender - Automated Email Outreach & Campaign Management Platform"
-        description="Peak Xender is an automated email outreach platform. Connect your Gmail account via Google OAuth to personalize, schedule, and send targeted email campaigns."
-        keywords={['Peak Xender', 'cold outreach', 'Gmail OAuth email sender', 'email outreach platform', 'multi-smtp warm-up']}
+        title="Peak Xender - Personal email campaigns with follow-ups that stop on reply"
+        description="Send personal email campaigns from your own mailbox. Peak Xender follows up with people who stay quiet, stops when they reply, and brings the answers into one inbox."
+        keywords={['Peak Xender', 'email campaigns', 'email follow-ups', 'send from your own mailbox', 'mail merge']}
         canonicalUrl="https://send.peakconix.site/"
         schema={[
           {
@@ -129,7 +137,7 @@ export default function Landing() {
             '@type': 'WebSite',
             'name': 'Peak Xender',
             'url': 'https://send.peakconix.site/',
-            'description': 'Automated email outreach and campaign management platform.'
+            'description': 'Personal email campaigns with follow-ups that stop on reply.'
           },
           {
             '@context': 'https://schema.org',
@@ -162,14 +170,17 @@ export default function Landing() {
               <div className="flex flex-col justify-center max-sm:flex-1 max-sm:py-6">
                 {/* "!" because index.css shrinks every heading on phones. */}
                 <h1 className="max-w-[18ch] text-balance !text-[2.5rem] font-semibold leading-[1.08] tracking-tight sm:!text-5xl lg:!text-[3.25rem]">
-                  Cold email from your own Gmail, with <span className="whitespace-nowrap">follow-ups</span> that stop on reply
+                  Personal email campaigns, with <span className="whitespace-nowrap">follow-ups</span> that stop on reply
                 </h1>
                 <p className="mt-5 max-w-[46ch] text-base leading-relaxed text-muted-foreground sm:text-lg">
-                  Peak Xender sends your campaign one personal email at a time, follows up with people who stay quiet, and brings the replies into one inbox.
+                  Peak Xender sends from your own mailbox, one email at a time, follows up with people who stay quiet, and brings the replies into one inbox.
                 </p>
               </div>
               <div className="sm:mt-8">
                 {start}
+                <p className="mt-3 text-center text-sm text-muted-foreground sm:text-left">
+                  Free for now, no card needed. <Link to="/pricing" className="-my-3 inline-block py-3 font-medium text-link hover:underline">See pricing</Link>
+                </p>
                 {!signedIn && (
                   <p className="mt-1 text-center text-sm text-muted-foreground sm:hidden">
                     Already have an account? <Link to="/login" className="inline-block px-1 py-3 font-medium text-link">Sign in</Link>

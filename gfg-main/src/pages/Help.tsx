@@ -10,7 +10,7 @@ const QUESTIONS = [
   { q: 'How many emails can I send a day?', a: 'Free Gmail allows about 500 a day and Google Workspace about 2,000. A new mailbox starts at 20 a day here and grows over three weeks, because a sudden burst from a quiet mailbox looks like spam.' },
   { q: 'Why did my email land in spam?', a: 'Often because the mailbox or its domain is new, the list has many wrong addresses, or the text reads like an advert. Start small, check your list first, write as you would to one person, and email only people who have a reason to hear from you.' },
   { q: 'Can I change a campaign after it has started?', a: 'You can pause, resume or stop it at any time. To change the text, choose Duplicate in its menu and edit the copy.' },
-  { q: 'What happens when someone replies?', a: 'Their follow-ups stop by themselves, and the reply shows up in your Inbox here. This works for Gmail mailboxes.' },
+  { q: 'What happens when someone replies?', a: 'Their follow-ups stop by themselves, and the reply shows up in your Inbox here. If a mailbox’s replies don’t come in yet, Sender Accounts says so.' },
   { q: 'Can I put it on my phone’s home screen?', a: 'Yes. On an iPhone, open Share in Safari and choose Add to Home Screen. On Android, open Chrome’s menu and choose Install app or Add to Home screen.' },
   { q: 'Can I take my data with me or delete it?', a: 'Yes, both on your account page. Deleting your account removes everything in it at once.' },
 ];
@@ -40,9 +40,13 @@ const SECTIONS = [
         <Facts
           items={[
             { name: 'Gmail', text: 'Press Connect Gmail and allow both permissions Google asks for: one to send, one to find replies.' },
-            { name: 'Any other mailbox', text: 'Press Connect SMTP and fill in what your provider calls its outgoing or SMTP server. Many want an app password instead of your normal one. Replies to these arrive in your usual email app, not here.' },
+            { name: 'Any other mailbox', text: 'Press Connect SMTP and fill in what your provider calls its outgoing or SMTP server. Many want an app password instead of your normal one. Outlook.com and Microsoft 365 usually don’t allow this way of connecting any more.' },
           ]}
         />
+        <p>
+          <strong>Replies to other mailboxes.</strong> When you connect one, we look for the server its mail comes in on and use the same username and password. If we can’t
+          find it, the mailbox can still send, and we ask you for the incoming or IMAP server. You can add or change it later with Set up replies in the mailbox’s menu.
+        </p>
         <p>
           Every few hours we check that each mailbox still works. The page shows when that last happened, and you can do it yourself with Check now in the mailbox’s menu.
           If Google or your provider stops letting us in, for example after you change your password, you’ll see Reconnect. Emails wait until you do, and none are lost.
@@ -63,8 +67,8 @@ const SECTIONS = [
         </ol>
         <p>Addresses you set up in Gmail earlier are already in that list. When you connect a new mailbox, it starts with the one Gmail uses by default.</p>
         <p>
-          <strong>Where answers go.</strong> We read answers in the Gmail mailboxes you connected. If mail to sales@ is forwarded to one of them, nothing more is needed:
-          answers show up here, and follow-ups stop. If it isn’t forwarded, choose the Gmail address under Answers go to. We also recognise most people who answer from a
+          <strong>Where answers go.</strong> We read answers in the mailboxes you connected. If mail to sales@ is forwarded to one of them, nothing more is needed:
+          answers show up here, and follow-ups stop. If it isn’t forwarded, choose the mailbox’s own address under Answers go to. We also recognise most people who answer from a
           different address than the one you wrote to.
         </p>
       </>
@@ -131,7 +135,7 @@ const SECTIONS = [
     body: (
       <>
         <p>We look for new replies about every five minutes, also in your spam folder. Press Check now in the <Link to="/inbox">Inbox</Link> to look right away.</p>
-        <p>Your answer goes out from the address they wrote to and stays in the same conversation in Gmail. Someone who asks you to stop can be put on your Do not contact list from there or in Contacts.</p>
+        <p>Your answer goes out from the address they wrote to and stays in the same conversation. Someone who asks you to stop can be put on your Do not contact list from there or in Contacts.</p>
       </>
     ),
   },
