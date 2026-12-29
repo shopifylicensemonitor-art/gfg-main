@@ -28,8 +28,20 @@ The theme follows the device until someone picks Dark or Light in Settings, Layo
 - A panel has a hairline of light along its top edge on dark, and a barely visible shadow on light. That edge is all that lifts it off the page.
 - The accent is the person's choice (Settings, Layout): nine ready-made colours or their own, Ocean by default. `lib/look.ts` makes it darker on light and lighter on dark until words on it, and words in it, reach 4.5 to 1.
 - Eye care swaps the greys for warm ones: page `#f3ead6` and panels `#fbf5e7` on light, page `#16120e` and panels `#2a231b` on dark. Any accent works with it.
-- Behind every page, at the bottom of the screen: a mountain range from the logo, in the accent. Three natural ridgelines, each strongest at its crest and fading into mist, so the near one stands clear of the far one (`src/assets/ridge-*.svg`, one file each; 15% of the accent on light, 27% on dark). They drift sideways, the near one most, and don’t scroll with the page, and quiet text still reads at 4.5 to 1 over it.
+- Behind every page, at the bottom of the screen: a mountain range from the logo, in the accent. Three natural ridgelines, each strongest at its crest and fading into mist, so the near one stands clear of the far one (`src/assets/ridge-*.svg`, one file each; 15% of the accent on light, 27% on dark). They flow sideways without ever turning back, the near one fastest, swell a little, and don’t scroll with the page, and quiet text still reads at 4.5 to 1 over it.
 - No glows, no glass, no coloured boxes for decoration.
+
+## The home page
+
+One world instead of separate sections. Everything sits in a single mountain range at night, and scrolling is the walk through it.
+
+- **The range** (`components/public/scene/drawLandscape.ts`) is drawn live by the graphics chip: six ridges that flow and swell by themselves, a slow veil of light, stars. Scrolling carries you along them, forwards and backwards. It goes from night to sunrise, and the sun is only up behind the last button. The sign-in page stands in the same place.
+- **The story** (`scene/Story.tsx`): the email you see rising on the first screen is the same one that is filled in, sent, followed up, answered, and ends at the top of the inbox. Your scrolling plays it, both ways. One object the whole way, never a new card per section.
+- **The app** lies back in the landscape and stands up as you reach it. **The promise** about your mailbox lights up word by word.
+- Always dark, whatever the theme, because it is a place. Colours in `.dark.world` (`index.css`): night #030e18, paper #0d2230, mint #d9f5e6 for a reply only, sunrise orange for the end only.
+- Type: headline 46 on phones, up to 100 on desktop; section titles 32 to 48; text 16 to 20. White at 80% or more over the range, so everything keeps 4.5 to 1.
+- Speed: the drawing skips what nearer ridges hide, and lowers its own sharpness on a slow device. Hidden tabs don't draw.
+- With "reduce motion" the range only follows your scrolling and the story becomes five steps to read. With the "Moving background" switch off, the range stands still too. Without a graphics chip there is a plain night sky.
 
 ## Type
 
@@ -74,8 +86,8 @@ A card never sits inside another card. A list inside a panel is rows with lines 
 ## Movement
 
 - Sheets, menus and toasts move for less than 300ms and only when you do something.
-- Three things move by themselves: the mountains behind the page drift slowly, the dot of something that is sending pulses, and grey placeholders while a page loads. Settings, Layout has a switch that stops the first two on that device.
-- Movement shows something: bars fill to their number, a chart grows from its base, a drawing on the home page plays once when you reach it. No numbers that count up, nothing that bounces or glows.
+- Three things move by themselves: the mountains behind the page flow slowly, the dot of something that is sending pulses, and grey placeholders while a page loads. Settings, Layout has a switch that stops the first two on that device.
+- Movement shows something: bars fill to their number, a chart grows from its base, the home page's story follows your scrolling. No numbers that count up, nothing that bounces or glows.
 - The home page's first screen comes up in four steps, within a second. Other pages only fade in.
 - Only `transform` and `opacity` move, except a bar gliding to a new number. The rules are together in `index.css`.
 - With "reduce motion" switched on, nothing moves.

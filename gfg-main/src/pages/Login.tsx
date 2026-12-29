@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { LogoMark } from "@/components/LogoMark";
 import { SEO } from "@/components/SEO";
+import { Landscape } from "@/components/public/scene/Landscape";
 import { getPreferences, startPage } from "@/lib/preferences";
 import { navigateToRoute } from "../lib/router";
 
@@ -65,9 +66,10 @@ const Login = () => {
   };
 
   return (
-    <div className="flex min-h-[100svh] flex-col items-center justify-center px-4 py-10 text-foreground">
+    <div className="dark world relative flex min-h-[100svh] flex-col items-center justify-center px-4 py-10 text-foreground">
+      <Landscape />
       <SEO title="Sign in" description="Sign in to Peak Xender with your Google account, or create your account." noindex />
-      <main id="main-content" className="w-full max-w-sm rounded-xl border border-border bg-card p-6 sm:p-8">
+      <main id="main-content" className="relative z-10 w-full max-w-sm rounded-xl border border-border bg-card p-6 sm:p-8">
         <Link to="/" className="mx-auto flex w-fit items-center gap-2.5 text-base font-semibold">
           <LogoMark />
           Peak Xender

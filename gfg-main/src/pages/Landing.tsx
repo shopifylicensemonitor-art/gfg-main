@@ -1,38 +1,15 @@
-import { useEffect, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { motion, useReducedMotion, useScroll, useTransform, type MotionValue } from 'framer-motion';
 import { ChevronDown } from 'lucide-react';
 import { SEO } from '@/components/SEO';
-import { InboxGraphic, RampGraphic, ThreadGraphic } from '@/components/public/FeatureGraphics';
 import { PlaceholderDemo } from '@/components/public/PlaceholderDemo';
 import { PublicFooter } from '@/components/public/PublicFooter';
 import { PublicHeader } from '@/components/public/PublicHeader';
-import { Seen } from '@/components/public/Seen';
+import { Landscape } from '@/components/public/scene/Landscape';
+import { Story } from '@/components/public/scene/Story';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-
-const FEATURES = [
-  {
-    title: 'A pace your mailbox can handle',
-    text: 'A new mailbox starts at 20 emails a day and grows to its limit over three weeks, with one to three minutes between emails.',
-    graphic: <RampGraphic />,
-  },
-  {
-    title: 'Follow-ups that know when to stop',
-    text: 'Each follow-up continues the same conversation. When the person replies or unsubscribes, the ones still waiting are cancelled.',
-    graphic: <ThreadGraphic />,
-  },
-  {
-    title: 'Every reply in one inbox',
-    text: 'Replies to all your mailboxes arrive in one place. Answer there, or start from an AI draft using your own AI key.',
-    graphic: <InboxGraphic />,
-  },
-];
-
-const STEPS = [
-  { title: 'Connect a mailbox', text: 'Allow Peak Xender to send from your Gmail, or add another mailbox with its SMTP details.' },
-  { title: 'Import your contacts', text: 'Upload a CSV or paste addresses. Each column becomes a placeholder you can use in the email.' },
-  { title: 'Write, test and launch', text: 'Write one email and up to five follow-ups, choose the hours they may go out, and send yourself a test first.' },
-];
 
 const GOOGLE = [
   {
@@ -88,28 +65,60 @@ const QUESTIONS = [
   },
 ];
 
-/** The real dashboard with sample data. Only the picture for the current theme and screen is downloaded. */
-function AppShot({ name, width, height, className }: { name: 'desktop' | 'phone'; width: number; height: number; className?: string }) {
-  const alt = 'The Peak Xender dashboard with sample data: emails sent today, replies, active campaigns and mailboxes';
-  const shared = { alt, width, height, loading: 'lazy' as const };
-  return (
-    <>
-      <img {...shared} src={`/app-${name}-light.webp`} className={cn('h-auto dark:hidden', className)} />
-      <img {...shared} src={`/app-${name}-dark.webp`} className={cn('hidden h-auto dark:block', className)} />
-    </>
-  );
-}
-
 /** Its place in the page's first moment (index.css). */
 const after = (i: number) => ({ '--i': i }) as CSSProperties;
 
 function Section({ id, title, intro, className, children }: { id?: string; title: string; intro?: string; className?: string; children: ReactNode }) {
   return (
-    <section id={id} className={cn('mx-auto max-w-6xl scroll-mt-16 px-4 py-12 sm:px-6 lg:py-16', className)}>
-      <h2 className="text-balance !text-2xl font-semibold tracking-tight text-foreground sm:!text-3xl">{title}</h2>
-      {intro && <p className="mt-3 max-w-[60ch] text-pretty text-base leading-relaxed text-muted-foreground">{intro}</p>}
+    <section id={id} className={cn('mx-auto max-w-6xl scroll-mt-16 px-4 py-20 sm:px-6 lg:py-32', className)}>
+      <h2 className="max-w-[20ch] text-balance !text-[2rem] font-semibold !leading-[1.05] tracking-tight sm:!text-5xl">{title}</h2>
+      {intro && <p className="mt-4 max-w-[52ch] text-pretty text-base leading-relaxed text-white/80 sm:text-lg">{intro}</p>}
       {children}
     </section>
+  );
+}
+
+/** The app itself: lies back in the landscape and stands up as you reach it. */
+function AppMoment() {
+  const box = useRef<HTMLDivElement>(null);
+  const calm = useReducedMotion();
+  const { scrollYProgress } = useScroll({ target: box, offset: ['start end', 'center center'] });
+  const rotateX = useTransform(scrollYProgress, [0, 1], [38, 0]);
+  const scale = useTransform(scrollYProgress, [0, 1], [0.82, 1]);
+  const y = useTransform(scrollYProgress, [0, 1], [90, 0]);
+  const alt = 'The Peak Xender dashboard with sample data: emails sent today, replies, active campaigns and mailboxes';
+  return (
+    <section className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:py-32">
+      <h2 className="mx-auto max-w-[18ch] text-balance text-center !text-[2rem] font-semibold !leading-[1.05] tracking-tight sm:!text-5xl">Your whole day on one screen</h2>
+      <p className="mx-auto mt-4 max-w-[48ch] text-pretty text-center text-base leading-relaxed text-white/80 sm:text-lg">What went out, who answered, and anything that needs you.</p>
+      <div ref={box} className="mt-10 [perspective:1400px] lg:mt-16">
+        <motion.figure style={calm ? undefined : { rotateX, scale, y }} className="origin-bottom">
+          <img src="/app-phone-dark.webp" alt={alt} width={750} height={1500} loading="lazy" className="mx-auto h-auto w-full max-w-[20rem] rounded-[2rem] border border-white/15 shadow-[0_40px_90px_-30px_rgba(0,0,0,0.9)] md:hidden" />
+          <img src="/app-desktop-dark.webp" alt={alt} width={1680} height={1110} loading="lazy" className="hidden h-auto w-full rounded-2xl border border-white/15 shadow-[0_50px_120px_-40px_rgba(0,0,0,0.9)] md:block" />
+          <figcaption className="mt-4 text-center text-sm text-white/75">The dashboard, with sample data</figcaption>
+        </motion.figure>
+      </div>
+    </section>
+  );
+}
+
+const PROMISE = 'Your mailbox stays yours. Peak Xender sends the emails you write and looks for the answers. It can’t change or delete anything in your Gmail, and it only keeps mail from people you’ve added or emailed.'.split(' ');
+
+function Word({ way, i, children }: { way: MotionValue<number>; i: number; children: string }) {
+  const from = i / PROMISE.length;
+  const opacity = useTransform(way, [from, from + 0.08], [0.5, 1]);
+  return <motion.span style={{ opacity }}>{children} </motion.span>;
+}
+
+/** The promise, read out by your scrolling. */
+function MailboxPromise() {
+  const box = useRef<HTMLParagraphElement>(null);
+  const calm = useReducedMotion();
+  const { scrollYProgress } = useScroll({ target: box, offset: ['start 85%', 'end 45%'] });
+  return (
+    <p ref={box} className="max-w-[24ch] text-pretty text-[2rem] font-semibold leading-[1.16] tracking-tight sm:max-w-[26ch] sm:text-5xl lg:text-[3.5rem]">
+      {calm ? PROMISE.join(' ') : PROMISE.map((w, i) => <Word key={i} way={scrollYProgress} i={i}>{w}</Word>)}
+    </p>
   );
 }
 
@@ -122,14 +131,20 @@ export default function Landing() {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView();
   }, [hash, key]);
 
+  const hero = useRef<HTMLDivElement>(null);
+  const calm = useReducedMotion();
+  const { scrollYProgress } = useScroll({ target: hero, offset: ['start start', 'end start'] });
+  const y = useTransform(scrollYProgress, [0, 1], ['0vh', '22vh']);
+  const opacity = useTransform(scrollYProgress, [0, 0.55], [1, 0]);
+
   const start = (
-    <Button asChild variant="cta" size="lg" className="w-full text-base sm:w-auto">
+    <Button asChild variant="cta" size="lg" className="h-[3.25rem] w-full bg-white px-9 text-base text-[#04202f] hover:bg-white/90 sm:w-auto md:h-[3.25rem]">
       <Link to={signedIn ? '/dashboard' : '/login'}>{signedIn ? 'Open your dashboard' : 'Get started'}</Link>
     </Button>
   );
 
   return (
-    <div className="min-h-screen text-foreground">
+    <div className="dark world relative min-h-screen overflow-x-clip bg-[#030e18] text-foreground">
       <SEO
         title="Peak Xender - Personal email campaigns with follow-ups that stop on reply"
         description="Send personal email campaigns from your own mailbox. Peak Xender follows up with people who stay quiet, stops when they reply, and brings the answers into one inbox."
@@ -164,129 +179,82 @@ export default function Landing() {
           }
         ]}
       />
-      <PublicHeader signedIn={signedIn} />
+      <Landscape />
+      <PublicHeader signedIn={signedIn} overScene />
 
-      <main id="main-content">
-        {/* On a phone this fills the first screen, with the button within thumb reach. */}
-        <div className="overflow-hidden">
-          <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:grid lg:grid-cols-[31rem_minmax(0,1fr)] lg:items-center lg:gap-14 lg:py-20">
-            <div className="flex flex-col pb-6 max-sm:min-h-[calc(100svh-4rem)] sm:py-14 lg:py-0">
-              <div className="flex flex-col justify-center max-sm:flex-1 max-sm:py-6">
-                {/* "!" because index.css shrinks every heading on phones. */}
-                <h1 className="reveal max-w-[18ch] text-balance !text-[2.5rem] font-semibold leading-[1.08] tracking-tight sm:!text-5xl lg:!text-[3.25rem]">
-                  Personal email campaigns, with <span className="whitespace-nowrap">follow-ups</span> that stop on reply
-                </h1>
-                <p style={after(1)} className="reveal mt-5 max-w-[46ch] text-base leading-relaxed text-muted-foreground sm:text-lg">
-                  Peak Xender sends from your own mailbox, one email at a time, follows up with people who stay quiet, and brings the replies into one inbox.
-                </p>
-              </div>
-              <div style={after(2)} className="reveal sm:mt-8">
-                {start}
-                <p className="mt-3 text-center text-sm text-muted-foreground sm:text-left">
-                  Free for now, no card needed. <Link to="/pricing" className="-my-3 inline-block py-3 font-medium text-link hover:underline">See pricing</Link>
-                </p>
-                {!signedIn && (
-                  <p className="mt-1 text-center text-sm text-muted-foreground sm:hidden">
-                    Already have an account? <Link to="/login" className="inline-block px-1 py-3 font-medium text-link">Sign in</Link>
-                  </p>
-                )}
-              </div>
+      <main id="main-content" className="relative z-10">
+        <div ref={hero} className="relative flex min-h-[100svh] flex-col px-4 pb-[13svh] pt-20 sm:px-6">
+          <motion.div style={calm ? undefined : { y, opacity }} className="mx-auto flex w-full max-w-6xl flex-1 flex-col items-start justify-center lg:items-center lg:text-center">
+            {/* "!" because index.css shrinks every heading on phones. */}
+            <h1 className="reveal text-balance !text-[2.9rem] font-semibold !leading-[0.98] tracking-[-0.035em] sm:!text-7xl sm:max-w-[15ch] lg:!text-[clamp(4.5rem,11.5vh,6.25rem)]">
+              <span className="whitespace-nowrap">Follow-ups</span> that stop when they reply
+            </h1>
+            <p style={after(1)} className="reveal mt-6 max-w-[44ch] text-pretty text-lg leading-relaxed text-white/85 lg:mt-8 lg:text-xl">
+              Peak Xender sends personal email campaigns from your own mailbox, keeps in touch with people who stay quiet, and brings every answer into one inbox.
+            </p>
+            <div style={after(2)} className="reveal mt-8 w-full sm:w-auto lg:mt-10">
+              {start}
+              <p className="mt-3 text-center text-sm text-white/80">
+                Free for now, no card needed. <Link to="/pricing" className="-my-3 inline-block py-3 font-medium text-white underline underline-offset-4">See pricing</Link>
+              </p>
             </div>
-            <figure style={after(3)} className="reveal hidden lg:block">
-              <AppShot name="desktop" width={1680} height={1110} className="w-[54rem] max-w-none rounded-xl border border-border shadow-2xl" />
-              <figcaption className="mt-3 text-sm text-muted-foreground">The dashboard, with sample data</figcaption>
-            </figure>
-          </div>
+          </motion.div>
         </div>
 
-        <Section id="features" title="Send, follow up, reply">
-          <div className="mt-6 grid gap-4 lg:mt-8 lg:grid-cols-[1fr_1.2fr_1fr]">
-            {FEATURES.map((f) => (
-              <article key={f.title} className="flex flex-col gap-6 rounded-xl border border-border bg-card p-5">
-                <div>
-                  <h3 className="text-lg font-semibold tracking-tight">{f.title}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{f.text}</p>
-                </div>
-                <Seen className="mt-auto">{f.graphic}</Seen>
-              </article>
-            ))}
-          </div>
-        </Section>
+        <section id="how-it-works" className="scroll-mt-0"><Story /></section>
 
-        <Section
-          title="Your day on one screen"
-          intro="What went out, who answered, and anything that needs you. You choose which parts show, and in what order."
-          className="lg:hidden"
-        >
-          <figure className="mt-6">
-            <AppShot name="phone" width={750} height={1500} className="mx-auto w-full max-w-sm rounded-xl border border-border" />
-            <figcaption className="mt-3 text-center text-sm text-muted-foreground">The dashboard, with sample data</figcaption>
-          </figure>
-        </Section>
-
-        <Section id="how-it-works" title="Three steps to your first campaign">
-          <ol className="mt-6 grid gap-6 lg:mt-8 lg:grid-cols-3 lg:gap-10">
-            {STEPS.map((s, i) => (
-              <li key={s.title} className="flex gap-4">
-                <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-foreground">{i + 1}</span>
-                <div className="pt-1">
-                  <h3 className="text-base font-semibold">{s.title}</h3>
-                  <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{s.text}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </Section>
+        <AppMoment />
 
         <Section
           id="demo"
-          title="Try it on a sample contact"
+          title="Try it on someone"
           intro="Pick a person, change the words, and see the email they would get. Nothing is sent."
         >
-          <div className="mt-6 lg:mt-8"><PlaceholderDemo /></div>
+          <div className="mt-8 lg:mt-12"><PlaceholderDemo /></div>
         </Section>
 
-        <Section
-          id="security"
-          title="How Peak Xender uses your Google account"
-          intro="Connecting a Gmail mailbox asks Google for two permissions. This is what each one is for."
-        >
-          <dl className="mt-6 grid gap-x-10 gap-y-7 lg:mt-8 lg:grid-cols-2">
+        <section id="security" className="mx-auto max-w-6xl scroll-mt-16 px-4 py-20 sm:px-6 lg:py-32">
+          <h2 className="sr-only">How Peak Xender uses your Google account</h2>
+          <MailboxPromise />
+          <p className="mt-16 text-lg text-white/85 lg:mt-24">Connecting Gmail asks Google for two permissions. This is what each one is for.</p>
+          <dl className="mt-8 grid gap-x-16 gap-y-8 lg:grid-cols-2">
             {GOOGLE.map((g) => (
               <div key={g.title}>
-                <dt className="text-base font-semibold">{g.title}</dt>
-                <dd className="mt-1.5 max-w-[60ch] text-sm leading-relaxed text-muted-foreground">{g.text}</dd>
+                <dt className="text-lg font-semibold">{g.title}</dt>
+                <dd className="mt-2 max-w-[60ch] text-base leading-relaxed text-white/80">{g.text}</dd>
               </div>
             ))}
           </dl>
-          <p className="mt-8 max-w-[70ch] text-sm leading-relaxed text-muted-foreground">
+          <p className="mt-10 max-w-[70ch] text-base leading-relaxed text-white/80">
             You can take back this access at any time in your{' '}
-            <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer" className="font-medium text-link hover:underline">Google Account</a>.
-            The <Link to="/privacy" className="font-medium text-link hover:underline">Privacy Policy</Link> and{' '}
-            <Link to="/terms" className="font-medium text-link hover:underline">Terms of Service</Link> have the details.
+            <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer" className="font-medium text-white underline underline-offset-4">Google Account</a>.
+            The <Link to="/privacy" className="font-medium text-white underline underline-offset-4">Privacy Policy</Link> and{' '}
+            <Link to="/terms" className="font-medium text-white underline underline-offset-4">Terms of Service</Link> have the details.
           </p>
-        </Section>
+        </section>
 
-        <Section id="faq" title="Questions">
-          <div className="mt-4 divide-y divide-border border-y border-border lg:mt-6">
+        <Section id="faq" title="Good questions">
+          <div className="mt-8 divide-y divide-white/20 border-y border-white/20 lg:mt-12">
             {QUESTIONS.map((f) => (
               <details key={f.q} className="group">
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-control py-4 text-base font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-control py-5 text-lg font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
                   {f.q}
-                  <ChevronDown aria-hidden="true" className="h-5 w-5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+                  <ChevronDown aria-hidden="true" className="h-5 w-5 shrink-0 text-white/75 transition-transform group-open:rotate-180" />
                 </summary>
-                <p className="max-w-[70ch] pb-5 text-sm leading-relaxed text-muted-foreground">{f.a}</p>
+                <p className="max-w-[70ch] pb-6 text-base leading-relaxed text-white/85">{f.a}</p>
               </details>
             ))}
           </div>
         </Section>
 
-        <Section title="Start with one mailbox and a short list" className="pb-20 lg:pb-24">
-          <div className="mt-6">{start}</div>
-        </Section>
+        {/* The sun comes up as this screen does (drawLandscape.ts looks for data-dawn). */}
+        <section data-dawn className="flex min-h-[78svh] flex-col items-center px-4 pt-[18svh] lg:min-h-[88svh] text-center sm:px-6">
+          <h2 className="max-w-[13ch] text-balance !text-[2.75rem] lg:max-w-[20ch] font-semibold !leading-none tracking-[-0.03em] sm:!text-7xl">Start with one mailbox and a short list</h2>
+          <div className="mt-8 w-full sm:w-auto lg:mt-10">{start}</div>
+        </section>
       </main>
 
-      <PublicFooter />
+      <div className="relative z-10 bg-[#030e18]"><PublicFooter /></div>
     </div>
   );
 }

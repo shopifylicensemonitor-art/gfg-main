@@ -261,7 +261,7 @@ a, button, input, select, textarea, [contenteditable="true"] { scroll-margin-blo
 /* Three ridges, each drifting at its own pace (the div is in index.html). The see-through part is set on all
    three together, so they are never darker than look.test.ts allows, wherever they drift. */
 .ridges {
-  --over: max(6vw, 4.5rem);
+  --range: max(100vw, 60rem);
   position: fixed;
   inset: auto 0 0;
   z-index: -1;
@@ -272,30 +272,41 @@ a, button, input, select, textarea, [contenteditable="true"] { scroll-margin-blo
 }
 .ridges i {
   position: absolute;
-  inset: 0 calc(var(--over) * -1);
+  inset: 0 auto 0 0;
+  width: calc(var(--range) * 3);
   background: hsl(var(--primary));
-  -webkit-mask: var(--shape) bottom center / max(100%, 60rem) 100% no-repeat;
-  mask: var(--shape) bottom center / max(100%, 60rem) 100% no-repeat;
+  -webkit-mask: var(--shape) 0 100% / 66.6667% 100% repeat-x;
+  mask: var(--shape) 0 100% / 66.6667% 100% repeat-x;
 }
-.ridges i:nth-child(1) { --shape: url("./assets/ridge-back.svg"); --move: 0.3; --pace: 52s; }
-.ridges i:nth-child(2) { --shape: url("./assets/ridge-middle.svg"); --move: 0.6; --pace: 40s; }
-.ridges i:nth-child(3) { --shape: url("./assets/ridge-front.svg"); --move: 0.95; --pace: 30s; }
+.ridges i:nth-child(1) { --shape: url("./assets/ridge-back.svg"); --pace: 190s; }
+.ridges i:nth-child(2) { --shape: url("./assets/ridge-middle.svg"); --pace: 110s; }
+.ridges i:nth-child(3) { --shape: url("./assets/ridge-front.svg"); --pace: 64s; }
 @media print { .ridges { display: none; } }
+
+/* ── The home page's world (scene/drawLandscape.ts), with a night sky until it draws ── */
+.dark.world {
+  --background: 205 72% 7%;
+  --card: 203 57% 12%;
+  --popover: 203 45% 16%;
+  --muted: 203 42% 18%;
+  --muted-foreground: 200 22% 74%;
+  --accent: 203 38% 24%;
+  --border: 203 34% 25%;
+  --input: 203 26% 38%;
+}
+.landscape { position: fixed; inset: 0; z-index: 0; pointer-events: none; background: linear-gradient(#030e18, #0b3040 62%, #04121b); }
+.landscape canvas { width: 100%; height: 100%; transition: opacity 0.6s; }
+html:has(.landscape) .ridges { display: none; }
+@media print { .landscape { display: none; } }
 
 /* ── Movement (DESIGN.md, Movement). Only for people who haven't asked their device for less of it. ── */
 @media (prefers-reduced-motion: no-preference) {
-  /* Starts halfway, where it moves fastest, so you see it right away. */
   html:not(.still) .ridges i {
-    animation: ridge-drift var(--pace) ease-in-out calc(var(--pace) / -2) infinite alternate;
+    animation: ridge-flow var(--pace) linear infinite, ridge-swell 9s ease-in-out infinite alternate;
     will-change: transform;
   }
   /* A page's first moment: parts come up one after the other. */
-  .reveal { animation: rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--i, 0) * 80ms) both; }
-  /* Drawings play once, when you get to them (Seen.tsx). */
-  .play-rise { animation: rise 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--i, 0) * var(--step, 60ms)) both; }
-  .play-up { transform-origin: bottom; animation: grow-up 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--i, 0) * 25ms) both; }
-  .play-down { transform-origin: top; animation: grow-up 0.3s ease-out calc(var(--i, 0) * var(--step, 60ms)) both; }
-  [data-seen="false"] :is(.play-rise, .play-up, .play-down) { animation-play-state: paused; }
+  .reveal { animation: rise 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--i, 0) * 110ms) both; }
   /* Bars fill from nothing, and glide when the number changes. */
   .bar-fill { transform-origin: left; animation: grow-across 0.5s cubic-bezier(0.2, 0.7, 0.2, 1); transition: width 0.3s ease-out; }
   .chart-bar { transform-box: fill-box; transform-origin: bottom; animation: grow-up 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--i, 0) * 30ms) both; }
@@ -305,10 +316,9 @@ a, button, input, select, textarea, [contenteditable="true"] { scroll-margin-blo
   html:not(.still) .live-dot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: inherit; animation: live 2s ease-out infinite; }
   details[open] > summary ~ * { animation: rise 0.2s ease-out; }
 }
-@keyframes ridge-drift {
-  from { transform: translateX(calc(var(--over) * var(--move) * -1)); }
-  to { transform: translateX(calc(var(--over) * var(--move))); }
-}
+/* Each picture is mirrored and repeats, so after one length it looks the same again: it never turns back. */
+@keyframes ridge-flow { to { transform: translateX(-66.6667%); } }
+@keyframes ridge-swell { to { translate: 0 2.5%; } }
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
 @keyframes grow-up { from { transform: scaleY(0); } }
 @keyframes grow-across { from { transform: scaleX(0); } }
