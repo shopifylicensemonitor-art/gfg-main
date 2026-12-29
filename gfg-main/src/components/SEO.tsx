@@ -18,13 +18,14 @@ export const SEO = ({
   canonicalUrl,
   noindex = false,
   ogType = 'website',
-  ogImage = '/peak-xender-logo.svg',
+  ogImage = 'https://peakxender.netlify.app/share.png',
   schema,
 }: SEOProps) => {
   useEffect(() => {
     // 1. Title Update
-    const defaultTitle = 'Peak Xender - Free Bulk Email Outreach & Personalization Console';
-    document.title = title ? `${title} | Peak Xender` : defaultTitle;
+    const defaultTitle = 'Peak Xender - Email outreach at your pace';
+    // Pages often already end in "- Peak Xender"; add the name only when missing.
+    document.title = title ? (/peak xender/i.test(title) ? title : `${title} | Peak Xender`) : defaultTitle;
 
     // Helper to get or create head tags
     const getOrCreateMeta = (nameOrProperty: string, valueAttribute: 'content' | 'href' = 'content'): HTMLMetaElement | HTMLLinkElement => {

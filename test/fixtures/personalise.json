@@ -1,0 +1,17 @@
+[
+  { "about": "a value from the list", "text": "Hi {{first_name}},", "to": "ada@shop.example", "fields": { "first_name": "Ada" }, "out": ["Hi Ada,"] },
+  { "about": "single braces work too", "text": "Hi {first_name},", "to": "ada@shop.example", "fields": { "first_name": "Ada" }, "out": ["Hi Ada,"] },
+  { "about": "a name under another heading", "text": "{{name}} and {{first_name}}", "to": "ada@shop.example", "fields": { "firstName": "Ada" }, "out": ["Ada and Ada"] },
+  { "about": "no name: the first part of the address", "text": "Hi {{first_name}},", "to": "bob@shop.example", "fields": {}, "out": ["Hi bob,"] },
+  { "about": "no store: the domain", "text": "{{store_name}} / {{sname}}", "to": "bob@shop.example", "fields": {}, "out": ["shop.example / shop"] },
+  { "about": "own words for people without a value", "text": "Hi {{first_name|there}}, {{city | your city}}!", "to": "bob@shop.example", "fields": {}, "out": ["Hi there, your city!"] },
+  { "about": "the value wins over those words", "text": "Hi {{first_name|there}}", "to": "ada@shop.example", "fields": { "first_name": "Ada" }, "out": ["Hi Ada"] },
+  { "about": "headings match whatever their capitals", "text": "{{city}} {{CITY}}", "to": "ada@shop.example", "fields": { "City": "Lagos" }, "out": ["Lagos Lagos"] },
+  { "about": "an unknown placeholder disappears", "text": "Size: {{size}}.", "to": "ada@shop.example", "fields": {}, "out": ["Size: ."] },
+  { "about": "the sender's name", "text": "{{brand}} wrote to {{email}}", "to": "ada@shop.example", "fields": { "brand": "Other" }, "sender": "Sam", "out": ["Sam wrote to ada@shop.example"] },
+  { "about": "one of the choices", "text": "{Hi|Hello} there", "to": "ada@shop.example", "fields": {}, "out": ["Hi there", "Hello there"] },
+  { "about": "choices inside choices", "text": "{Hi|Hello {friend|you}}", "to": "ada@shop.example", "fields": {}, "out": ["Hi", "Hello friend", "Hello you"] },
+  { "about": "a placeholder inside a choice", "text": "{Hi {{first_name}}|Hello}!", "to": "ada@shop.example", "fields": { "first_name": "Ada" }, "out": ["Hi Ada!", "Hello!"] },
+  { "about": "a value with braces, bars or dollars is not a choice", "text": "At {{store_name}}", "to": "ada@shop.example", "fields": { "store_name": "Shoes | {Bags|Hats} $& {{x}}" }, "out": ["At Shoes | {Bags|Hats} $& {{x}}"] },
+  { "about": "numbers", "text": "{{orders}} orders", "to": "ada@shop.example", "fields": { "orders": 0 }, "out": ["0 orders"] }
+]

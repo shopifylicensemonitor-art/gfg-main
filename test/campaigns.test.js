@@ -1,14 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createDefaultCampaignContent, resolveLaunchRecipientPlan } = require('../routes/campaigns');
-
-test('creates fallback content when subject and body are omitted', () => {
-  const result = createDefaultCampaignContent('', '', '');
-
-  assert.equal(result.subject, 'Untitled campaign');
-  assert.match(result.body_html, /ready for editing/i);
-  assert.match(result.body_plain, /ready for editing/i);
-});
+const { resolveLaunchRecipientPlan } = require('../lib/campaignLaunch');
 
 test('reuses existing queue rows when launching a campaign that already has queued recipients', () => {
   const result = resolveLaunchRecipientPlan({

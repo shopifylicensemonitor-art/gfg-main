@@ -1,6 +1,6 @@
 // Peakconix Sender - Service Worker
 // Strategy: Cache-first for assets, Network-first for navigation
-const CACHE_VERSION = 'peakx-v3';
+const CACHE_VERSION = 'peakx-v5';
 const ASSET_CACHE = `${CACHE_VERSION}-assets`;
 const NAV_CACHE = `${CACHE_VERSION}-nav`;
 const KNOWN_CACHES = [ASSET_CACHE, NAV_CACHE];
@@ -10,7 +10,8 @@ const SHELL_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
-  '/logo-sm.webp',
+  '/favicon.svg',
+  '/icon-192.png',
   '/favicon.ico'
 ];
 

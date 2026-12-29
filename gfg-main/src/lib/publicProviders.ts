@@ -1,5 +1,4 @@
 // Shared list of common public / free email providers
-// Used by GeneratedEmails (domain filter) and FastMailSend (extract filters)
 export const PUBLIC_PROVIDERS = new Set([
     'gmail.com', 'yahoo.com', 'yahoo.co.uk', 'yahoo.co.in', 'yahoo.fr',
     'outlook.com', 'hotmail.com', 'hotmail.co.uk', 'live.com', 'msn.com',

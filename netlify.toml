@@ -11,6 +11,11 @@
   node_bundler = "esbuild"
   included_files = ["node_modules/sql.js/dist/sql-wasm.wasm", "gfg-main/node_modules/sql.js/dist/sql-wasm.wasm"]
 
+# The live site's email worker: sends due emails and follow-ups, resets
+# daily counters and checks for replies. Netlify has no always-on server.
+[functions."worker"]
+  schedule = "* * * * *"
+
 [[redirects]]
   from = "/api/*"
   to = "/.netlify/functions/api/:splat"

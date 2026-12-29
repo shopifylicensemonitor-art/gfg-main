@@ -6,6 +6,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { toast } from '@/hooks/use-toast';
+import { ConfirmSheet, type ConfirmSheetProps } from '@/components/ui/confirm-sheet';
+import { FilterChips } from '@/components/ui/filter-chips';
+import { PageHeading } from '@/components/PageHeader';
 import { 
   TrendingUp, 
   Trash2, 
@@ -19,11 +22,13 @@ import {
   Calendar,
   AlertCircle
 } from 'lucide-react';
+import { useKept } from '@/lib/keepPlace';
 
 export default function Tracker() {
   const { logs, deleteLog, clearLogs } = useOutreachTracker();
-  const [searchQuery, setSearchQuery] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'all' | 'individual' | 'bcc'>('all');
+  const [searchQuery, setSearchQuery] = useKept('search', '');
+  const [question, setQuestion] = useState<Omit<ConfirmSheetProps, 'open' | 'onOpenChange'> | null>(null);
+  const [typeFilter, setTypeFilter] = useKept<'all' | 'individual' | 'bcc'>('type', 'all');
 
   // Calculate stats
   const stats = useMemo(() => {
@@ -91,14 +96,15 @@ export default function Tracker() {
   };
 
   // Clear tracking history
-  const handleClearHistory = () => {
-    if (!window.confirm("Are you sure you want to clear your entire tracking history? This will permanently delete all sent logs. This action cannot be undone and does not affect your active email lists.")) return;
-    clearLogs();
-    toast({
-      title: "Tracking History Cleared",
-      description: "All outreach sent tracking logs have been successfully removed."
-    });
-  };
+  const handleClearHistory = () => setQuestion({
+    title: 'Clear the tracker?',
+    message: `This deletes ${logs.length === 1 ? 'the one entry' : `all ${logs.length} entries`} and can’t be undone. Your contacts and campaigns stay.`,
+    confirmLabel: 'Clear tracker',
+    onConfirm: () => {
+      clearLogs();
+      toast({ title: 'Tracker cleared' });
+    },
+  });
 
   // Format date helper
   const formatTime = (timestamp: number) => {
@@ -139,35 +145,29 @@ export default function Tracker() {
       />
       <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div className="space-y-1">
-              <h1 className="text-2xl font-black tracking-tight text-foreground sm:text-3xl">
-                Outreach Tracker Logs
-              </h1>
-              <p className="text-xs text-muted-foreground sm:text-sm">
-                A persistent record of emails triggered through mailto links and BCC batches.
-              </p>
-            </div>
+            <PageHeading description="Every email you sent through mailto links and BCC batches." />
             
             <div className="flex gap-2 shrink-0">
               <Button
                 variant="outline"
                 size="sm"
-                className="h-8 text-[11px] px-3 font-semibold border-border/40 hover:bg-muted"
                 onClick={handleExportCSV}
+                disabled={logs.length === 0}
                 title="Export sent history to CSV file"
               >
-                <Download className="h-3.5 w-3.5 mr-1.5" />
+                <Download />
                 Export CSV
               </Button>
               <Button
-                variant="destructive"
+                variant="outline"
                 size="sm"
-                className="h-8 text-[11px] px-3 font-semibold"
+                className="text-destructive hover:bg-destructive/10"
                 onClick={handleClearHistory}
+                disabled={logs.length === 0}
                 title="Clear tracking history logs"
               >
-                <Trash className="h-3.5 w-3.5 mr-1.5" />
-                Clear Logs
+                <Trash />
+                Clear tracker
               </Button>
             </div>
           </div>
@@ -179,37 +179,37 @@ export default function Tracker() {
                 <CheckCircle2 className="h-4.5 w-4.5 text-primary" />
               </div>
               <div>
-                <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Total Sent</p>
+                <p className="text-xs font-medium text-muted-foreground">Total Sent</p>
                 <p className="text-xl font-bold tracking-tight">{stats.total.toLocaleString()}</p>
               </div>
             </div>
 
             <div className="flex items-center gap-3 rounded-lg border border-border/50 bg-card p-3 relative overflow-hidden group">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/10">
-                <Calendar className="h-4.5 w-4.5 text-emerald-500" />
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-success/10">
+                <Calendar className="h-4.5 w-4.5 text-success" />
               </div>
               <div>
-                <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Sent Today</p>
+                <p className="text-xs font-medium text-muted-foreground">Sent Today</p>
                 <p className="text-xl font-bold tracking-tight">{stats.todayCount.toLocaleString()}</p>
               </div>
             </div>
 
             <div className="flex items-center gap-3 rounded-lg border border-border/50 bg-card p-3 relative overflow-hidden group">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-500/10">
-                <Mail className="h-4.5 w-4.5 text-blue-500" />
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                <Mail className="h-4.5 w-4.5 text-link" />
               </div>
               <div>
-                <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Individual</p>
+                <p className="text-xs font-medium text-muted-foreground">Individual</p>
                 <p className="text-xl font-bold tracking-tight">{stats.individualCount.toLocaleString()}</p>
               </div>
             </div>
 
             <div className="flex items-center gap-3 rounded-lg border border-border/50 bg-card p-3 relative overflow-hidden group">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-purple-500/10">
-                <Layers className="h-4.5 w-4.5 text-purple-500" />
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                <Layers className="h-4.5 w-4.5 text-link" />
               </div>
               <div>
-                <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">BCC Batches</p>
+                <p className="text-xs font-medium text-muted-foreground">BCC Batches</p>
                 <p className="text-xl font-bold tracking-tight">{stats.bccCount.toLocaleString()}</p>
               </div>
             </div>
@@ -223,59 +223,35 @@ export default function Tracker() {
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                 <Input
                   type="text"
+                  aria-label="Search the tracker"
                   placeholder="Search logs by email, name..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-8 h-8 text-xs bg-background"
+                  className="pl-8"
                 />
               </div>
 
-              <div className="flex gap-1.5 w-full sm:w-auto bg-muted/40 p-0.5 rounded-lg border border-border/10">
-                <Button
-                  variant={typeFilter === 'all' ? 'secondary' : 'ghost'}
-                  size="sm"
-                  className={`h-7 text-[10px] sm:text-xs flex-1 sm:flex-initial px-3 font-semibold ${
-                    typeFilter === 'all' ? 'text-primary' : 'text-muted-foreground'
-                  }`}
-                  onClick={() => setTypeFilter('all')}
-                >
-                  All Logs
-                </Button>
-                <Button
-                  variant={typeFilter === 'individual' ? 'secondary' : 'ghost'}
-                  size="sm"
-                  className={`h-7 text-[10px] sm:text-xs flex-1 sm:flex-initial px-3 font-semibold ${
-                    typeFilter === 'individual' ? 'text-primary' : 'text-muted-foreground'
-                  }`}
-                  onClick={() => setTypeFilter('individual')}
-                >
-                  Individual
-                </Button>
-                <Button
-                  variant={typeFilter === 'bcc' ? 'secondary' : 'ghost'}
-                  size="sm"
-                  className={`h-7 text-[10px] sm:text-xs flex-1 sm:flex-initial px-3 font-semibold ${
-                    typeFilter === 'bcc' ? 'text-primary' : 'text-muted-foreground'
-                  }`}
-                  onClick={() => setTypeFilter('bcc')}
-                >
-                  BCC
-                </Button>
-              </div>
+              <FilterChips
+                label="Filter by type"
+                className="mx-0 w-full px-0 sm:w-auto"
+                chips={[{ value: 'all', label: 'All' }, { value: 'individual', label: 'Individual' }, { value: 'bcc', label: 'BCC' }]}
+                value={typeFilter}
+                onChange={(v) => setTypeFilter(v as typeof typeFilter)}
+              />
             </div>
 
             {/* Logs List Table */}
-            <div className="flex-grow min-h-0 overflow-y-auto border border-border/40 rounded-lg bg-background/50 pr-1 scrollbar-thin">
+            <div data-keep-scroll="history" className="flex-grow min-h-0 overflow-y-auto border border-border/40 rounded-lg bg-background/50 pr-1 scrollbar-thin">
               {filteredLogs.length > 0 ? (
                 <div className="divide-y divide-border/20">
                   {filteredLogs.map((log) => (
                     <div 
                       key={log.id} 
-                      className="flex items-center justify-between px-3 py-2.5 hover:bg-muted/10 transition-colors group text-[11px] sm:text-xs"
+                      className="flex items-center justify-between px-3 py-2.5 hover:bg-muted/10 transition-colors group text-xs sm:text-xs"
                     >
                       <div className="flex items-center gap-3 overflow-hidden pr-2">
                         {/* Custom initials avatar */}
-                        <div className="h-7 w-7 sm:h-8 sm:w-8 rounded-full bg-primary/10 border border-primary/20 text-primary flex items-center justify-center font-mono font-bold shrink-0 text-[10px] sm:text-[11px]">
+                        <div className="h-7 w-7 sm:h-8 sm:w-8 rounded-full bg-primary/10 border border-primary/20 text-primary flex items-center justify-center font-mono font-bold shrink-0 text-xs sm:text-xs">
                           {getInitials(log.email, log.name)}
                         </div>
 
@@ -302,7 +278,7 @@ export default function Tracker() {
 
                           {/* Enrichment metadata pills */}
                           {(log.storeName || log.niche) && (
-                            <div className="flex items-center gap-1.5 mt-0.5 text-[9px] text-muted-foreground/60 select-none">
+                            <div className="flex items-center gap-1.5 mt-0.5 text-xs text-muted-foreground/60 select-none">
                               {log.storeName && (
                                 <Badge variant="outline" className="h-4.5 py-0 px-1.5 border-border/20 bg-muted/30 font-normal truncate max-w-[130px]">
                                   🏢 {log.storeName}
@@ -321,25 +297,26 @@ export default function Tracker() {
                       {/* Right Hand Controls (Badge, Date, Trash) */}
                       <div className="flex items-center gap-3 shrink-0 select-none font-mono">
                         <Badge 
-                          className={`text-[9px] h-4.5 px-1.5 border-none font-semibold ${
+                          className={`text-xs h-4.5 px-1.5 border-none font-semibold ${
                             log.type === 'individual' 
-                              ? 'bg-blue-500/10 text-blue-500' 
-                              : 'bg-purple-500/10 text-purple-500'
+                              ? 'bg-primary/10 text-link' 
+                              : 'bg-primary/10 text-link'
                           }`}
                         >
                           {log.type === 'individual' ? 'INDIVIDUAL' : 'BCC BATCH'}
                         </Badge>
                         
-                        <span className="text-[10px] text-muted-foreground/70" title={new Date(log.timestamp).toLocaleString()}>
+                        <span className="text-xs text-muted-foreground/70" title={new Date(log.timestamp).toLocaleString()}>
                           {formatTime(log.timestamp)}
                         </span>
 
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-7 w-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg"
+                          className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                           onClick={() => deleteLog(log.id)}
-                          title="Delete log entry"
+                          title="Delete this entry"
+                          aria-label={`Delete the entry for ${log.email}`}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </Button>
@@ -350,25 +327,26 @@ export default function Tracker() {
               ) : (
                 <div className="flex flex-col items-center justify-center h-full p-8 text-center text-muted-foreground">
                   <Mail className="h-10 w-10 mb-3 opacity-20" />
-                  <p className="text-xs font-semibold">No Sent Logs Found</p>
-                  <p className="text-[10px] text-muted-foreground/60 max-w-xs mt-1 leading-normal">
+                  <p className="text-xs font-semibold">Nothing here yet</p>
+                  <p className="text-xs text-muted-foreground/60 max-w-xs mt-1 leading-normal">
                     {searchQuery.trim() || typeFilter !== 'all'
                       ? "Try tweaking your search terms or filters."
-                      : "Outreach history logs appear here automatically as soon as you trigger client-side sending from the Home page."}
+                      : "Emails you open in your own mail app from Quick Send appear here."}
                   </p>
                 </div>
               )}
             </div>
             
             {/* Info Badge */}
-            <div className="flex items-center gap-2 text-[10px] text-muted-foreground/80 bg-muted/20 border border-border/10 p-2.5 rounded-lg select-none shrink-0 leading-normal">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground/80 bg-muted/20 border border-border/10 p-2.5 rounded-lg select-none shrink-0 leading-normal">
               <AlertCircle className="h-4 w-4 text-primary shrink-0" />
               <span>
-                <strong>Note</strong>: Sent history tracking relies entirely on local storage in your browser for absolute data privacy. It registers a log whenever you click a mailto link or trigger a BCC batch.
+                <strong>Note</strong>: This list is kept only in this browser, so clearing browser data removes it. An email is added when you open it in your mail app, on its own or in a BCC batch.
               </span>
             </div>
           </div>
       </div>
+      {question && <ConfirmSheet open onOpenChange={(open) => { if (!open) setQuestion(null); }} {...question} />}
     </AppShell>
   );
 }

@@ -1,35 +1,54 @@
 /**
- * routes/contacts.js — Contact list management (CSV upload + CRUD).
+ * routes/contacts.js — the people you email, in lists.
  *
- * Endpoints:
- *   GET    /api/contacts/lists           → List all contact list names
- *   GET    /api/contacts/:listName       → Get contacts in a list
- *   POST   /api/contacts/upload          → Upload CSV of contacts
- *   POST   /api/contacts                 → Add a single contact
- *   DELETE /api/contacts/:listName       → Delete an entire list
- *   DELETE /api/contacts/:listName/:id   → Delete single contact
+ *   GET    /api/contacts/lists             → your lists, with how many addresses work
+ *   GET    /api/contacts/list/people       → one list, a page at a time (?list=, q, status, limit, offset)
+ *   GET    /api/contacts/history/:email    → what you sent someone and what they answered
+ *   GET    /api/contacts/:listName         → everyone on a list
+ *   POST   /api/contacts/import-bulk       → { list_name, contacts }: add people
+ *   POST   /api/contacts                   → add one address
+ *   POST   /api/contacts/:listName/verify  → check addresses, a portion at a time
+ *   POST   /api/contacts/:listName/remove  → { ids } or { status }: take people off
+ *   DELETE /api/contacts/:listName         → delete a list
  */
 
 const express = require('express');
 const router = express.Router();
-const multer = require('multer');
 const { getDb } = require('../db');
-const { verifyEmails } = require('../lib/emailVerify');
+const { verifyEmails, checkSyntax } = require('../lib/emailVerify');
+const { cleanAddress } = require('../lib/addressRules');
+const { bouncedAddresses, REASON: BOUNCED } = require('../lib/bounces');
+const { isoOrNull } = require('../lib/dashboard');
+const { readReply } = require('../lib/replies');
+const { withoutTracking } = require('../lib/tracking');
+const { ownerId } = require('../lib/ownership');
+const { contactRoom } = require('../lib/limits');
 
-// Multer: store uploads in memory (CSVs are small)
-const upload = multer({ storage: multer.memoryStorage() });
+/** "You can add N more contacts" message when an import is over the limit. */
+async function overLimit(db, userId, adding) {
+  const room = await contactRoom(db, userId, adding);
+  if (room.ok) return null;
+  return `Your account can hold up to ${room.limit} contacts; there is room for ${room.room} more. Remove some contacts or ask for a higher limit.`;
+}
 
 /** List all distinct contact list names with counts. */
-router.get('/lists', async (_req, res) => {
+router.get('/lists', async (req, res) => {
   try {
     const db = await getDb();
     const lists = await db.prepare(`
-      SELECT list_name, COUNT(*) as count
+      SELECT list_name, COUNT(*) as count,
+             SUM(CASE WHEN verify_status = 'valid' THEN 1 ELSE 0 END) AS valid,
+             SUM(CASE WHEN verify_status = 'risky' THEN 1 ELSE 0 END) AS risky,
+             SUM(CASE WHEN verify_status = 'invalid' THEN 1 ELSE 0 END) AS invalid,
+             SUM(CASE WHEN verify_status IS NULL THEN 1 ELSE 0 END) AS unchecked
       FROM contacts
+      WHERE user_id = ?
       GROUP BY list_name
       ORDER BY list_name
-    `).all();
-    res.json(lists);
+    `).all(ownerId(req));
+    res.json(lists.map(({ list_name, ...counts }) => ({
+      list_name, ...Object.fromEntries(Object.entries(counts).map(([key, n]) => [key, Number(n) || 0])),
+    })));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -40,15 +59,11 @@ router.get('/state/retrieve', async (req, res) => {
   try {
     const db = await getDb();
     const deviceId = req.query.device_id || '';
-    const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress || req.ip;
-
-    let row;
-    if (deviceId) {
-      row = await db.prepare('SELECT state_data FROM device_states WHERE device_id = ?').get(deviceId);
-    }
-    if (!row) {
-      row = await db.prepare('SELECT state_data FROM device_states WHERE ip_address = ? ORDER BY updated_at DESC').get(ip);
-    }
+    // Only your own saved state, by device id. (It used to fall back to "any
+    // state saved from this IP address", which could show someone else's.)
+    const row = deviceId
+      ? await db.prepare('SELECT state_data FROM device_states WHERE device_id = ? AND user_id = ?').get(deviceId, ownerId(req))
+      : null;
 
     if (row) {
       res.json(JSON.parse(row.state_data));
@@ -73,13 +88,17 @@ router.post('/state/save', async (req, res) => {
 
     const stateStr = typeof stateData === 'string' ? stateData : JSON.stringify(stateData);
 
-    const existing = await db.prepare('SELECT device_id FROM device_states WHERE device_id = ?').get(deviceId);
+    const userId = ownerId(req);
+    const existing = await db.prepare('SELECT device_id, user_id FROM device_states WHERE device_id = ?').get(deviceId);
+    if (existing && existing.user_id !== userId) {
+      return res.status(409).json({ error: 'This device id is taken. Reload the page to get a new one.' });
+    }
     if (existing) {
-      await db.prepare('UPDATE device_states SET state_data = ?, ip_address = ?, updated_at = datetime(\'now\') WHERE device_id = ?')
-        .run(stateStr, ip, deviceId);
+      await db.prepare('UPDATE device_states SET state_data = ?, ip_address = ?, updated_at = datetime(\'now\') WHERE device_id = ? AND user_id = ?')
+        .run(stateStr, ip, deviceId, userId);
     } else {
-      await db.prepare('INSERT INTO device_states (device_id, ip_address, state_data) VALUES (?, ?, ?)')
-        .run(deviceId, ip, stateStr);
+      await db.prepare('INSERT INTO device_states (device_id, ip_address, state_data, user_id) VALUES (?, ?, ?, ?)')
+        .run(deviceId, ip, stateStr, userId);
     }
 
     res.json({ success: true });
@@ -88,35 +107,72 @@ router.post('/state/save', async (req, res) => {
   }
 });
 
-/** Get email activity history for a specific recipient email address. */
+const STATUSES = ['valid', 'risky', 'invalid'];
+
+const parseFields = (saved) => {
+  try {
+    return JSON.parse(saved || '{}') || {};
+  } catch (_) {
+    return {};
+  }
+};
+
+/** One list a page at a time. ?q= looks in addresses and in what the columns say, not in the columns' titles. */
+router.get('/list/people', async (req, res) => {
+  try {
+    const db = await getDb();
+    const userId = ownerId(req);
+    const limit = Math.max(1, Math.min(parseInt(req.query.limit, 10) || 50, 1000));
+    const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
+    const q = String(req.query.q || '').trim().toLowerCase();
+    const status = String(req.query.status || '');
+
+    let where = 'k.list_name = ? AND k.user_id = ?';
+    const params = [String(req.query.list || ''), userId];
+    if (status === 'unchecked') where += ' AND k.verify_status IS NULL';
+    else if (STATUSES.includes(status)) { where += ' AND k.verify_status = ?'; params.push(status); }
+    if (q) { where += " AND (LOWER(k.email) LIKE ? OR LOWER(COALESCE(k.fields, '')) LIKE ?)"; params.push(`%${q}%`, `%${q}%`); }
+
+    const rows = await db.prepare(`
+      SELECT k.id, k.email, k.fields, k.verify_status, k.verify_reason, s.email AS blocked
+      FROM contacts k LEFT JOIN suppressions s ON s.user_id = k.user_id AND s.email = LOWER(k.email)
+      WHERE ${where} ORDER BY k.id${q ? '' : ' LIMIT ? OFFSET ?'}
+    `).all(...params, ...(q ? [] : [limit, offset]));
+    let people = rows.map(({ fields, blocked, ...k }) => ({ ...k, fields: parseFields(fields), do_not_contact: Boolean(blocked) }));
+    let total;
+    if (q) {
+      people = people.filter((p) => [p.email, ...Object.values(p.fields)].some((v) => String(v ?? '').toLowerCase().includes(q)));
+      total = people.length;
+      people = people.slice(offset, offset + limit);
+    } else {
+      total = Number((await db.prepare(`SELECT COUNT(*) AS n FROM contacts k WHERE ${where}`).get(...params)).n);
+    }
+    res.json({ items: people, total });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+/** What you sent someone, and what they answered. */
 router.get('/history/:email', async (req, res) => {
   try {
     const db = await getDb();
-    const email = req.params.email;
-
-    // Sent queue emails
-    const queueSends = await db.prepare(`
-      SELECT q.*, c.name as campaign_name
-      FROM queue q
-      LEFT JOIN campaigns c ON q.campaign_id = c.id
-      WHERE q.recipient_email = ?
-      ORDER BY q.id DESC
-    `).all(email);
-
-    // Logs
-    const logItems = await db.prepare(`
-      SELECT * FROM logs WHERE recipient_email = ? ORDER BY id DESC LIMIT 20
-    `).all(email);
-
-    // Received inbox replies
+    const email = req.params.email.toLowerCase();
+    const userId = ownerId(req);
+    const sends = await db.prepare(`
+      SELECT q.id, q.campaign_id, q.status, q.error, q.final_subject, q.final_body, q.scheduled_at, q.sent_at, c.name AS campaign_name
+      FROM queue q LEFT JOIN campaigns c ON q.campaign_id = c.id
+      WHERE LOWER(q.recipient_email) = ? AND q.user_id = ? ORDER BY q.id DESC LIMIT 50
+    `).all(email, userId);
     const replies = await db.prepare(`
-      SELECT * FROM inbox_messages WHERE sender_email = ? OR recipient_email = ? ORDER BY id DESC
-    `).all(email, email);
-
+      SELECT id, subject, body_text, body_html, created_at FROM inbox_messages
+      WHERE LOWER(sender_email) = ? AND user_id = ? ORDER BY created_at DESC, id DESC LIMIT 50
+    `).all(email, userId);
     res.json({
-      sends: queueSends || [],
-      logs: logItems || [],
-      replies: replies || []
+      sends: sends.map(({ final_subject, final_body, ...q }) => ({
+        ...q, subject: final_subject, body: withoutTracking(final_body), scheduled_at: isoOrNull(q.scheduled_at), sent_at: isoOrNull(q.sent_at),
+      })),
+      replies: replies.map(({ body_text, body_html, ...r }) => ({ ...r, text: readReply({ body_text, body_html }).text, created_at: isoOrNull(r.created_at) })),
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -130,8 +186,13 @@ router.get('/:listName', async (req, res) => {
     const limit = parseInt(req.query.limit, 10);
     const offset = parseInt(req.query.offset, 10);
     
-    let query = 'SELECT * FROM contacts WHERE list_name = ? ORDER BY id';
-    const params = [req.params.listName];
+    let query = 'SELECT * FROM contacts WHERE list_name = ? AND user_id = ?';
+    const params = [req.params.listName, ownerId(req)];
+    // ?status=valid|risky|invalid|unchecked filters by the saved verification result.
+    const status = String(req.query.status || '');
+    if (status === 'unchecked') query += ' AND verify_status IS NULL';
+    else if (STATUSES.includes(status)) { query += ' AND verify_status = ?'; params.push(status); }
+    query += ' ORDER BY id';
     
     if (!isNaN(limit) && limit > 0) {
       query += ' LIMIT ?';
@@ -144,16 +205,7 @@ router.get('/:listName', async (req, res) => {
 
     const contacts = await db.prepare(query).all(params);
 
-    const parsedContacts = contacts.map(c => {
-      try {
-        c.fields = c.fields ? JSON.parse(c.fields) : {};
-      } catch (_) {
-        c.fields = {};
-      }
-      return c;
-    });
-
-    res.json(parsedContacts);
+    res.json(contacts.map((c) => ({ ...c, fields: parseFields(c.fields) })));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -169,7 +221,8 @@ router.post('/import-bulk', async (req, res) => {
     const db = await getDb();
 
     // Fetch existing emails to prevent duplicates efficiently
-    const existing = await db.prepare('SELECT email FROM contacts WHERE list_name = ?').all(listName);
+    const userId = ownerId(req);
+    const existing = await db.prepare('SELECT email FROM contacts WHERE list_name = ? AND user_id = ?').all(listName, userId);
     const existingEmails = new Set(existing.map(row => row.email.toLowerCase()));
 
     const contactsToInsert = [];
@@ -178,8 +231,8 @@ router.post('/import-bulk', async (req, res) => {
     let skipped = 0;
 
     for (const c of contacts) {
-      const email = (c.email || '').trim();
-      if (!email || !email.includes('@')) {
+      const email = cleanAddress(c.email);
+      if (checkSyntax(email)) {
         skipped++;
         continue;
       }
@@ -196,345 +249,20 @@ router.post('/import-bulk', async (req, res) => {
       });
     }
 
+    const limitError = await overLimit(db, userId, contactsToInsert.length);
+    if (limitError) return res.status(400).json({ error: limitError });
+
     // Bulk insert in chunks of 200 using a transaction
     if (contactsToInsert.length > 0) {
       const insertTransaction = db.transaction(async (txDb) => {
         const chunkSize = 200;
         for (let i = 0; i < contactsToInsert.length; i += chunkSize) {
           const chunk = contactsToInsert.slice(i, i + chunkSize);
-          const placeholders = chunk.map(() => '(?, ?, ?)').join(', ');
-          const sql = `INSERT INTO contacts (list_name, email, fields) VALUES ${placeholders}`;
+          const placeholders = chunk.map(() => '(?, ?, ?, ?)').join(', ');
+          const sql = `INSERT INTO contacts (list_name, email, fields, user_id) VALUES ${placeholders}`;
           const params = [];
           chunk.forEach(item => {
-            params.push(listName, item.email, item.fieldsJson);
-          });
-          await txDb.prepare(sql).run(params);
-          added += chunk.length;
-        }
-      });
-      await insertTransaction();
-    }
-
-    res.json({
-      success: true,
-      added,
-      skipped,
-      total: added + skipped,
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-/**
- * Robust CSV parser aligned with the frontend (csvParser.ts).
- * Handles: comma, semicolon, and tab delimiters; quoted fields with
- * escaped double-quotes ("") and embedded newlines; headerless CSVs.
- * Returns an array of string arrays (rows × cells).
- */
-function parseCSV(text) {
-  if (!text || !text.trim()) return [];
-
-  // Detect delimiter from the first line
-  const firstLine = text.split(/\r?\n/)[0] || '';
-  let delimiter = ',';
-  const commaCount = (firstLine.match(/,/g) || []).length;
-  const semiCount  = (firstLine.match(/;/g) || []).length;
-  const tabCount   = (firstLine.match(/\t/g) || []).length;
-
-  if (semiCount > commaCount && semiCount > tabCount) {
-    delimiter = ';';
-  } else if (tabCount > commaCount && tabCount > semiCount) {
-    delimiter = '\t';
-  }
-
-  const rows = [];
-  let currentRow = [];
-  let currentField = '';
-  let inQuotes = false;
-
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-    const nextChar = text[i + 1];
-
-    if (inQuotes) {
-      if (char === '"') {
-        if (nextChar === '"') {
-          // Escaped double-quote
-          currentField += '"';
-          i++;
-        } else {
-          inQuotes = false;
-        }
-      } else {
-        currentField += char;
-      }
-    } else {
-      if (char === '"') {
-        inQuotes = true;
-      } else if (char === delimiter) {
-        currentRow.push(currentField.trim());
-        currentField = '';
-      } else if (char === '\r' || char === '\n') {
-        currentRow.push(currentField.trim());
-        currentField = '';
-        if (currentRow.length > 0 && (currentRow.length > 1 || currentRow[0] !== '')) {
-          rows.push(currentRow);
-        }
-        currentRow = [];
-        if (char === '\r' && nextChar === '\n') {
-          i++;
-        }
-      } else {
-        currentField += char;
-      }
-    }
-  }
-
-  // Handle final field / row
-  if (currentField || currentRow.length > 0) {
-    currentRow.push(currentField.trim());
-    if (currentRow.length > 0 && (currentRow.length > 1 || currentRow[0] !== '')) {
-      rows.push(currentRow);
-    }
-  }
-
-  return rows;
-}
-
-/** Normalize header to alphanumeric with underscores */
-function normalizeHeaderKey(header) {
-  return header
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-}
-
-/**
- * Fuzzy-matches a CSV header against known field names.
- * Aligned with the frontend suggestFieldMapping in csvParser.ts.
- */
-function suggestFieldMapping(header) {
-  const norm = header.toLowerCase().trim().replace(/[-_\s]/g, '');
-
-  if (
-    norm === 'email' ||
-    norm.startsWith('email') ||
-    norm === 'emailaddress' ||
-    norm === 'contactemail' ||
-    norm === 'mail' ||
-    norm === 'to' ||
-    norm === 'recipient'
-  ) {
-    return 'email';
-  }
-
-  if (
-    norm === 'firstname' ||
-    norm === 'fname' ||
-    norm === 'name' ||
-    norm === 'first' ||
-    norm === 'contactname' ||
-    norm === 'leadname' ||
-    norm.startsWith('firstname') ||
-    norm.startsWith('name')
-  ) {
-    return 'first_name';
-  }
-
-  if (
-    norm === 'storename' ||
-    norm === 'store' ||
-    norm === 'shop' ||
-    norm === 'shopname' ||
-    norm === 'brand' ||
-    norm === 'brandname' ||
-    norm === 'website' ||
-    norm === 'domain' ||
-    norm === 'company' ||
-    norm === 'companyname' ||
-    norm.startsWith('store') ||
-    norm.startsWith('shop') ||
-    norm.startsWith('brand') ||
-    norm.startsWith('website') ||
-    norm.startsWith('company')
-  ) {
-    return 'store_name';
-  }
-
-  if (
-    norm === 'niche' ||
-    norm === 'industry' ||
-    norm === 'category' ||
-    norm === 'vertical' ||
-    norm === 'tag' ||
-    norm.startsWith('niche') ||
-    norm.startsWith('industry')
-  ) {
-    return 'niche';
-  }
-
-  if (
-    norm === 'painpoint' ||
-    norm === 'pain' ||
-    norm === 'problem' ||
-    norm === 'issue' ||
-    norm === 'offer' ||
-    norm.startsWith('painpoint') ||
-    norm.startsWith('problem')
-  ) {
-    return 'pain_point';
-  }
-
-  return '';
-}
-
-/** Extract multiple emails and a single URL from cell value */
-function extractEmailsAndUrlsFromCell(cellValue) {
-  const trimmed = cellValue.trim();
-  if (!trimmed) return { emails: [], url: '' };
-  
-  const emailMatches = trimmed.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g) || [];
-  let emailCandidates = Array.from(new Set(emailMatches.map(e => e.trim().toLowerCase())));
-  
-  if (emailCandidates.length === 0) {
-    emailCandidates = trimmed.split(/[:;]/).map(e => e.trim().toLowerCase()).filter(Boolean);
-  }
-  
-  const urlRegex = /(https?:\/\/[^\s;:]+)/i;
-  const wwwRegex = /(www\.[^\s;:]+\.[^\s;:]+)/i;
-  const urlMatch = trimmed.match(urlRegex) || trimmed.match(wwwRegex);
-  let extractedUrl = urlMatch ? urlMatch[0].trim() : '';
-  
-  if (!extractedUrl) {
-    const tokens = trimmed.split(/[\s;:•]+/);
-    for (const token of tokens) {
-      const t = token.trim();
-      if (t.includes('.') && !t.includes('@') && t.length > 4 && !t.endsWith('.')) {
-        if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(t)) {
-          extractedUrl = t;
-          break;
-        }
-      }
-    }
-  }
-  return { emails: emailCandidates, url: extractedUrl };
-}
-
-/** Upload a CSV file of contacts. */
-router.post('/upload', upload.single('file'), async (req, res) => {
-  const listName = req.body.list_name;
-  if (!listName) return res.status(400).json({ error: 'list_name is required.' });
-  if (!req.file) return res.status(400).json({ error: 'No file uploaded.' });
-
-  try {
-    const db = await getDb();
-    const csv = req.file.buffer.toString('utf-8');
-    const rows = parseCSV(csv);
-    if (rows.length === 0) {
-      return res.status(400).json({ error: 'Empty CSV file.' });
-    }
-
-    const headers = rows[0];
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    const isHeaderless = headers.some(cell => emailRegex.test(cell.trim()));
-
-    let finalHeaders = [];
-    let dataRows = [];
-    let emailColIndex = -1;
-
-    if (isHeaderless) {
-      dataRows = rows;
-      finalHeaders = headers.map((cell, idx) => {
-        if (emailRegex.test(cell.trim())) {
-          emailColIndex = idx;
-          return 'email';
-        }
-        return `column_${idx + 1}`;
-      });
-      if (emailColIndex === -1) {
-        emailColIndex = 0;
-      }
-    } else {
-      dataRows = rows.slice(1);
-      finalHeaders = headers.map((h, idx) => {
-        const mapped = suggestFieldMapping(h);
-        if (mapped === 'email') {
-          emailColIndex = idx;
-        }
-        return mapped || normalizeHeaderKey(h);
-      });
-      if (emailColIndex === -1) {
-        emailColIndex = finalHeaders.findIndex(h => h === 'email' || h.includes('email'));
-      }
-      if (emailColIndex === -1) {
-        emailColIndex = 0;
-      }
-    }
-
-    let added = 0;
-    let skipped = 0;
-
-    // Fetch existing emails to prevent duplicates efficiently
-    const existing = await db.prepare('SELECT email FROM contacts WHERE list_name = ?').all(listName);
-    const existingEmails = new Set(existing.map(row => row.email.toLowerCase()));
-
-    const contactsToInsert = [];
-    const seenInCsv = new Set();
-
-    for (const row of dataRows) {
-      const emailCell = (row[emailColIndex] || '').trim();
-      if (!emailCell) {
-        skipped++;
-        continue;
-      }
-
-      const { emails, url } = extractEmailsAndUrlsFromCell(emailCell);
-      if (emails.length === 0) {
-        skipped++;
-        continue;
-      }
-
-      // Build key-value fields object
-      const fields = {};
-      finalHeaders.forEach((header, idx) => {
-        if (idx !== emailColIndex) {
-          fields[header] = row[idx] || '';
-        }
-      });
-
-      if (url) {
-        fields['store_url'] = url;
-        if (!fields['store_name']) {
-          fields['store_name'] = url;
-        }
-      }
-
-      const fieldsJson = JSON.stringify(fields);
-
-      for (const email of emails) {
-        const emailLower = email.toLowerCase();
-        if (existingEmails.has(emailLower) || seenInCsv.has(emailLower)) {
-          skipped++;
-          continue;
-        }
-        seenInCsv.add(emailLower);
-        contactsToInsert.push({ email, fieldsJson });
-      }
-    }
-
-    // Bulk insert in chunks of 200 using a transaction
-    if (contactsToInsert.length > 0) {
-      const insertTransaction = db.transaction(async (txDb) => {
-        const chunkSize = 200;
-        for (let i = 0; i < contactsToInsert.length; i += chunkSize) {
-          const chunk = contactsToInsert.slice(i, i + chunkSize);
-          const placeholders = chunk.map(() => '(?, ?, ?)').join(', ');
-          const sql = `INSERT INTO contacts (list_name, email, fields) VALUES ${placeholders}`;
-          const params = [];
-          chunk.forEach(c => {
-            params.push(listName, c.email, c.fieldsJson);
+            params.push(listName, item.email, item.fieldsJson, userId);
           });
           await txDb.prepare(sql).run(params);
           added += chunk.length;
@@ -563,68 +291,115 @@ router.post('/', async (req, res) => {
 
   try {
     const db = await getDb();
+    const userId = ownerId(req);
     const existing = await db.prepare(
-      'SELECT id FROM contacts WHERE list_name = ? AND email = ?'
-    ).get(list_name, email);
+      'SELECT id FROM contacts WHERE list_name = ? AND email = ? AND user_id = ?'
+    ).get(list_name, email, userId);
 
     if (existing) {
       return res.status(409).json({ error: 'Contact already exists in this list.' });
     }
+    const limitError = await overLimit(db, userId, 1);
+    if (limitError) return res.status(400).json({ error: limitError });
 
     const result = await db.prepare(
-      'INSERT INTO contacts (list_name, email) VALUES (?, ?)'
-    ).run(list_name, email);
+      'INSERT INTO contacts (list_name, email, user_id) VALUES (?, ?, ?)'
+    ).run(list_name, email, userId);
     res.json({ success: true, id: result.lastInsertRowid });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-const MAX_VERIFY = 5000;
-
-/** Verify a pasted / uploaded batch of addresses (nothing is saved). */
-router.post('/verify', async (req, res) => {
-  const { emails, check_dns: checkDns = true } = req.body || {};
-  if (!Array.isArray(emails)) return res.status(400).json({ error: 'emails array is required.' });
-  if (emails.length > MAX_VERIFY) {
-    return res.status(400).json({ error: `Verify at most ${MAX_VERIFY} addresses at a time.` });
-  }
+/** Put a misspelled address right: { id, email }. It counts as not checked yet. */
+router.post('/:listName/correct', async (req, res) => {
+  const email = cleanAddress(req.body && req.body.email).toLowerCase();
+  if (checkSyntax(email)) return res.status(400).json({ error: 'That isn’t a complete email address.' });
   try {
-    res.json(await verifyEmails(emails, { checkDns: checkDns !== false }));
+    const db = await getDb();
+    const userId = ownerId(req);
+    const id = Number(req.body.id);
+    const person = await db.prepare('SELECT id FROM contacts WHERE id = ? AND list_name = ? AND user_id = ?').get(id, req.params.listName, userId);
+    if (!person) return res.status(404).json({ error: 'They’re no longer on this list.' });
+    const twin = await db.prepare('SELECT id FROM contacts WHERE list_name = ? AND user_id = ? AND LOWER(email) = ? AND id <> ?').get(req.params.listName, userId, email, id);
+    if (twin) return res.status(409).json({ error: `${email} is already on this list. Take this one off instead.` });
+    await db.prepare('UPDATE contacts SET email = ?, verify_status = NULL, verify_reason = NULL, verified_at = NULL WHERE id = ? AND user_id = ?').run(email, id, userId);
+    res.json({ success: true, email });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-/** Verify every contact in a saved list. Results carry the contact id. */
+/** So many at a time: looking up slow domains must fit in one request. */
+const CHECK_AT_ONCE = 100;
+
+/**
+ * Check a portion of a list and keep the results, so lists show them and a
+ * launch can skip invalid ones. { after }: the last id already done;
+ * { only: 'unchecked' }: new addresses only; { ids }: just these.
+ * Answers with `last`, to go on from, or null when that was the end.
+ */
 router.post('/:listName/verify', async (req, res) => {
   try {
     const db = await getDb();
-    const rows = await db.prepare('SELECT id, email FROM contacts WHERE list_name = ? ORDER BY id').all(req.params.listName);
-    if (rows.length > MAX_VERIFY) {
-      return res.status(400).json({ error: `This list has ${rows.length} contacts; verify lists of up to ${MAX_VERIFY}.` });
+    const userId = ownerId(req);
+    const { after, only, ids } = req.body || {};
+    let where = 'list_name = ? AND user_id = ? AND id > ?';
+    const params = [req.params.listName, userId, Number(after) || 0];
+    if (only === 'unchecked') where += ' AND verify_status IS NULL';
+    if (Array.isArray(ids)) {
+      const wanted = ids.map(Number).filter(Number.isInteger).slice(0, 1000);
+      if (wanted.length === 0) return res.status(400).json({ error: 'Choose who to check.' });
+      where += ` AND id IN (${wanted.map(() => '?').join(', ')})`;
+      params.push(...wanted);
     }
-    const { results, summary } = await verifyEmails(rows.map((r) => r.email));
-    results.forEach((r, i) => { r.id = rows[i].id; });
-    res.json({ results, summary });
+    const rows = await db.prepare(`SELECT id, email FROM contacts WHERE ${where} ORDER BY id LIMIT ?`).all(...params, CHECK_AT_ONCE);
+    const { results, summary } = await verifyEmails(rows.map((r) => r.email), { concurrency: 25, timeoutMs: 3000 });
+
+    // What really came back beats any guess.
+    const bounced = await bouncedAddresses(db, userId);
+    for (const r of results) {
+      if (!bounced.has(r.email)) continue;
+      summary[r.status] -= 1;
+      summary.invalid += 1;
+      Object.assign(r, { status: 'invalid', reasons: [BOUNCED] });
+    }
+
+    // The same answer goes to many: one update for each kind.
+    const same = new Map();
+    results.forEach((r, i) => {
+      const reason = (r.reasons || []).join('; ').slice(0, 300) || null;
+      const key = JSON.stringify([r.status, reason]);
+      if (!same.has(key)) same.set(key, { status: r.status, reason, ids: [] });
+      same.get(key).ids.push(rows[i].id);
+    });
+    const at = new Date().toISOString();
+    await db.transaction(async (tx) => {
+      for (const g of same.values()) {
+        await tx.prepare(`UPDATE contacts SET verify_status = ?, verify_reason = ?, verified_at = ? WHERE user_id = ? AND id IN (${g.ids.map(() => '?').join(', ')})`)
+          .run(g.status, g.reason, at, userId, ...g.ids);
+      }
+    })();
+    res.json({ summary, last: rows.length === CHECK_AT_ONCE ? rows[rows.length - 1].id : null });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-/** Remove several contacts from a list at once (e.g. after verification). */
+/** Take people off a list: { ids }, or everyone with a result, such as { status: 'invalid' }. */
 router.post('/:listName/remove', async (req, res) => {
   const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(Number).filter(Number.isInteger) : [];
-  if (ids.length === 0) return res.status(400).json({ error: 'ids array is required.' });
+  const status = STATUSES.includes(req.body?.status) ? req.body.status : null;
+  if (ids.length === 0 && !status) return res.status(400).json({ error: 'Choose who to take off the list.' });
   try {
     const db = await getDb();
+    const from = 'DELETE FROM contacts WHERE list_name = ? AND user_id = ?';
+    const params = [req.params.listName, ownerId(req)];
     let removed = 0;
+    if (status) removed = (await db.prepare(`${from} AND verify_status = ?`).run(...params, status)).changes || 0;
     for (let i = 0; i < ids.length; i += 200) {
       const chunk = ids.slice(i, i + 200);
-      const result = await db.prepare(
-        `DELETE FROM contacts WHERE list_name = ? AND id IN (${chunk.map(() => '?').join(', ')})`
-      ).run([req.params.listName, ...chunk]);
-      removed += result.changes || 0;
+      removed += (await db.prepare(`${from} AND id IN (${chunk.map(() => '?').join(', ')})`).run(...params, ...chunk)).changes || 0;
     }
     res.json({ success: true, removed });
   } catch (err) {
@@ -636,20 +411,8 @@ router.post('/:listName/remove', async (req, res) => {
 router.delete('/:listName', async (req, res) => {
   try {
     const db = await getDb();
-    const result = await db.prepare('DELETE FROM contacts WHERE list_name = ?').run(req.params.listName);
+    const result = await db.prepare('DELETE FROM contacts WHERE list_name = ? AND user_id = ?').run(req.params.listName, ownerId(req));
     res.json({ success: true, deleted: result.changes });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-/** Delete a single contact from a list. */
-router.delete('/:listName/:id', async (req, res) => {
-  try {
-    const db = await getDb();
-    await db.prepare('DELETE FROM contacts WHERE id = ? AND list_name = ?')
-      .run(req.params.id, req.params.listName);
-    res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

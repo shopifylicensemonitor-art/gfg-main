@@ -1,16 +1,19 @@
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { BrowserRouter, HashRouter, Routes, Route, Navigate } from "react-router-dom";
-import { lazy, Suspense, useEffect, useState, useCallback } from "react";
+import { BrowserRouter, HashRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { lazy, Suspense, useEffect, useState, useCallback, type ReactNode } from "react";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import Landing from "./pages/Landing";
 import { initCapacitor, isNativePlatform } from "./lib/capacitor";
 import { navigateToRoute } from "./lib/router";
-import clarity from "@microsoft/clarity";
+import { startKeepingPlace } from "./lib/keepPlace";
 
 // Lazy-load non-critical routes for faster initial load
-const Index = lazy(() => import("./pages/Index"));
+const QuickSend = lazy(() => import("./pages/QuickSend"));
 const Help = lazy(() => import("./pages/Help"));
+const Pricing = lazy(() => import("./pages/Pricing"));
 const Privacy = lazy(() => import("./pages/Privacy"));
+const ReportAbuse = lazy(() => import("./pages/ReportAbuse"));
 const Terms = lazy(() => import("./pages/Terms"));
 const About = lazy(() => import("./pages/About"));
 const Contact = lazy(() => import("./pages/Contact"));
@@ -22,11 +25,16 @@ const Login = lazy(() => import("./pages/Login"));
 // Peak Xender Integrated Pages
 const Accounts = lazy(() => import("./pages/Accounts"));
 const Campaigns = lazy(() => import("./pages/Campaigns"));
+const CampaignDetail = lazy(() => import("./pages/CampaignDetail"));
+const CampaignEdit = lazy(() => import("./pages/CampaignEdit"));
 const Templates = lazy(() => import("./pages/Templates"));
 const Contacts = lazy(() => import("./pages/Contacts"));
 const Logs = lazy(() => import("./pages/Logs"));
-const AISettings = lazy(() => import("./pages/AISettings"));
+const Settings = lazy(() => import("./pages/Settings"));
 const Inbox = lazy(() => import("./pages/Inbox"));
+const Account = lazy(() => import("./pages/Account"));
+const Admin = lazy(() => import("./pages/Admin"));
+const UiPreview = lazy(() => import("./pages/UiPreview"));
 
 const Blog = lazy(() => import("./pages/Blog"));
 const BlogPost = lazy(() => import("./pages/BlogPost"));
@@ -35,7 +43,12 @@ const BlogPost = lazy(() => import("./pages/BlogPost"));
 // BrowserRouter on web where Netlify handles routing.
 const Router = isNativePlatform() ? HashRouter : BrowserRouter;
 
-const CLARITY_PROJECT_ID = "q6srfz9g0o";
+const loading = <div className="flex items-center justify-center h-screen text-muted-foreground bg-background">Loading...</div>;
+
+/** A page that can't open never leaves the screen blank. */
+const SafePages = ({ children }: { children: ReactNode }) => (
+  <ErrorBoundary resetKey={useLocation().pathname} loading={loading}><Suspense fallback={loading}>{children}</Suspense></ErrorBoundary>
+);
 
 // ---------------------------------------------------------------------------
 // Security Protected Route Wrapper (JWT or PIN)
@@ -67,14 +80,17 @@ function captureLoginToken() {
   const token = params.get("token");
   if (!token) return;
   localStorage.setItem("auth_token", token);
+  // Lets the app open your chosen start page once your layout has loaded.
+  sessionStorage.setItem("peak:just-signed-in", "1");
   params.delete("token");
   const query = params.toString();
   const path = window.location.pathname === "/" || window.location.pathname === "/login"
-    ? "/send"
+    ? "/dashboard"
     : window.location.pathname;
   window.history.replaceState({}, "", `${path}${query ? `?${query}` : ""}${window.location.hash}`);
 }
 captureLoginToken();
+startKeepingPlace();
 
 const App = () => {
   const requirePin = useCallback((label: string, action: () => void) => {
@@ -83,11 +99,6 @@ const App = () => {
 
   useEffect(() => {
     initCapacitor();
-    
-    // Initialize Microsoft Clarity tracking in production environments
-    if (import.meta.env.PROD) {
-      clarity.init(CLARITY_PROJECT_ID);
-    }
   }, []);
 
   return (
@@ -95,15 +106,17 @@ const App = () => {
       <Toaster />
 
       <Router>
-        <Suspense fallback={<div className="flex items-center justify-center h-screen text-muted-foreground bg-background">Loading...</div>}>
+        <SafePages>
           <Routes>
             <Route path="/" element={<Landing />} />
             <Route path="/login" element={<Login />} />
             <Route path="/about" element={<About />} />
             <Route path="/contact" element={<Contact />} />
             <Route path="/help" element={<Help />} />
+            <Route path="/pricing" element={<Pricing />} />
             <Route path="/privacy" element={<Privacy />} />
             <Route path="/terms" element={<Terms />} />
+            <Route path="/report-abuse" element={<ReportAbuse />} />
             <Route path="/blog" element={<Blog />} />
             <Route path="/blog/:slug" element={<BlogPost />} />
             
@@ -112,7 +125,7 @@ const App = () => {
               path="/send" 
               element={
                 <ProtectedRoute>
-                  <Index />
+                  <QuickSend />
                 </ProtectedRoute>
               } 
             />
@@ -140,14 +153,10 @@ const App = () => {
                 </ProtectedRoute>
               } 
             />
-            <Route 
-              path="/campaigns" 
-              element={
-                <ProtectedRoute>
-                  <Campaigns requirePin={requirePin} />
-                </ProtectedRoute>
-              } 
-            />
+            <Route path="/campaigns" element={<ProtectedRoute><Campaigns /></ProtectedRoute>} />
+            <Route path="/campaigns/new" element={<ProtectedRoute><CampaignEdit /></ProtectedRoute>} />
+            <Route path="/campaigns/:id/edit" element={<ProtectedRoute><CampaignEdit /></ProtectedRoute>} />
+            <Route path="/campaigns/:id" element={<ProtectedRoute><CampaignDetail /></ProtectedRoute>} />
             <Route 
               path="/templates" 
               element={
@@ -160,7 +169,7 @@ const App = () => {
               path="/contacts" 
               element={
                 <ProtectedRoute>
-                  <Contacts requirePin={requirePin} />
+                  <Contacts />
                 </ProtectedRoute>
               } 
             />
@@ -172,16 +181,11 @@ const App = () => {
                 </ProtectedRoute>
               } 
             />
+            <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
+            <Route path="/settings/:section" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
+            <Route path="/ai-settings" element={<Navigate to="/settings/ai" replace />} />
             <Route 
-              path="/ai-settings" 
-              element={
-                <ProtectedRoute>
-                  <AISettings />
-                </ProtectedRoute>
-              } 
-            />
-            <Route 
-              path="/inbox" 
+              path="/inbox/:id?" 
               element={
                 <ProtectedRoute>
                   <Inbox />
@@ -189,9 +193,20 @@ const App = () => {
               } 
             />
 
+            <Route path="/account" element={<ProtectedRoute><Account /></ProtectedRoute>} />
+            <Route path="/admin" element={<ProtectedRoute><Admin /></ProtectedRoute>} />
+            <Route path="/profile" element={<Navigate to="/account" replace />} />
+            {/* Other names for pages that already exist */}
+            <Route path="/home" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/quick-send" element={<Navigate to="/send" replace />} />
+            <Route path="/direct-send" element={<Navigate to="/send" replace />} />
+            <Route path="/contacts/import" element={<Navigate to="/contacts?import=1" replace />} />
+            {/* Hidden: the design system's building blocks */}
+            <Route path="/ui" element={<ProtectedRoute><UiPreview /></ProtectedRoute>} />
+
             <Route path="*" element={<NotFound />} />
           </Routes>
-        </Suspense>
+        </SafePages>
       </Router>
     </TooltipProvider>
   );
