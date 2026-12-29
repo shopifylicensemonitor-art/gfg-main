@@ -258,18 +258,62 @@ a, button, input, select, textarea, [contenteditable="true"] { scroll-margin-blo
 /* ── The page behind everything: mountains in the mist, in your colour ── */
 :root { --ridge: 0.15; }
 .dark { --ridge: 0.27; }
-body::after {
-  content: "";
+/* Three ridges, each drifting at its own pace (the div is in index.html). The see-through part is set on all
+   three together, so they are never darker than look.test.ts allows, wherever they drift. */
+.ridges {
+  --over: max(6vw, 4.5rem);
   position: fixed;
   inset: auto 0 0;
   z-index: -1;
+  overflow: hidden;
   pointer-events: none;
   height: min(52vh, 34rem);
-  background: hsl(var(--primary) / var(--ridge));
-  -webkit-mask: url("./assets/ridges.svg") bottom center / max(100%, 60rem) 100% no-repeat;
-  mask: url("./assets/ridges.svg") bottom center / max(100%, 60rem) 100% no-repeat;
+  opacity: var(--ridge);
 }
-@media print { body::after { display: none; } }
+.ridges i {
+  position: absolute;
+  inset: 0 calc(var(--over) * -1);
+  background: hsl(var(--primary));
+  -webkit-mask: var(--shape) bottom center / max(100%, 60rem) 100% no-repeat;
+  mask: var(--shape) bottom center / max(100%, 60rem) 100% no-repeat;
+}
+.ridges i:nth-child(1) { --shape: url("./assets/ridge-back.svg"); --move: 0.3; --pace: 52s; }
+.ridges i:nth-child(2) { --shape: url("./assets/ridge-middle.svg"); --move: 0.6; --pace: 40s; }
+.ridges i:nth-child(3) { --shape: url("./assets/ridge-front.svg"); --move: 0.95; --pace: 30s; }
+@media print { .ridges { display: none; } }
+
+/* ── Movement (DESIGN.md, Movement). Only for people who haven't asked their device for less of it. ── */
+@media (prefers-reduced-motion: no-preference) {
+  /* Starts halfway, where it moves fastest, so you see it right away. */
+  html:not(.still) .ridges i {
+    animation: ridge-drift var(--pace) ease-in-out calc(var(--pace) / -2) infinite alternate;
+    will-change: transform;
+  }
+  /* A page's first moment: parts come up one after the other. */
+  .reveal { animation: rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--i, 0) * 80ms) both; }
+  /* Drawings play once, when you get to them (Seen.tsx). */
+  .play-rise { animation: rise 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--i, 0) * var(--step, 60ms)) both; }
+  .play-up { transform-origin: bottom; animation: grow-up 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--i, 0) * 25ms) both; }
+  .play-down { transform-origin: top; animation: grow-up 0.3s ease-out calc(var(--i, 0) * var(--step, 60ms)) both; }
+  [data-seen="false"] :is(.play-rise, .play-up, .play-down) { animation-play-state: paused; }
+  /* Bars fill from nothing, and glide when the number changes. */
+  .bar-fill { transform-origin: left; animation: grow-across 0.5s cubic-bezier(0.2, 0.7, 0.2, 1); transition: width 0.3s ease-out; }
+  .chart-bar { transform-box: fill-box; transform-origin: bottom; animation: grow-up 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) calc(var(--i, 0) * 30ms) both; }
+  .chart-line { stroke-dasharray: 1; animation: draw 0.6s ease-out; }
+  /* Something is going out right now. */
+  html:not(.still) .live-dot { position: relative; }
+  html:not(.still) .live-dot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: inherit; animation: live 2s ease-out infinite; }
+  details[open] > summary ~ * { animation: rise 0.2s ease-out; }
+}
+@keyframes ridge-drift {
+  from { transform: translateX(calc(var(--over) * var(--move) * -1)); }
+  to { transform: translateX(calc(var(--over) * var(--move))); }
+}
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+@keyframes grow-up { from { transform: scaleY(0); } }
+@keyframes grow-across { from { transform: scaleX(0); } }
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes live { from { transform: scale(1); opacity: 0.7; } 70%, to { transform: scale(2.6); opacity: 0; } }
 
 /* ── Scrollbar Styling ──────────────────────────────────── */
 ::-webkit-scrollbar {

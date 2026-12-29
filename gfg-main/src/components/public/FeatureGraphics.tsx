@@ -1,4 +1,8 @@
+import type { CSSProperties } from 'react';
 import { cn } from '@/lib/utils';
+
+/** Its turn when the drawing plays (index.css). */
+const turn = (i: number, step?: string) => ({ '--i': i, ...(step && { '--step': step }) }) as CSSProperties;
 
 // The app's real defaults: 20 a day, growing evenly to 450 over 21 days (lib/sendPacing.js).
 const RAMP = Array.from({ length: 22 }, (_, day) => 20 + Math.round((430 * day) / 21));
@@ -8,8 +12,8 @@ export function RampGraphic() {
   return (
     <div role="img" aria-label="A new mailbox grows from 20 emails on day 1 to 450 emails a day from day 22">
       <div className="flex h-32 items-end gap-0.5 border-b border-border">
-        {RAMP.map((n) => (
-          <span key={n} className="flex-1 rounded-t-sm" style={{ height: `${(n / 450) * 100}%`, background: 'hsl(var(--chart-sent))' }} />
+        {RAMP.map((n, day) => (
+          <span key={n} className="play-up flex-1 rounded-t-sm" style={{ ...turn(day), height: `${(n / 450) * 100}%`, background: 'hsl(var(--chart-sent))' }} />
         ))}
       </div>
       <div className="mt-2 flex justify-between text-xs text-muted-foreground">
@@ -32,9 +36,9 @@ export function ThreadGraphic() {
   return (
     <ol aria-label="Example: a reply cancels the next follow-up" className="text-sm">
       {THREAD.map((m, i) => (
-        <li key={m.who} className="relative pb-5 pl-7 last:pb-0">
+        <li key={m.who} className="play-rise relative pb-5 pl-7 last:pb-0" style={turn(i, '350ms')}>
           {i < THREAD.length - 1 && (
-            <span aria-hidden="true" className={cn('absolute -bottom-1 left-[5px] top-1 border-l-2', m.kind === 'reply' ? 'border-dashed border-border' : 'border-[hsl(var(--chart-sent))]')} />
+            <span aria-hidden="true" className={cn('play-down absolute -bottom-1 left-[5px] top-1 border-l-2', m.kind === 'reply' ? 'border-dashed border-border' : 'border-[hsl(var(--chart-sent))]')} />
           )}
           <span
             aria-hidden="true"
@@ -75,8 +79,8 @@ const REPLIES = [
 export function InboxGraphic() {
   return (
     <ul aria-label="Example replies" className="divide-y divide-border rounded-lg border border-border bg-background text-sm">
-      {REPLIES.map((r) => (
-        <li key={r.from} className="flex gap-2.5 px-3 py-2.5">
+      {REPLIES.map((r, i) => (
+        <li key={r.from} style={turn(i, '150ms')} className="play-rise flex gap-2.5 px-3 py-2.5">
           <span aria-hidden="true" className={cn('mt-1.5 h-2 w-2 shrink-0 rounded-full', r.unread && 'bg-success')} />
           <div className="min-w-0 flex-1">
             <p className="flex items-baseline justify-between gap-2">

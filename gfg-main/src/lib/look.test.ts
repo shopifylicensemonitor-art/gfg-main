@@ -1,5 +1,8 @@
 import { beforeEach, expect, it } from 'vitest';
-import { applyLook, COLOURS, contrast, keptLook, OCEAN, shades } from './look';
+import { applyLook, COLOURS, contrast, isStill, keptLook, OCEAN, setStill, shades } from './look';
+import back from '../assets/ridge-back.svg?raw';
+import middle from '../assets/ridge-middle.svg?raw';
+import front from '../assets/ridge-front.svg?raw';
 
 const WHITE: [number, number, number] = [1, 1, 1];
 const hex = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255) as [number, number, number];
@@ -25,8 +28,25 @@ it('colours the page, remembers it, and goes back to Ocean', () => {
 
 /** Quiet words and links also stand on the mountains behind the page (index.css). */
 const hsl = (h: number, s: number, l: number) => { const a = (s / 100) * Math.min(l / 100, 1 - l / 100); return [0, 8, 4].map((n) => { const k = (n + h / 30) % 12; return l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); }) as [number, number, number]; };
-/** Where the three ridges lie over each other: the most any spot of ridges.svg covers. */
+/** The most the three ridges cover together, wherever each has drifted to. */
 const DARKEST = 0.86;
+it('drifting ridges never cover more than that', () => {
+  const cover = [back, middle, front].map((svg) => {
+    const [top, bottom, from, to] = [/y1="(\d+)"/, /y2="(\d+)"/, /<stop stop-opacity="([\d.]+)"/, /offset="1" stop-opacity="([\d.]+)"/].map((r) => Number(r.exec(svg)![1]));
+    return (y: number) => (y < top ? 0 : from + ((to - from) * (y - top)) / (bottom - top));
+  });
+  const most = Math.max(...Array.from({ length: 481 }, (_, y) => 1 - cover.reduce((left, c) => left * (1 - c(y)), 1)));
+  expect(most).toBeGreaterThan(0.8);
+  expect(most).toBeLessThanOrEqual(DARKEST);
+});
+it('the background can be stopped, and stays so when the colour changes', () => {
+  setStill(true);
+  applyLook({ accent: '#b83260', eyeCare: false, dark: false });
+  expect(JSON.parse(localStorage.getItem('peak:look')!).still).toBe(true);
+  setStill(false);
+  expect(isStill()).toBe(false);
+  expect(keptLook().accent).toBe('#b83260');
+});
 it.each([
   ['light', false, 0.15, hsl(240, 23.8, 95.9), hsl(240, 2.6, 38.2)],
   ['dark', true, 0.27, hsl(0, 0, 0), hsl(240, 2.5, 69)],

@@ -5,7 +5,7 @@
 <meta name="google-site-verification" content="dccIXBknxGadoTe5IqFadZtFriqlSanPeRizyHPZDlc" />
   <meta charset="UTF-8" />
   <!-- Dark is the default: set it before anything paints so there is no white flash. -->
-  <script>try{var t=localStorage.getItem('peak:theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';if(t!=='light')document.documentElement.classList.add('dark');var l=JSON.parse(localStorage.getItem('peak:look')||'{}');if(l.eyeCare)document.documentElement.classList.add('eye-care');var v=(l.vars||{})[t==='light'?'light':'dark']||{};for(var k in v)document.documentElement.style.setProperty(k,v[k])}catch(e){document.documentElement.classList.add('dark')}</script>
+  <script>try{var t=localStorage.getItem('peak:theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';if(t!=='light')document.documentElement.classList.add('dark');var l=JSON.parse(localStorage.getItem('peak:look')||'{}');if(l.still)document.documentElement.classList.add('still');if(l.eyeCare)document.documentElement.classList.add('eye-care');var v=(l.vars||{})[t==='light'?'light':'dark']||{};for(var k in v)document.documentElement.style.setProperty(k,v[k])}catch(e){document.documentElement.classList.add('dark')}</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <!-- Geist, for devices without Apple’s own font -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -41,6 +41,7 @@
 
 <body>
   <a href="#main-content" class="skip-link">Skip to main content</a>
+  <div class="ridges" aria-hidden="true"><i></i><i></i><i></i></div>
   <div id="root"></div>
   <script type="module" src="/src/main.tsx"></script>
   <script>

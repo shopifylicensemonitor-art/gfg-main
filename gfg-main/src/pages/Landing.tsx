@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, type CSSProperties, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronDown } from 'lucide-react';
 import { SEO } from '@/components/SEO';
@@ -6,6 +6,7 @@ import { InboxGraphic, RampGraphic, ThreadGraphic } from '@/components/public/Fe
 import { PlaceholderDemo } from '@/components/public/PlaceholderDemo';
 import { PublicFooter } from '@/components/public/PublicFooter';
 import { PublicHeader } from '@/components/public/PublicHeader';
+import { Seen } from '@/components/public/Seen';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
@@ -99,6 +100,9 @@ function AppShot({ name, width, height, className }: { name: 'desktop' | 'phone'
   );
 }
 
+/** Its place in the page's first moment (index.css). */
+const after = (i: number) => ({ '--i': i }) as CSSProperties;
+
 function Section({ id, title, intro, className, children }: { id?: string; title: string; intro?: string; className?: string; children: ReactNode }) {
   return (
     <section id={id} className={cn('mx-auto max-w-6xl scroll-mt-16 px-4 py-12 sm:px-6 lg:py-16', className)}>
@@ -169,14 +173,14 @@ export default function Landing() {
             <div className="flex flex-col pb-6 max-sm:min-h-[calc(100svh-4rem)] sm:py-14 lg:py-0">
               <div className="flex flex-col justify-center max-sm:flex-1 max-sm:py-6">
                 {/* "!" because index.css shrinks every heading on phones. */}
-                <h1 className="max-w-[18ch] text-balance !text-[2.5rem] font-semibold leading-[1.08] tracking-tight sm:!text-5xl lg:!text-[3.25rem]">
+                <h1 className="reveal max-w-[18ch] text-balance !text-[2.5rem] font-semibold leading-[1.08] tracking-tight sm:!text-5xl lg:!text-[3.25rem]">
                   Personal email campaigns, with <span className="whitespace-nowrap">follow-ups</span> that stop on reply
                 </h1>
-                <p className="mt-5 max-w-[46ch] text-base leading-relaxed text-muted-foreground sm:text-lg">
+                <p style={after(1)} className="reveal mt-5 max-w-[46ch] text-base leading-relaxed text-muted-foreground sm:text-lg">
                   Peak Xender sends from your own mailbox, one email at a time, follows up with people who stay quiet, and brings the replies into one inbox.
                 </p>
               </div>
-              <div className="sm:mt-8">
+              <div style={after(2)} className="reveal sm:mt-8">
                 {start}
                 <p className="mt-3 text-center text-sm text-muted-foreground sm:text-left">
                   Free for now, no card needed. <Link to="/pricing" className="-my-3 inline-block py-3 font-medium text-link hover:underline">See pricing</Link>
@@ -188,7 +192,7 @@ export default function Landing() {
                 )}
               </div>
             </div>
-            <figure className="hidden lg:block">
+            <figure style={after(3)} className="reveal hidden lg:block">
               <AppShot name="desktop" width={1680} height={1110} className="w-[54rem] max-w-none rounded-xl border border-border shadow-2xl" />
               <figcaption className="mt-3 text-sm text-muted-foreground">The dashboard, with sample data</figcaption>
             </figure>
@@ -203,7 +207,7 @@ export default function Landing() {
                   <h3 className="text-lg font-semibold tracking-tight">{f.title}</h3>
                   <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{f.text}</p>
                 </div>
-                <div className="mt-auto">{f.graphic}</div>
+                <Seen className="mt-auto">{f.graphic}</Seen>
               </article>
             ))}
           </div>

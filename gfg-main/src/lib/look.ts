@@ -76,7 +76,14 @@ export function applyLook({ accent, eyeCare, dark }: { accent: string; eyeCare: 
     else root.style.removeProperty(name);
   }
   root.classList.toggle('eye-care', eyeCare);
-  try { localStorage.setItem(LOOK_KEY, JSON.stringify({ accent, eyeCare, vars })); } catch { /* it only starts with a flash */ }
+  try { localStorage.setItem(LOOK_KEY, JSON.stringify({ accent, eyeCare, vars, still: isStill() })); } catch { /* it only starts with a flash */ }
+}
+
+/** Whether the background stands still. For this device only: an old phone may want it, a computer not. */
+export const isStill = () => document.documentElement.classList.contains('still');
+export function setStill(still: boolean) {
+  document.documentElement.classList.toggle('still', still);
+  try { localStorage.setItem(LOOK_KEY, JSON.stringify({ ...JSON.parse(localStorage.getItem(LOOK_KEY) || '{}'), still })); } catch { /* until the next visit */ }
 }
 
 /** What this device used last, for before you sign in. */

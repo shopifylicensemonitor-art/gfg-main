@@ -28,7 +28,7 @@ The theme follows the device until someone picks Dark or Light in Settings, Layo
 - A panel has a hairline of light along its top edge on dark, and a barely visible shadow on light. That edge is all that lifts it off the page.
 - The accent is the person's choice (Settings, Layout): nine ready-made colours or their own, Ocean by default. `lib/look.ts` makes it darker on light and lighter on dark until words on it, and words in it, reach 4.5 to 1.
 - Eye care swaps the greys for warm ones: page `#f3ead6` and panels `#fbf5e7` on light, page `#16120e` and panels `#2a231b` on dark. Any accent works with it.
-- Behind every page, at the bottom of the screen: a mountain range from the logo, in the accent. Three natural ridgelines, each strongest at its crest and fading into mist, so the near one stands clear of the far one (`src/assets/ridges.svg`; 13% of the accent on light, 20% on dark). It stays still while you scroll, and quiet text still reads at 4.5 to 1 over it.
+- Behind every page, at the bottom of the screen: a mountain range from the logo, in the accent. Three natural ridgelines, each strongest at its crest and fading into mist, so the near one stands clear of the far one (`src/assets/ridge-*.svg`, one file each; 15% of the accent on light, 27% on dark). They drift sideways, the near one most, and don’t scroll with the page, and quiet text still reads at 4.5 to 1 over it.
 - No glows, no glass, no coloured boxes for decoration.
 
 ## Type
@@ -74,7 +74,10 @@ A card never sits inside another card. A list inside a panel is rows with lines 
 ## Movement
 
 - Sheets, menus and toasts move for less than 300ms and only when you do something.
-- Nothing moves by itself, except the grey placeholders while a page loads.
+- Three things move by themselves: the mountains behind the page drift slowly, the dot of something that is sending pulses, and grey placeholders while a page loads. Settings, Layout has a switch that stops the first two on that device.
+- Movement shows something: bars fill to their number, a chart grows from its base, a drawing on the home page plays once when you reach it. No numbers that count up, nothing that bounces or glows.
+- The home page's first screen comes up in four steps, within a second. Other pages only fade in.
+- Only `transform` and `opacity` move, except a bar gliding to a new number. The rules are together in `index.css`.
 - With "reduce motion" switched on, nothing moves.
 - Hover looks exist only where there's a mouse.
 

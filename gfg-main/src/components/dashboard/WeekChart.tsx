@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import { cn } from '@/lib/utils';
 import { axisLabel, axisTicks, dayLabel, type DayCount } from './chartMath';
 
@@ -92,7 +92,7 @@ function Plot({ days, kind, width }: { days: DayCount[]; kind: Kind; width: numb
           const failedBottom = d.sent ? sentTop - GAP : BASELINE;
           const failedTop = Math.min(y(d.sent + d.failed), failedBottom - 2);
           return (
-            <g key={d.date}>
+            <g key={d.date} className="chart-bar" style={{ '--i': i } as CSSProperties}>
               {d.sent > 0 && (d.failed > 0
                 ? <rect x={x} y={sentTop} width={barWidth} height={BASELINE - sentTop} fill={SENT} />
                 : <path d={bar(x, sentTop, barWidth, BASELINE)} fill={SENT} />)}
@@ -110,7 +110,7 @@ function Plot({ days, kind, width }: { days: DayCount[]; kind: Kind; width: numb
             <g key={key}>
               <path
                 d={days.map((d, i) => `${i ? 'L' : 'M'}${center(i)},${y(d[key])}`).join('')}
-                fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"
+                className="chart-line" pathLength={1} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round"
               />
               {days.map((d, i) => (
                 <circle key={d.date} cx={center(i)} cy={y(d[key])} r={i === active ? 6 : 5} fill={color} stroke={SURFACE} strokeWidth={2} />

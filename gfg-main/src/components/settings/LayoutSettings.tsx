@@ -10,7 +10,7 @@ import {
   ALWAYS_SHOWN, DASHBOARD_SECTIONS, dashboardLayout, mobileTabs, resetPreference, setPreference, startPage,
   usePreferences, type DashboardSection, type Density, type Preferences, type ThemePref,
 } from '@/lib/preferences';
-import { COLOURS } from '@/lib/look';
+import { COLOURS, isStill, setStill } from '@/lib/look';
 import { cn } from '@/lib/utils';
 import { SettingsCard } from './AccountSettingsForms';
 
@@ -100,6 +100,7 @@ function Colours({ value, onChange }: { value: string; onChange: (hex: string) =
 export function LayoutSettings() {
   const prefs = usePreferences();
   const { choice, setChoice, accent, eyeCare } = useTheme();
+  const [moving, setMoving] = useState(() => !isStill());
   const sections = dashboardLayout(prefs.dashboard_sections);
   const hidden = new Set(prefs.hidden_nav || []);
   const tabs = mobileTabs(prefs);
@@ -161,6 +162,13 @@ export function LayoutSettings() {
         <label className="flex min-h-11 cursor-pointer items-center justify-between gap-4">
           <span className="text-sm text-muted-foreground">Warmer, softer colours with less blue, for long or late hours. Works with dark and light.</span>
           <Switch checked={eyeCare} onCheckedChange={(on) => savePref('eye_care', on)} aria-label="Eye care" />
+        </label>
+      </SettingsCard>
+
+      <SettingsCard title="Moving background">
+        <label className="flex min-h-11 cursor-pointer items-center justify-between gap-4">
+          <span className="text-sm text-muted-foreground">The mountains drift slowly. Switch it off on this device if it distracts you or to save battery.</span>
+          <Switch checked={moving} onCheckedChange={(on) => { setStill(!on); setMoving(on); }} aria-label="Moving background" />
         </label>
       </SettingsCard>
 
